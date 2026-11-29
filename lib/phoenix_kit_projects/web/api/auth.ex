@@ -47,7 +47,7 @@ defmodule PhoenixKitProjects.Web.Api.Auth do
       # — a key must not go on writing tasks and time meanwhile.
       if PhoenixKitProjects.enabled?() do
         case rate_limit(conn, key) do
-          {:ok, conn} -> refuse_nul(conn) || admit(conn, key)
+          {:ok, conn} -> serve(conn, key)
           {:halt, conn} -> count_refused(conn, key)
         end
       else
@@ -55,6 +55,15 @@ defmodule PhoenixKitProjects.Web.Api.Auth do
       end
     else
       _ -> unauthorized(conn)
+    end
+  end
+
+  # A refused NUL byte is counted like a refused rate limit: the usage page
+  # counts every authenticated call, refusals too.
+  defp serve(conn, key) do
+    case refuse_nul(conn) do
+      nil -> admit(conn, key)
+      refused -> count_refused(refused, key)
     end
   end
 
@@ -192,6 +201,10 @@ defmodule PhoenixKitProjects.Web.Api.Auth do
     register_before_send(conn, fn conn ->
       project = conn.assigns[:pk_project] || home
       ApiUsage.record(key.uuid, project.uuid, conn.status || 200)
+      # The request's rights end with it: a kept-alive connection serves
+      # the next request in this same process, which may not be an API
+      # call (and then never opens a fresh cache of its own).
+      ApiKeys.clear_access_cache()
       conn
     end)
   end

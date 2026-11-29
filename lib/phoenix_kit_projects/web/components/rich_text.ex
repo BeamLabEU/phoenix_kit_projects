@@ -252,35 +252,59 @@ defmodule PhoenixKitProjects.Web.Components.RichText do
   defp put_mentions(html, tokens, nonce, text, scope, allow_request) do
     context = Mentions.context(text, user_uuid: user_uuid(scope), scope: scope)
 
-    tokens
-    |> Enum.with_index()
-    |> Enum.reduce(html, fn {token, n}, acc ->
-      info = Map.get(context, {token.type, token.uuid}, %{state: :missing})
+    marks =
+      tokens
+      |> Enum.with_index()
+      |> Enum.map(fn {token, n} ->
+        {placeholder(nonce, n), mention_html(token, context, scope, allow_request),
+         label_html(token)}
+      end)
 
-      # Called by hand, so the assigns carry the change-tracking key a
-      # component's `assign/3` insists on, and the token's own `text` (the
-      # component draws nothing without one; `pieces`, given, spares it the
-      # read). Without them every mention raised or came out empty, and the
-      # description showed the bare placeholders instead of the names.
-      rendered =
-        %{
-          __changed__: nil,
-          pieces: [{token, info}],
-          text: token.raw,
-          scope: scope,
-          class: nil,
-          allow_request: allow_request,
-          withhold_titles: false,
-          rest: %{}
-        }
-        |> MentionText.mention_text()
-        |> Safe.to_iodata()
-        |> IO.iodata_to_binary()
-
-      String.replace(acc, placeholder(nonce, n), rendered, global: false)
-    end)
+    # A chip goes back only where text stands. A token written as a link or
+    # an image address (`[x](#[project:…|…])`) left its placeholder inside an
+    # attribute, and the chip's markup was spliced into `href="…"`; there it
+    # becomes the token's label, escaped.
+    ~r/<[^>]*>/
+    |> Regex.split(html, include_captures: true)
+    |> Enum.map_join(&put_marks(&1, marks))
   rescue
     _ -> html
+  end
+
+  defp put_marks("<" <> _ = tag, marks),
+    do:
+      Enum.reduce(marks, tag, fn {mark, _chip, label}, acc -> String.replace(acc, mark, label) end)
+
+  defp put_marks(text, marks),
+    do:
+      Enum.reduce(marks, text, fn {mark, chip, _label}, acc -> String.replace(acc, mark, chip) end)
+
+  defp label_html(%Token{label: label}) when is_binary(label),
+    do: label |> Phoenix.HTML.html_escape() |> Safe.to_iodata() |> IO.iodata_to_binary()
+
+  defp label_html(_token), do: ""
+
+  defp mention_html(token, context, scope, allow_request) do
+    info = Map.get(context, {token.type, token.uuid}, %{state: :missing})
+
+    # Called by hand, so the assigns carry the change-tracking key a
+    # component's `assign/3` insists on, and the token's own `text` (the
+    # component draws nothing without one; `pieces`, given, spares it the
+    # read). Without them every mention raised or came out empty, and the
+    # description showed the bare placeholders instead of the names.
+    %{
+      __changed__: nil,
+      pieces: [{token, info}],
+      text: token.raw,
+      scope: scope,
+      class: nil,
+      allow_request: allow_request,
+      withhold_titles: false,
+      rest: %{}
+    }
+    |> MentionText.mention_text()
+    |> Safe.to_iodata()
+    |> IO.iodata_to_binary()
   end
 
   defp user_uuid(%{user: %{uuid: uuid}}), do: uuid

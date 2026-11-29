@@ -631,7 +631,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "DELETE",
         path: "/tasks/{id}",
         summary:
-          "Delete a task, when the project's agent policy allows it (`agent_policy.delete_tasks`: none | own | any - `own` means a task this key created). A task with tasks under it answers 409 has_subtasks with their count unless `cascade=true`, which deletes them too (each must be one the policy lets you delete; the answer lists them in `also_deleted`). A sub-project row is not deleted here.",
+          "Delete a task, when the project's agent policy allows it (`agent_policy.delete_tasks`: none | own | any - `own` means a task this key created). A task with tasks under it answers 409 has_subtasks with their count unless `cascade=true`, which deletes them too (each must be one the policy lets you delete; the answer lists them in `also_deleted`). If what is under it changes meanwhile, nothing is deleted and the answer is 409 branch_changed: read the task again and retry. A sub-project row is not deleted here.",
         auth: true,
         scope: "tasks:write",
         action: "delete_tasks",
@@ -1423,6 +1423,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
      "A request with the same Idempotency-Key is still running. Wait a moment, then retry the SAME request; it is replayed once the first finishes."},
     {409, "has_subtasks",
      "The task has tasks under it (`details.subtasks`); pass `cascade=true` to delete them with it."},
+    {409, "branch_changed",
+     "The task, or the tasks under it, changed while it was being deleted (a task moved under it, or it was moved or made a sub-project). Read it again, then decide again."},
     {409, "subproject",
      "A sub-project's row, or a sub-project under the task, is not changed this way; work in the sub-project itself."},
     {409, "cycle", "The move would put a task under itself or one of its own subtasks."},

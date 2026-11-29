@@ -425,6 +425,16 @@ defmodule PhoenixKitProjects.ApiKeys do
     :ok
   end
 
+  @doc """
+  Closes the per-request cache `reset_access_cache/0` opened (the auth
+  plug, as the answer goes out): after it `access_map/2` reads afresh.
+  """
+  @spec clear_access_cache() :: :ok
+  def clear_access_cache do
+    Process.delete(@access_cache)
+    :ok
+  end
+
   defp compute_access(key, uuids) do
     # Templates are not worked in; no grant reaches one.
     worked =

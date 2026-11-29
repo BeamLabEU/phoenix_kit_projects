@@ -53,6 +53,18 @@ defmodule PhoenixKitProjects.Web.DescriptionEditorTest do
       end
     end
 
+    # A real token written as the link or image address (release review
+    # 0.35.0 → head): its chip markup went into the attribute.
+    test "a mention written as a link's or picture's address puts no markup in the attribute" do
+      uuid = Ecto.UUID.generate()
+      token = "#[project:#{uuid}|Kitchen]"
+
+      html = RichText.to_html("[a](#{token}) ![i](#{token}) and #{token}")
+      refute html =~ ~r/(href|src)="[^"]*</
+      refute html =~ "PKMENTION"
+      assert html =~ "Kitchen"
+    end
+
     test "a mention in a description is drawn as its name, never as a placeholder" do
       html = RichText.to_html("Call @[user:#{Ecto.UUID.generate()}|Ann] **today**")
       assert html =~ "Ann"

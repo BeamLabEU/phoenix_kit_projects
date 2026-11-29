@@ -3033,7 +3033,16 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   # ✕, the browser's Back, navigating away: a file uploaded in this sitting
   # and never saved goes too, best effort (a crash skips this). Save empties
   # `session_files`, so nothing saved is touched.
+  #
+  # Not when the connection went (`:closed`, or the host's process going with
+  # it, `:parent_exited`): that is the dropped connection `PkpKeepStack`
+  # restores the frame after, and the restored description still shows the
+  # picture pasted in this sitting — removing it here left a dead reference
+  # in the draft and the attachment gone. The file stays on the task (it was
+  # stored there at upload); a closed tab leaves it there too.
   @impl true
+  def terminate({:shutdown, reason}, _socket) when reason in [:closed, :parent_exited], do: :ok
+
   def terminate(_reason, socket) do
     if socket.assigns[:session_files] not in [nil, []] and
          match?(%Assignment{}, socket.assigns[:assignment]) do

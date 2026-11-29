@@ -2,7 +2,7 @@
 // keeps each open frame's Leaf text, and the rejoin puts it back through
 // Leaf's own `set_content` command — only while the server's value is still
 // the one the page had (Max, 2026-11-25: fields came back, the description
-// did not). Run with `node --test test/js` (also from `mix test`).
+// did not). Run with `node --test test/js/*.cjs` (also from `mix test`).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

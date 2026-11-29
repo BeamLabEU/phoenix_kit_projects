@@ -1082,6 +1082,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
           <div class="border border-base-200 rounded-lg overflow-hidden">
             <PhoenixLiveGantt.gantt
               id="gantt-settings-demo"
+              style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}
               events={@demo_events}
               connectors={@demo_connectors}
               date_range={@demo_range}

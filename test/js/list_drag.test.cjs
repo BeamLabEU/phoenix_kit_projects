@@ -1,6 +1,6 @@
 // The card list's drop rule (`PkpListDrag`, phoenix_kit_projects.js):
 // where a dropped row lands — its level, parent and the sibling it goes
-// after. Run with `node --test test/js` (also from `mix test`, js_hooks_test.exs).
+// after. Run with `node --test test/js/*.cjs` (also from `mix test`, js_hooks_test.exs).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

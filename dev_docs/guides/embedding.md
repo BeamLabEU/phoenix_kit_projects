@@ -105,6 +105,25 @@ TaskForm / TemplateForm):
               "current_user_uuid" => @phoenix_kit_current_scope.user.uuid})}
 ```
 
+
+### Under a nonce Content-Security-Policy
+
+A host serving a nonce policy (`style-src 'nonce-…'`, core's
+`guides/content-security-policy.md`) passes every `live_render` session
+through `PhoenixKitProjects.Web.CSP.nested_session/1` (core's
+`PhoenixKitWeb.CSP.nested_session/1` where the host's core has it). A
+nested LiveView is its own process and has no nonce after the connect
+otherwise: an inline `<style>` a later patch renders (the calendars' overdue
+rules, the Timeline's fade and label rules, the popup skeleton) is refused
+by the browser.
+
+```elixir
+live_render(@socket, PhoenixKitProjects.Web.PopupHostLive,
+  id: "projects-popup-host",
+  session: PhoenixKitProjects.Web.CSP.nested_session(%{"pubsub_topic" => topic})
+)
+```
+
 ## Session-key contract (all keys optional unless noted)
 
 - `session["id"]` — required for `ProjectShowLive`, `ProjectGanttLive`,

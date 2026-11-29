@@ -232,3 +232,27 @@ test("a record changed meanwhile to what was kept: no note", () => {
   assert.equal(input.fired, 0);
   assert.equal(note.hidden, true);
 });
+
+// A field with its own `phx-change` (the "Add dependency" select) neither
+// goes back nor carries the announcing input event: LiveView would send its
+// own event in place of the form's `validate`.
+test("the restore is announced from a field the form's phx-change answers", () => {
+  const title = field("assignment[title]", "Hello");
+  const dep = field("depends_on_uuid", "");
+  dep.attrs["phx-change"] = "add_pending_dep";
+  const form = el({ tag: "form", "data-pkp-version": "v1" }, [title, dep]);
+  const dialog = el({}, [el({ "data-pkp-kept-note": "" }), form]);
+  const { api } = loadKeep([dialog]);
+  api.keepStackReplay(
+    [[
+      { name: "assignment[title]", checked: null, value: "Hello there" },
+      { name: "depends_on_uuid", checked: null, value: "some-task" }
+    ]],
+    [[]],
+    ["v1"]
+  );
+  assert.equal(title.value, "Hello there");
+  assert.equal(title.fired, 1);
+  assert.equal(dep.value, "");
+  assert.equal(dep.fired, 0);
+});

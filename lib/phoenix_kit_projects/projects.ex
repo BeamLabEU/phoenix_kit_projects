@@ -310,6 +310,23 @@ defmodule PhoenixKitProjects.Projects do
   @spec delete_task(Task.t()) :: {:ok, Task.t()} | {:error, Ecto.Changeset.t() | atom()}
   def delete_task(%Task{} = t), do: delete_task(t, 3)
 
+  # One of the task's rows, read again first; the project it was deleted
+  # from, or nothing.
+  defp delete_row_of_task(row, %Task{uuid: task_uuid}) do
+    case repo().get(Assignment, row.uuid) do
+      %Assignment{task_uuid: ^task_uuid, child_project_uuid: nil} = fresh ->
+        # Decided again under the lock: a sub-project put under it since
+        # the check above is refused, never taken along (vibe).
+        case delete_assignment(fresh, refuse_subproject: true) do
+          {:ok, _} -> [fresh.project_uuid]
+          _ -> []
+        end
+
+      _ ->
+        []
+    end
+  end
+
   defp delete_task(%Task{} = t, attempts) do
     rows = from(a in Assignment, where: a.task_uuid == ^t.uuid) |> repo().all()
 
@@ -321,18 +338,12 @@ defmodule PhoenixKitProjects.Projects do
       # A row that no longer names this task (made a sub-project's link
       # meanwhile: same uuid, the task cleared) is not this delete's to take:
       # following it would delete that sub-project (codex).
-      Enum.each(rows, fn row ->
-        case repo().get(Assignment, row.uuid) do
-          %Assignment{task_uuid: task_uuid, child_project_uuid: nil} = fresh
-          when task_uuid == t.uuid ->
-            # Decided again under the lock: a sub-project put under it since
-            # the check above is refused, never taken along (vibe).
-            delete_assignment(fresh, refuse_subproject: true)
+      touched = Enum.flat_map(rows, &delete_row_of_task(&1, t))
 
-          _ ->
-            :ok
-        end
-      end)
+      # A project that lost its only open task is complete now: settled as
+      # every other removal path settles it (`recompute_project_completion/1`
+      # after a removal), which the library delete skipped.
+      touched |> Enum.uniq() |> Enum.each(&recompute_project_completion/1)
 
       # A one-off task went with its last row. The task row is locked
       # before it goes: a row added meanwhile (its insert holds the task
@@ -5618,6 +5629,7 @@ defmodule PhoenixKitProjects.Projects do
     # subtask added meanwhile is either seen here or waits and then fails
     # its foreign key — never cascaded away unseen (codex, vibe).
     PhoenixKitProjects.Outline.with_project_lock(a.project_uuid, fn _project ->
+      a = lock_fresh_task_row(a)
       below = lock_branch(a)
 
       cond do
@@ -5644,6 +5656,20 @@ defmodule PhoenixKitProjects.Projects do
 
       {:error, _} = error ->
         error
+    end
+  end
+
+  # The row as it is now, locked: the caller's struct may predate a move
+  # into another project (its parent made a sub-project) or the row's own
+  # conversion into a sub-project's link. Deleting by the stale struct then
+  # read the branch in the wrong project and deleted the row by its key
+  # anyway — a converted row's sub-project left standalone, or a moved
+  # row's subtasks cascaded away unannounced. Either is refused.
+  defp lock_fresh_task_row(%Assignment{uuid: uuid, project_uuid: project_uuid}) do
+    case from(x in Assignment, where: x.uuid == ^uuid, lock: "FOR UPDATE") |> repo().one() do
+      nil -> repo().rollback(:not_found)
+      %Assignment{project_uuid: ^project_uuid, child_project_uuid: nil} = fresh -> fresh
+      %Assignment{} -> repo().rollback(:branch_changed)
     end
   end
 

@@ -721,14 +721,20 @@ defmodule PhoenixKitProjects.Notices do
   @spec still_visible?(term(), term()) :: boolean()
   def still_visible?(%{activity: %{action: "projects.member_" <> _}}, _user), do: true
 
-  def still_visible?(%{activity: %{resource_type: type, resource_uuid: uuid}}, %{uuid: user_uuid})
+  def still_visible?(
+        %{activity: %{resource_type: type, resource_uuid: uuid} = activity},
+        %{uuid: user_uuid}
+      )
       when is_binary(uuid) and is_binary(user_uuid) do
     project =
       case type do
         "assignment" ->
           case Projects.get_assignment(uuid) do
             %Assignment{} = a -> project_of(a)
-            _ -> nil
+            # A removal's task is gone by the time its notice goes out
+            # ("X removed your task" is written after the delete): the
+            # project it was in is on the entry (`notify/3` writes it).
+            _ -> removed_task_project(activity)
           end
 
         "project" ->
@@ -745,6 +751,15 @@ defmodule PhoenixKitProjects.Notices do
   end
 
   def still_visible?(_notification, _user), do: false
+
+  defp removed_task_project(%{action: "projects.assignment_removed", metadata: %{} = meta}) do
+    case meta["project_uuid"] do
+      project_uuid when is_binary(project_uuid) -> Projects.get_project(project_uuid)
+      _ -> nil
+    end
+  end
+
+  defp removed_task_project(_activity), do: nil
 
   # The task's key and name ("ACME-12 · Fit the doors"), or the project's
   # name — what the email's subject and Telegram's first line show.

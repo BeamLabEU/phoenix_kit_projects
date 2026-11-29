@@ -1196,6 +1196,19 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
   defp form_dom_id(%{embed_frame_ref: ref}) when is_integer(ref), do: "project-form-f#{ref}"
   defp form_dom_id(_assigns), do: "project-form"
 
+  defp dom_suffix(%{embed_frame_ref: ref}) when is_integer(ref), do: "-f#{ref}"
+  defp dom_suffix(_assigns), do: ""
+
+  # The saved project this form opened (its persisted fields), for the
+  # reconnect's draft check; nil while it is new (nothing to write over).
+  defp record_version(%Project{uuid: uuid} = project) when is_binary(uuid) do
+    fields = Map.take(project, Project.__schema__(:fields))
+    data = :erlang.term_to_binary(fields, [:deterministic])
+    :crypto.hash(:sha256, data) |> Base.url_encode64(padding: false)
+  end
+
+  defp record_version(_), do: nil
+
   # ── Creation-state tracking (:new only; no-op on :edit) ──────────
 
   defp track_creation_state(%{assigns: %{live_action: :new}} = socket, params) do
@@ -2354,6 +2367,9 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
   attr(:form, :any, required: true)
   attr(:lifecycle, :boolean, default: true)
   attr(:zone, :string, default: nil)
+  # This mount's part of the ids (`dom_suffix/1`): two project forms on one
+  # page (stacked frames) must not share the zone note's hooked id.
+  attr(:dom_suffix, :string, default: "")
 
   # Renders nothing when the project has no start and no finish: asking a
   # shared checklist when it begins is the question that has no answer.
@@ -2381,12 +2397,12 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
         "group-has-[option[value=scheduled]:checked]/start:block"
       ]}>
         <.datetime_input
-          id="project-scheduled-start"
+          id={"project-scheduled-start#{@dom_suffix}"}
           field={@form[:scheduled_start_date]}
           value={local_input_value(@form[:scheduled_start_date].value)}
           label={gettext("Start date and time")}
         />
-        <.zone_note id="project-zone" zone={@zone} class="mt-1" />
+        <.zone_note id={"project-zone#{@dom_suffix}"} zone={@zone} class="mt-1" />
       </div>
     </div>
     """
@@ -2799,7 +2815,34 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
       <.form_tabs id="project-form-tabs" prefix="project" panes={@panes} active={@pane} errors={@pane_errors} />
 
       <div data-pkp-scroll class="flex flex-col gap-3">
-      <.form for={@form} id={form_dom_id(assigns)} phx-change="validate" phx-submit="save" phx-debounce="300" class="flex flex-col gap-3">
+      <%!-- `data-pkp-version`: the project as this form has it. After a
+           dropped connection `PkpKeepStack` puts what was typed back only
+           while the project is still that version; otherwise the note
+           offers it, as the task form does. --%>
+      <.form
+        for={@form}
+        id={form_dom_id(assigns)}
+        phx-change="validate"
+        phx-submit="save"
+        phx-debounce="300"
+        class="flex flex-col gap-3"
+        data-pkp-version={record_version(@project)}
+      >
+        <div
+          id={"project-kept-note#{dom_suffix(assigns)}"}
+          phx-update="ignore"
+          data-pkp-kept-note
+          hidden
+          role="status"
+          class="alert alert-warning text-sm py-2"
+        >
+          <span>
+            {gettext("This project changed while you were offline. What you typed was not put back.")}
+          </span>
+          <button type="button" class="btn btn-sm" data-pkp-apply-kept>
+            {gettext("Put my edits back")}
+          </button>
+        </div>
 
         <%!-- ══ :new — the 2026-08-06 redesign: basics, starting-point
              cards, capability customize, statuses, invites. ══ --%>
@@ -2908,7 +2951,12 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
 
           <div :if={"start" in @top_blocks} id="create-top-start" class="card bg-base-100 shadow">
             <div class="card-body flex flex-col gap-3">
-              <.start_block form={@form} lifecycle={@flag_states["lifecycle"] != false} zone={assigns[:viewer_zone]} />
+              <.start_block
+                form={@form}
+                lifecycle={@flag_states["lifecycle"] != false}
+                zone={assigns[:viewer_zone]}
+                dom_suffix={dom_suffix(assigns)}
+              />
 
             </div>
           </div>
@@ -2973,7 +3021,12 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
                 </div>
 
                 <div :if={"start" not in @top_blocks}>
-                  <.start_block form={@form} lifecycle={@flag_states["lifecycle"] != false} zone={assigns[:viewer_zone]} />
+                  <.start_block
+                form={@form}
+                lifecycle={@flag_states["lifecycle"] != false}
+                zone={assigns[:viewer_zone]}
+                dom_suffix={dom_suffix(assigns)}
+              />
                 </div>
 
                 <div
@@ -3325,6 +3378,7 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
               <.start_block
                 form={@form}
                 zone={assigns[:viewer_zone]}
+                dom_suffix={dom_suffix(assigns)}
                 lifecycle={
                   if @live_action == :edit,
                     do: @fx[:lifecycle] != false,

@@ -664,6 +664,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
                @gantt_display at mount. --%>
           <PhoenixLiveGantt.gantt
             id={"project-gantt-#{@dom_scope}#{@project.uuid}"}
+            style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}
             events={@events}
             connectors={@connectors}
             date_range={@date_range}

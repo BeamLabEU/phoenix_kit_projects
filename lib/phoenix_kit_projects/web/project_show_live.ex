@@ -864,14 +864,23 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         # off, and so not told).
         added = mentioned_keys(next_up, picker)
         dropped = added -- now
-        # Only where the list itself takes additions: the picker's own rule
-        # (the right to assign, and never a sub-project's row; codex, 2026-11-27).
-        new = if dialog_adds?(socket, next_up, editor), do: now -- current, else: []
-        kept = (added -- dropped) ++ new
+        # Only a tag that is NEW since the last edit adds: someone taken off
+        # the list by hand while still tagged stays off as the comment goes on
+        # being typed. Only where the list itself takes additions: the
+        # picker's own rule (the right to assign, and never a sub-project's
+        # row; codex, 2026-11-27).
+        seen = next_up |> Map.get(:mention_seen, %{}) |> Map.get(picker, [])
+
+        new =
+          if dialog_adds?(socket, next_up, editor), do: (now -- seen) -- current, else: []
+
         keys = (current -- dropped) ++ new
+        kept = Enum.filter((added -- dropped) ++ new, &(&1 in keys))
 
         next_up =
-          Map.update(next_up, :mention_keys, %{picker => kept}, &Map.put(&1, picker, kept))
+          next_up
+          |> Map.update(:mention_keys, %{picker => kept}, &Map.put(&1, picker, kept))
+          |> Map.update(:mention_seen, %{picker => now}, &Map.put(&1, picker, now))
 
         socket = assign(socket, next_up: next_up)
 
@@ -1868,20 +1877,34 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # An older Leaf's visual mode wrote a token with its `[` escaped. The
   # comments module's helper restores it; it is newer than the comments
-  # floor (`~> 0.5`, the helper came in 0.7), so it is asked for, not assumed.
+  # floor (`~> 0.5`, the helper came in 0.7), so it is asked for, not assumed
+  # — and called through `apply/3`: a direct call is a compile warning
+  # against the floor, which `--warnings-as-errors` turns into a failure.
   defp unescape_tokens(markdown) do
     if Code.ensure_loaded?(CommentsComponent) and
-         function_exported?(CommentsComponent, :unescape_mention_tokens, 1),
-       do: CommentsComponent.unescape_mention_tokens(markdown),
-       else: markdown
+         function_exported?(CommentsComponent, :unescape_mention_tokens, 1) do
+      # credo:disable-for-next-line Credo.Check.Refactor.Apply
+      apply(CommentsComponent, :unescape_mention_tokens, [markdown])
+    else
+      markdown
+    end
   end
 
   # Whether a dialog list takes additions, as its picker's `can_edit` says.
   defp dialog_adds?(_socket, %{can_assign: false}, _editor), do: false
   defp dialog_adds?(_socket, next_up, "done-" <> _), do: not Map.get(next_up, :subproject?, false)
 
-  defp dialog_adds?(socket, _next_up, "next-" <> row) do
-    case Enum.find(socket.assigns.assignments, &(&1.uuid == row)) do
+  # The dialog's own rows: another project's when a sub-project finished
+  # by itself (they are not on this page's list). The rows the dialog was
+  # opened with, not a fresh read: this runs on every keystroke.
+  defp dialog_adds?(socket, next_up, "next-" <> row) do
+    rows =
+      case next_up do
+        %{rows: rows} when is_list(rows) -> rows
+        _ -> socket.assigns[:assignments] || []
+      end
+
+    case Enum.find(rows, &(&1.uuid == row)) do
       %Assignment{child_project_uuid: nil} -> true
       _ -> false
     end
@@ -3526,16 +3549,18 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp dependency_endpoints(socket, a_uuid, d_uuid) do
     page = socket.assigns.project.uuid
 
-    with %{project_uuid: p} <- scoped_assignment(socket, a_uuid),
-         %{project_uuid: ^p} <- scoped_assignment(socket, d_uuid),
+    with %{uuid: a, project_uuid: p} <- scoped_assignment(socket, a_uuid),
+         %{uuid: d, project_uuid: ^p} <- scoped_assignment(socket, d_uuid),
          true <-
            p == page or
              child_project_allows?(
                socket.assigns[:phoenix_kit_current_scope],
                :edit_tasks,
-               a_uuid
+               a
              ) do
-      :ok
+      # The rows' own uuids: a ref resolves above, and handed on raw it
+      # raised a cast error in the delete.
+      {:ok, a, d}
     else
       _ -> :error
     end
@@ -4647,7 +4672,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp gated_handle_event("toggle_subproject", %{"uuid" => uuid}, socket) do
     case scoped_assignment(socket, uuid) do
-      %Assignment{child_project_uuid: child_uuid} when is_binary(child_uuid) ->
+      %Assignment{uuid: uuid, child_project_uuid: child_uuid} when is_binary(child_uuid) ->
+        # Keyed on the row's own uuid, never the posted spelling (a ref or an
+        # upper-case uuid resolves too): two spellings of one row would
+        # subscribe twice and leave one behind on collapse.
         expanded = socket.assigns.expanded_subprojects
 
         # While it is open the inset listens on the sub-project's own topic:
@@ -4807,7 +4835,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # An actual `remove_dependency/2` failure is rare but logged via
     # `log_failed` so a Postgres outage doesn't erase the click.
     case dependency_endpoints(socket, a_uuid, d_uuid) do
-      :ok ->
+      {:ok, a_uuid, d_uuid} ->
         case Projects.remove_dependency(a_uuid, d_uuid) do
           {:ok, _} ->
             Activity.log("projects.dependency_removed",
@@ -5097,7 +5125,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # create tasks, a live project); a change of level also needs subtasks
     # switched on and the whole list on screen, which is what the hook
     # offers it under (the panel, 2026-11-25: the handler alone was looser).
-    can = socket.assigns[:outline_can] || %{}
+    # Asked of the live scope, as the typed list's own events are: the
+    # `outline_can` assign is only as fresh as the last list load.
+    can = OutlineList.rights(socket)
 
     whole? =
       socket.assigns[:list_whole?] != false and

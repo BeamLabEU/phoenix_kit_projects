@@ -156,9 +156,10 @@ defmodule PhoenixKitProjects.MixProject do
       # bar-label API (`label_position` :none/:inside/:outside/:fit/:watermark,
       # `label_side`/`label_overflow`/`label_fit_ratio`/`label_watermark_opacity`),
       # `row_height`/`min_bar_px`, and the arrow-aware label placement added in
-      # 0.4.0. Hex by default (publish-safe); export
+      # 0.4.0, and the `style_nonce` attr (CSP) of 0.5.0, which also closed a
+      # markup hole in the `:fit` label rule. Hex by default (publish-safe); export
       # PHOENIX_LIVE_GANTT_PATH=../phoenix_live_gantt to build against a local checkout.
-      pk_dep(:phoenix_live_gantt, "~> 0.4"),
+      pk_dep(:phoenix_live_gantt, "~> 0.5"),
       # Calendar/scheduling component used by the Overview dashboard to show all
       # projects as ongoing multi-day bars on a month grid. Hex by default
       # (publish-safe); export PHOENIX_LIVE_CALENDAR_PATH=../phoenix_live_calendar

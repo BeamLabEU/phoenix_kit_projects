@@ -148,6 +148,22 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
     assert Notices.still_visible?(%{activity: %{n | action: "projects.member_removed"}}, reader)
   end
 
+  # Release review 0.35.0 → head: "X removed your task" is written after the
+  # delete, so the task cannot be read back; the entry's project decides.
+  test "a removed task's notice stays visible to who can open its project", ctx do
+    %{alice: alice, bob: bob} = ctx.people
+    a = task!(ctx.project, "Measure", %{"assigned_person_uuid" => bob.person})
+    {:ok, _} = Projects.delete_assignment(a)
+    Notices.removed(a, alice.user)
+
+    [n] = notices("projects.assignment_removed", bob.user)
+    reader = Auth.get_user(bob.user)
+    assert Notices.still_visible?(%{activity: n}, reader)
+
+    {:ok, _} = PhoenixKitProjects.Members.remove_member(ctx.project, bob.user)
+    refute Notices.still_visible?(%{activity: n}, reader)
+  end
+
   test "a team's task started, finished, reopened and changed by someone tells each of its people, never the one who did it",
        ctx do
     %{alice: alice, bob: bob, carl: carl} = ctx.people

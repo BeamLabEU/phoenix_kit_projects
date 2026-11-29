@@ -2357,10 +2357,14 @@
     }
   };
 
-  // PkpZone (Max, 2026-11-25): times in each person's own zone. Sent once
-  // per mount; the server keeps a profile's zone over it.
+  // PkpZone (Max, 2026-11-25): times in each person's own zone. Sent on
+  // mount and again on a rejoin (a new server process, which has forgotten
+  // it; the element survives, so only `reconnected` runs); the server keeps
+  // a profile's zone over it.
   var Zone = {
-    mounted: function () {
+    mounted: function () { this.send(); },
+    reconnected: function () { this.send(); },
+    send: function () {
       var zone = null;
       try {
         zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -2481,6 +2485,10 @@
     updated: function () {
       this.read();
     },
+    destroyed: function () {
+      this.gone = true;
+      if (this.timer) clearTimeout(this.timer);
+    },
     read: function () {
       try {
         this.frames = JSON.parse(this.el.dataset.frames || "[]");
@@ -2514,7 +2522,10 @@
           return Array.prototype.slice
             .call(form.elements)
             .filter(function (el) {
-              return el.name && el.type !== "hidden" && el.type !== "file" && el.type !== "submit" && el.type !== "button";
+              // A field with its own `phx-change` (the "Add dependency"
+              // select) is an action, not a value: never kept or replayed.
+              return el.name && el.type !== "hidden" && el.type !== "file" && el.type !== "submit" && el.type !== "button" &&
+                !ownChange(el);
             })
             .map(function (el) {
               return {
@@ -2536,7 +2547,8 @@
       // The address's task (one view frame) may be back already: the host
       // hands the kept frames back over it when they start on that task,
       // and refuses otherwise (`restorable?/2`).
-      setTimeout(function () {
+      this.timer = setTimeout(function () {
+        if (self.gone) return;
         self.read();
         if (self.frames.length > 1) return;
         if (JSON.stringify(self.frames) === JSON.stringify(kept.frames)) return;
@@ -2553,13 +2565,14 @@
     // the deadline its plain values still go in.
     replay: function (kept, tries, done) {
       var self = this;
+      if (this.gone) return;
       var values = kept.values;
       var rich = kept.rich || [];
       done = done || [];
       var dialogs = this.dialogs();
       var last = tries >= 50;
       if (JSON.stringify(this.frames) !== JSON.stringify(kept.frames) || dialogs.length !== values.length) {
-        if (!last) setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
+        if (!last) self.timer = setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
         return;
       }
       var pending = false;
@@ -2576,7 +2589,7 @@
         }
       }
       if (pending && !last) {
-        setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
+        self.timer = setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
       }
     }
   };
@@ -2595,6 +2608,10 @@
       return;
     }
     applyKept(dialog, saved, kept, false);
+  }
+
+  function ownChange(el) {
+    return typeof el.getAttribute === "function" && el.getAttribute("phx-change") != null;
   }
 
   function versionOf(form) {
@@ -2631,11 +2648,15 @@
     var form = dialog.querySelector("form[phx-change]");
     var restoredRich = restoreRich(dialog, kept, force);
     if (!form || (saved.length === 0 && !restoredRich)) return;
+    // The input event goes out from a field the FORM's `phx-change`
+    // answers: LiveView sends an element's own `phx-change` in place of the
+    // form's, so announcing on the "Add dependency" select sent that event
+    // and the server never heard the restored values.
     var last = restoredRich;
     saved.forEach(function (field) {
       var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
       Array.prototype.forEach.call(els, function (el) {
-        if (el.type === "hidden") return;
+        if (el.type === "hidden" || ownChange(el)) return;
         if (field.checked !== null && (el.type === "checkbox" || el.type === "radio")) {
           if (el.value === field.value) el.checked = field.checked;
         } else if (el.type !== "checkbox" && el.type !== "radio") {

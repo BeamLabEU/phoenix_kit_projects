@@ -25,8 +25,8 @@ portal), dashboard widgets and a public issue portal.
   chain has run; code still reads staff data only through
   `PhoenixKitProjects.People`), `phoenix_kit_entities` `~> 0.7` (hard for the
   same reason — the workflow-status catalog; `Statuses.available?/0` still
-  gates every call), plus `phoenix_live_gantt` `~> 0.4`
-  (Timeline) and `phoenix_live_calendar` `~> 0.3` (Calendar).
+  gates every call), plus `phoenix_live_gantt` `~> 0.5`
+  (Timeline; 0.5 for the `style_nonce` attr) and `phoenix_live_calendar` `~> 0.3` (Calendar).
 - **Consumed by:** `phoenix_kit_dashboards` discovers `phoenix_kit_widgets/0`
   duck-typed (one-way — projects has no dependency on it). `phoenix_kit_ai`
   calls `handle_ai_usage/1` the same way. Core consumes `resource_links/0`,
@@ -1679,6 +1679,10 @@ matches the top frame.
 
 `PopupHostLive` forwards `current_user_uuid` and `locale` into every child
 session, so a popup-host integration passes the viewer's uuid once.
+Under a nonce CSP the host wraps its `live_render` session in
+`PhoenixKitProjects.Web.CSP.nested_session/1` (a no-op on an older core):
+without it the nested process has no nonce after the connect and a
+`<style>` a later patch adds is refused.
 
 **The open task in the HOST page's address is opt-in** (`"url_param"`, Max
 2026-10-31: off by default, the host names the parameter; boss item 21 asked
@@ -1977,7 +1981,8 @@ reference:
   sits-under, the subtasks box and file removals are held (shown as they
   will be, marked "not saved"); a file stored in an unsaved edit is removed
   again on Close, or by `terminate/2` when the host closes the frame (✕,
-  Back). A held "Sits under", held dependencies and held new subtasks are
+  Back) — never on a dropped connection (`{:shutdown, :closed}` /
+  `:parent_exited`), which `PkpKeepStack` restores the frame after. A held "Sits under", held dependencies and held new subtasks are
   dropped at Save when their feature was switched off meanwhile. Logging
   time and the portal switches stay immediate.
 - **Assigning someone admits them** (`Members.admit_assignees/3`, from

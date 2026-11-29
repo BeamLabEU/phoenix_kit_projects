@@ -340,6 +340,37 @@ defmodule PhoenixKitProjects.Web.ProjectShowNextUpTest do
       refute has_element?(view, next_up(ctx.project), "Alice")
     end
 
+    # A person taken off the list by hand while still tagged stays off as
+    # the comment goes on being typed: only a tag new since the last edit
+    # adds (release review 0.35.0 → head).
+    test "someone taken off by hand is not put back by the next keystroke", ctx do
+      {:ok, view, _html} = show(ctx)
+      render_click(view, "ask_ready", %{"uuid" => ctx.render.uuid})
+      editor = "pkp-dialog-next-#{ctx.render.uuid}"
+      mention = "please @[user:#{ctx.alice}|Alice] look"
+
+      send(view.pid, {:leaf_changed, %{editor_id: editor, markdown: mention, html: ""}})
+      render(view)
+      render(view)
+      assert has_element?(view, next_up(ctx.project), "Alice")
+
+      keys = :sys.get_state(view.pid).socket.assigns.next_up.row_keys[ctx.render.uuid]
+
+      send(
+        view.pid,
+        {PhoenixKitWeb.Components.PeoplePicker, row_picker(ctx.render),
+         {:changed, keys -- [person_key(ctx.alice)]}}
+      )
+
+      render(view)
+      refute has_element?(view, next_up(ctx.project), "Alice")
+
+      send(view.pid, {:leaf_changed, %{editor_id: editor, markdown: mention <> " now", html: ""}})
+      render(view)
+      render(view)
+      refute has_element?(view, next_up(ctx.project), "Alice")
+    end
+
     test "back-to-back edits use the latest recipient list", ctx do
       {:ok, view, _html} = show(ctx)
       render_click(view, "ask_ready", %{"uuid" => ctx.render.uuid})

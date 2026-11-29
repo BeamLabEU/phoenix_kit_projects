@@ -1,6 +1,6 @@
 // A task's card opens on a click, except on its own controls, after a drag
 // or after a text selection (Max, 2026-11-26). `cardClickOpens` in
-// phoenix_kit_projects.js; run with `node --test test/js`.
+// phoenix_kit_projects.js; run with `node --test test/js/*.cjs`.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

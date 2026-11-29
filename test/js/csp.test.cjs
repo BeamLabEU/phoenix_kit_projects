@@ -1,6 +1,6 @@
 // Content-Security-Policy: the print button's delegated listener (what an
 // inline `onclick="window.print()"` did) and the nonce stamp on every
-// <style> the bundle creates. Run with `node --test test/js`.
+// <style> the bundle creates. Run with `node --test test/js/*.cjs`.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

@@ -1264,7 +1264,14 @@ defmodule PhoenixKitProjects.Web.OutlineList do
   end
 
   # No scope (or no feature map yet) answers "nobody may", never a crash.
-  defp rights(socket) do
+  @doc """
+  The typed list's write rights (`edit`, `delete`, `tick`, `nest`), asked of
+  the live scope now. A page handler that writes the list outside
+  `handle_event/4` (the card list's drag) asks this, never the
+  `outline_can` assign, which is only as fresh as the last list load.
+  """
+  @spec rights(Phoenix.LiveView.Socket.t()) :: %{atom() => boolean()}
+  def rights(socket) do
     project = socket.assigns.project
     fx = socket.assigns[:fx] || %{}
     scope = socket.assigns[:phoenix_kit_current_scope]

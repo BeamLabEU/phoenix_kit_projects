@@ -96,6 +96,18 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
   `:opened`, this LV renders the target inside a modal on the host's
   existing page. No DOM replacement.
 
+  ## Under a nonce Content-Security-Policy
+
+  A host serving `style-src 'nonce-…'` wraps the session in core's
+  `PhoenixKitWeb.CSP.nested_session/1` (or this module's
+  `PhoenixKitProjects.Web.CSP.nested_session/1`, which is a no-op on a core
+  without it): the nested process has no nonce of its own after the
+  connect, so a `<style>` a later patch adds is refused otherwise.
+
+      session: PhoenixKitProjects.Web.CSP.nested_session(%{"pubsub_topic" => …})
+
+  This LV hands the nonce on to every frame it renders.
+
   ## A task in the page's address
 
   Only when the host asks for it with `"url_param"` (Max, 2026-10-31:
