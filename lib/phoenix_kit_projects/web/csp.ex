@@ -1,8 +1,9 @@
 defmodule PhoenixKitProjects.Web.CSP do
   @moduledoc """
   The host's Content-Security-Policy nonce for the inline `<style>` tags this
-  module renders, read from core's `PhoenixKitWeb.CSP` when the installed core
-  has it.
+  module renders, and for the `<style>` and `<script>` of its Leaf editor
+  (`Web.Components.DescriptionEditor`), read from core's `PhoenixKitWeb.CSP`
+  when the installed core has it.
 
   Core gained `PhoenixKitWeb.CSP` after this module's core floor, so every
   call here is feature-detected: on an older core `nonce/1` is `nil` (HEEx

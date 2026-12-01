@@ -4,7 +4,10 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
   `<script>` / `<style>` it renders carries the nonce
   (`PhoenixKitProjects.Web.CSP`), it renders no inline event handler (no nonce
   covers an attribute), and every `<style>` its JS creates is stamped before
-  it joins the document. Modelled on core's `csp_inline_tags_test.exs`.
+  it joins the document. The Leaf editor renders a `<style>` and `<script>` of
+  its own, so every render of it is handed both nonces; what a rendered editor
+  carries is `PhoenixKitProjects.Web.LeafCSPTest`. Modelled on core's
+  `csp_inline_tags_test.exs`.
   """
   use ExUnit.Case, async: true
 
@@ -19,6 +22,11 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
   @exempt []
 
   @tag_opening ~r/<(script|style)\b[^>]*>/s
+
+  # The opening tag of a component that may render Leaf, up to its own `>`: a
+  # value in `{…}` (braces nested) or in quotes may hold a `>`, and a render
+  # with an inner block must not borrow the attributes of what is inside it.
+  @component_tag ~r/<(?:\.live_component|(?:Leaf)?\.leaf_editor)(?![\w.])(?:(\{(?:[^{}]++|(?1))*+\})|"[^"]*+"|[^>{}"])*+>/
 
   test "no inline <script> or <style> in lib/ is written without a nonce" do
     offenders =
@@ -44,6 +52,52 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
              tag_openings("lib/phoenix_kit_projects/calendar_display.ex"),
              fn {opening, _} -> opening =~ "<style" and opening =~ "CSP.attr(:style)" end
            )
+  end
+
+  # Leaf renders an inline `<style>` and `<script>` of its own, which the check
+  # above cannot see (they are in the dependency): each render of it hands over
+  # both nonces.
+  test "every Leaf editor rendered in lib/ is given both nonces" do
+    renders =
+      for path <- Path.wildcard("lib/**/*.{ex,heex}"),
+          tag <- path |> File.read!() |> markup_source() |> leaf_renders(),
+          do: {path, tag}
+
+    assert renders != [], "no Leaf render found: the pattern no longer matches the sources"
+
+    offenders = for {path, tag} <- renders, not both_nonces?(tag), do: path
+
+    assert offenders == [],
+           "Leaf without `script_nonce` and `style_nonce`: " <> inspect(offenders)
+  end
+
+  test "the Leaf pattern matches what it is meant to" do
+    assert [_] = leaf_renders(~s(<.live_component\n  id="a"\n  module={Leaf}\n/>))
+    assert [_] = leaf_renders(~s(<.leaf_editor id="a" />))
+    assert [_] = leaf_renders(~s(<Leaf.leaf_editor id="a" />))
+    assert [] = leaf_renders(~s(<.live_component module={Other} id="a" />))
+    assert [] = leaf_renders(~s(<.live_component module={Other} />\n<p module={Leaf} />))
+
+    # A `>` inside a value does not end the tag.
+    assert [tag] =
+             leaf_renders(~s|<.live_component a={fn x -> %{y: x} end} b=">" module={Leaf} />|)
+
+    assert String.ends_with?(tag, "module={Leaf} />")
+  end
+
+  # A render with an inner block ends at its own `>`, whatever the elements
+  # inside carry.
+  test "only a Leaf render's own attributes count" do
+    nonces =
+      "script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script)} " <>
+        "style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}"
+
+    block = "<.live_component module={Leaf}>\n  <x #{nonces} />\n</.live_component>"
+
+    assert [tag] = leaf_renders(block)
+    refute both_nonces?(tag)
+    assert [tag] = leaf_renders("<.live_component module={Leaf} #{nonces}>x</.live_component>")
+    assert both_nonces?(tag)
   end
 
   # `nonce={…}` is HEEx. In a plain string it is rendered as written.
@@ -159,6 +213,17 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
                )
       end
     end
+  end
+
+  defp leaf_renders(source) do
+    for [tag | _] <- Regex.scan(@component_tag, source),
+        tag =~ "leaf_editor" or tag =~ ~r/\smodule=\{Leaf\}/,
+        do: tag
+  end
+
+  defp both_nonces?(tag) do
+    tag =~ ~r/\sscript_nonce=\{[^\n]*CSP\.nonce\(:script\)/ and
+      tag =~ ~r/\sstyle_nonce=\{[^\n]*CSP\.nonce\(:style\)/
   end
 
   defp bundle_lines(file) do

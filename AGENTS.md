@@ -406,14 +406,31 @@ newer than this module's core floor, so nothing here calls it directly:
   has no listener for them.
 - **A `<style>` the JS creates** is wrapped in the file's `adoptStyle(…)`
   before it joins the document.
+- **Leaf renders an inline `<script>` and `<style>` of its own.** The one
+  render is `Web.Components.DescriptionEditor` (every description, reopen
+  reason and event text), and it passes
+  `script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script) || ""}` and
+  `style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}`; a new render does
+  the same. Keep the `<.live_component module={Leaf}>` form: `style_nonce` is
+  Leaf 0.13.5 and this module requires no Leaf version (it comes through
+  core), so an older Leaf ignores the assign there, while
+  `<Leaf.leaf_editor style_nonce={…}>` warns and fails
+  `--warnings-as-errors`. With a style nonce Leaf hands its `style`
+  attributes to the hook as `data-leaf-style`, so the `leaf.js` the page
+  serves must be as new as the package. The comments composer's editor is
+  `phoenix_kit_comments`' own render.
 - **A nested LiveView** gets its session through
   `PhoenixKitProjects.Web.CSP.nested_session/1` at the `live_render/3` call;
   a child on bare `Phoenix.LiveView` (`PopupHostLive`, `PortalLive`) adds
   `on_mount(PhoenixKitProjects.Web.CSP)`.
 
 `test/phoenix_kit_projects/web/csp_inline_tags_test.exs` fails on a tag
-without the nonce, an inline handler in `lib/` or the JS, and an unstamped
-`<style>`; `test/js/csp.test.cjs` runs the print listener and the stamp.
+without the nonce, a Leaf render without both nonces, an inline handler in
+`lib/` or the JS, and an unstamped `<style>`;
+`test/phoenix_kit_projects/web/leaf_csp_test.exs` renders the editor with two
+different nonces (first render, connected page, popup frame; skipped where
+core or Leaf lacks the support); `test/js/csp.test.cjs` runs the print
+listener and the stamp.
 Inline `style="…"` attributes are not covered (the host keeps
 `style-src-attr 'unsafe-inline'`).
 
