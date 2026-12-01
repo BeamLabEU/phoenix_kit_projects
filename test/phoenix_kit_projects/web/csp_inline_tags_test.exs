@@ -58,12 +58,20 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
   # above cannot see (they are in the dependency): each render of it hands over
   # both nonces.
   test "every Leaf editor rendered in lib/ is given both nonces" do
-    renders =
+    sources =
       for path <- Path.wildcard("lib/**/*.{ex,heex}"),
-          tag <- path |> File.read!() |> markup_source() |> leaf_renders(),
-          do: {path, tag}
+          do: {path, path |> File.read!() |> markup_source()}
+
+    renders = for {path, source} <- sources, tag <- leaf_renders(source), do: {path, tag}
 
     assert renders != [], "no Leaf render found: the pattern no longer matches the sources"
+
+    # A render the tag pattern cannot read is still mentioned: it must not
+    # pass unchecked.
+    mentions = sources |> Enum.map(fn {_, source} -> leaf_mentions(source) end) |> Enum.sum()
+
+    assert mentions == length(renders),
+           "#{mentions} mentions of a Leaf editor in lib/, #{length(renders)} of them read as renders"
 
     offenders = for {path, tag} <- renders, not both_nonces?(tag), do: path
 
@@ -83,6 +91,13 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
              leaf_renders(~s|<.live_component a={fn x -> %{y: x} end} b=">" module={Leaf} />|)
 
     assert String.ends_with?(tag, "module={Leaf} />")
+
+    # What the pattern cannot read is still counted; a closing tag is not.
+    unread = ~s(<.live_component id='a>b' module={Leaf} />)
+    assert leaf_renders(unread) == []
+    assert leaf_mentions(unread) == 1
+    assert leaf_mentions("<.leaf_editor>x</.leaf_editor>") == 1
+    assert leaf_mentions("<Leaf.leaf_editor>x</Leaf.leaf_editor>") == 1
   end
 
   # A render with an inner block ends at its own `>`, whatever the elements
@@ -219,6 +234,11 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
     for [tag | _] <- Regex.scan(@component_tag, source),
         tag =~ "leaf_editor" or tag =~ ~r/\smodule=\{Leaf\}/,
         do: tag
+  end
+
+  defp leaf_mentions(source) do
+    source = String.replace(source, ~r{</[\w.]*leaf_editor\s*>}, "")
+    length(Regex.scan(~r/module=\{Leaf\}|(?<!\w)leaf_editor(?!\w)/, source))
   end
 
   defp both_nonces?(tag) do

@@ -2,13 +2,14 @@ defmodule PhoenixKitProjects.Web.LeafCSPTest do
   @moduledoc """
   The description editor on a host with a nonce Content-Security-Policy: the
   inline `<style>` and `<script>` Leaf renders carry the page's nonces, on the
-  first (dead) render, on a routed page once connected, and in a popup frame
-  (a nested LiveView). Two different nonces, so each is seen to reach its own
+  first (dead) render, on a routed page (dead and connected), and in a popup's
+  root view and stacked frame (nested LiveViews). Two different nonces, so each is seen to reach its own
   tag. Not async: `csp_nonce_assign_key` is the application environment.
   """
   use PhoenixKitProjects.LiveCase, async: false
 
   alias PhoenixKitProjects.Projects
+  alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Web.Components.DescriptionEditor
 
   # `PhoenixKitWeb.CSP` is newer than the module's core floor, and Leaf's
@@ -73,6 +74,18 @@ defmodule PhoenixKitProjects.Web.LeafCSPTest do
   # none of core's).
   defp csp_session(conn), do: PhoenixKitWeb.CSP.live_session(with_nonces(conn))
 
+  defp popup_host(conn, session, topic, user_uuid, extra \\ %{}) do
+    {:ok, host, _html} =
+      live_isolated(conn, PhoenixKitProjects.Web.PopupHostLive,
+        session:
+          session
+          |> Map.merge(%{"pubsub_topic" => topic, "current_user_uuid" => user_uuid})
+          |> Map.merge(extra)
+      )
+
+    host
+  end
+
   defp editors(html) do
     html
     |> LazyHTML.from_fragment()
@@ -117,7 +130,7 @@ defmodule PhoenixKitProjects.Web.LeafCSPTest do
       assert html |> editors() |> LazyHTML.attribute("style") == []
     end
 
-    test "a connected page carries them", %{conn: conn, me: me, session: session} do
+    test "a routed page carries them, dead and connected", %{conn: conn, me: me, session: session} do
       scope = fake_scope(user_uuid: me)
 
       conn =
@@ -126,30 +139,42 @@ defmodule PhoenixKitProjects.Web.LeafCSPTest do
           Map.put(session, "phoenix_kit_test_scope", scope)
         )
 
-      {:ok, view, _html} = live(conn, "/en/admin/projects/new")
+      {:ok, view, html} = live(conn, "/en/admin/projects/new")
 
+      assert leaf_nonces(html) == @nonces
       assert view |> render() |> leaf_nonces() == @nonces
     end
 
-    test "a form in a popup frame carries them",
+    test "a form in a popup's root view carries them",
          %{conn: conn, me: me, project: project, a: a, session: session} do
-      {:ok, host, _html} =
-        live_isolated(conn, PhoenixKitProjects.Web.PopupHostLive,
-          session:
-            Map.merge(session, %{
-              "pubsub_topic" => "csp:#{a.uuid}",
-              "current_user_uuid" => me,
-              "root_view" => %{
-                "lv" => "PhoenixKitProjects.Web.AssignmentFormLive",
-                "session" => %{
-                  "project_id" => project.uuid,
-                  "id" => a.uuid,
-                  "live_action" => "edit"
-                }
-              }
-            })
-        )
+      host =
+        popup_host(conn, session, "csp:#{a.uuid}", me, %{
+          "root_view" => %{
+            "lv" => "PhoenixKitProjects.Web.AssignmentFormLive",
+            "session" => %{"project_id" => project.uuid, "id" => a.uuid, "live_action" => "edit"}
+          }
+        })
 
+      [frame] = live_children(host)
+
+      assert frame |> render() |> leaf_nonces() == @nonces
+    end
+
+    # How a page opens a task form: a frame pushed on the stack, rendered by a
+    # `live_render` of its own.
+    test "a form in a stacked popup frame carries them",
+         %{conn: conn, me: me, project: project, a: a, session: session} do
+      topic = "csp:#{a.uuid}"
+      host = popup_host(conn, session, topic, me)
+      assert live_children(host) == []
+
+      ProjectsPubSub.broadcast_embed(topic, :opened, %{
+        lv: PhoenixKitProjects.Web.AssignmentFormLive,
+        session: %{"project_id" => project.uuid, "id" => a.uuid, "live_action" => "edit"},
+        frame_ref: nil
+      })
+
+      render(host)
       [frame] = live_children(host)
 
       assert frame |> render() |> leaf_nonces() == @nonces
