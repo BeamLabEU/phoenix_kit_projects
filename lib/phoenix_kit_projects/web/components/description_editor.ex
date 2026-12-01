@@ -288,6 +288,9 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
          description it is clutter, and Leaf writes it in English from its
          own JS with no option to drop it or translate it (the
          walk-through, 2026-10-31). --%>
+    <%!-- Leaf renders an inline <style> and <script> of its own: both nonces,
+         for a host's nonce policy (`Web.CSP`). Keep the `live_component`
+         form, which an older Leaf takes `style_nonce` through silently. --%>
     <div
       class={["flex flex-col gap-1 [&_div:has(>[data-editor-footer])]:hidden", @class]}
       data-description-editor={@id}
@@ -313,6 +316,8 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
         suggestions={@suggestions}
         mentions={true}
         loading_text={nil}
+        script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script) || ""}
+        style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}
       />
     </div>
     """

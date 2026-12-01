@@ -820,13 +820,9 @@ defmodule PhoenixKitProjects.Web.OverviewLiveTest do
       # ago. The done one must NOT read as late.
       project = fixture_project(%{"start_mode" => "immediate", "counts_weekends" => true})
 
-      # 00:05 UTC three days ago, not "utc_now() minus 3 days" — started within
-      # ten minutes of midnight, a 10-minute task ENDS on the next date, and
-      # the month grid renders anything covering two dates as a
-      # `.cal-multiday-bar` rather than a `.cal-event` chip. The marker
-      # assertion below then found nothing, every night from 23:50 UTC. Same
-      # flake class as `filter_fixture`.
-      backdated = DateTime.new!(Date.add(Date.utc_today(), -3), ~T[00:05:00], "Etc/UTC")
+      # Always put both short tasks in the previous month, on a single day.
+      last_month = Date.utc_today() |> Date.beginning_of_month() |> Date.add(-3)
+      backdated = DateTime.new!(last_month, ~T[00:05:00], "Etc/UTC")
       {:ok, _} = Prj.start_project(project, backdated)
 
       late_task =
@@ -868,11 +864,16 @@ defmodule PhoenixKitProjects.Web.OverviewLiveTest do
         Prj.create_assignment(%{"project_uuid" => current.uuid, "task_uuid" => ok_task.uuid})
 
       view = mount_with_user(conn, user)
-      html = render_click(view, "toggle_overdue_only", %{})
+      assert render(view) =~ ok_task.title
+      refute render_click(view, "toggle_overdue_only", %{}) =~ ok_task.title
+
+      html =
+        view
+        |> element("[id^=overview-tasks-calendar] button[aria-label='Previous month']")
+        |> render_click()
 
       assert html =~ late_task.title
-      refute html =~ "DoneOne-#{n}"
-      refute html =~ ok_task.title
+      refute html =~ done_task.title
 
       # The late chip carries the default overdue-pattern marker (scoped
       # element check — the injected <style> text also contains the class).
