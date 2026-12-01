@@ -92,6 +92,11 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
 
     assert String.ends_with?(tag, "module={Leaf} />")
 
+    # Whitespace around `=` and inside the braces does not hide a render.
+    assert [_] = leaf_renders(~s|<.live_component module = { Leaf } />|)
+    assert leaf_mentions(~s|<.live_component module = { Leaf } />|) == 1
+    refute both_nonces?(hd(leaf_renders(~s|<.live_component module = { Leaf } />|)))
+
     # What the pattern cannot read is still counted; a closing tag is not.
     unread = ~s(<.live_component id='a>b' module={Leaf} />)
     assert leaf_renders(unread) == []
@@ -118,6 +123,12 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
     refute both_nonces?(
              "<.live_component module={Leaf} script_nonce={nil} other={CSP.nonce(:script)} " <>
                "style_nonce={CSP.nonce(:style)} />"
+           )
+
+    # Spaced attribute syntax still reads.
+    assert both_nonces?(
+             "<.live_component module={Leaf} script_nonce = {CSP.nonce(:script)} " <>
+               "style_nonce = {CSP.nonce(:style)} />"
            )
   end
 
@@ -236,20 +247,24 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
     end
   end
 
+  # Whitespace-tolerant: a render written `module = { Leaf }` is a render too,
+  # and must not pass unchecked (or be invisible to the mention count).
+  @leaf_module ~r/\smodule\s*=\s*\{\s*Leaf\s*\}/
+
   defp leaf_renders(source) do
     for [tag | _] <- Regex.scan(@component_tag, source),
-        tag =~ "leaf_editor" or tag =~ ~r/\smodule=\{Leaf\}/,
+        tag =~ "leaf_editor" or tag =~ @leaf_module,
         do: tag
   end
 
   defp leaf_mentions(source) do
     source = String.replace(source, ~r{</[\w.]*leaf_editor\s*>}, "")
-    length(Regex.scan(~r/module=\{Leaf\}|(?<!\w)leaf_editor(?!\w)/, source))
+    length(Regex.scan(~r/module\s*=\s*\{\s*Leaf\s*\}|(?<!\w)leaf_editor(?!\w)/, source))
   end
 
   defp both_nonces?(tag) do
-    tag =~ ~r/\sscript_nonce=\{[^{}]*CSP\.nonce\(:script\)/ and
-      tag =~ ~r/\sstyle_nonce=\{[^{}]*CSP\.nonce\(:style\)/
+    tag =~ ~r/\sscript_nonce\s*=\s*\{[^{}]*CSP\.nonce\(:script\)/ and
+      tag =~ ~r/\sstyle_nonce\s*=\s*\{[^{}]*CSP\.nonce\(:style\)/
   end
 
   defp bundle_lines(file) do
