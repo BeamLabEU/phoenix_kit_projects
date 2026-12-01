@@ -113,6 +113,12 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
     refute both_nonces?(tag)
     assert [tag] = leaf_renders("<.live_component module={Leaf} #{nonces}>x</.live_component>")
     assert both_nonces?(tag)
+
+    # A later attribute on the same line cannot supply the script nonce.
+    refute both_nonces?(
+             "<.live_component module={Leaf} script_nonce={nil} other={CSP.nonce(:script)} " <>
+               "style_nonce={CSP.nonce(:style)} />"
+           )
   end
 
   # `nonce={…}` is HEEx. In a plain string it is rendered as written.
@@ -242,8 +248,8 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
   end
 
   defp both_nonces?(tag) do
-    tag =~ ~r/\sscript_nonce=\{[^\n]*CSP\.nonce\(:script\)/ and
-      tag =~ ~r/\sstyle_nonce=\{[^\n]*CSP\.nonce\(:style\)/
+    tag =~ ~r/\sscript_nonce=\{[^{}]*CSP\.nonce\(:script\)/ and
+      tag =~ ~r/\sstyle_nonce=\{[^{}]*CSP\.nonce\(:style\)/
   end
 
   defp bundle_lines(file) do

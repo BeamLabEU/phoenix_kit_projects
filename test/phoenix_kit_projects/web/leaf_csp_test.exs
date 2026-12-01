@@ -139,9 +139,10 @@ defmodule PhoenixKitProjects.Web.LeafCSPTest do
           Map.put(session, "phoenix_kit_test_scope", scope)
         )
 
-      {:ok, view, html} = live(conn, "/en/admin/projects/new")
+      conn = get(conn, "/en/admin/projects/new")
+      assert conn |> html_response(200) |> leaf_nonces() == @nonces
 
-      assert leaf_nonces(html) == @nonces
+      {:ok, view, _html} = live(conn)
       assert view |> render() |> leaf_nonces() == @nonces
     end
 

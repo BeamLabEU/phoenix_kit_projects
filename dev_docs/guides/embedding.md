@@ -108,14 +108,13 @@ TaskForm / TemplateForm):
 
 ### Under a nonce Content-Security-Policy
 
-A host serving a nonce policy (`style-src 'nonce-…'`, core's
-`guides/content-security-policy.md`) passes every `live_render` session
-through `PhoenixKitProjects.Web.CSP.nested_session/1` (core's
-`PhoenixKitWeb.CSP.nested_session/1` where the host's core has it). A
-nested LiveView is its own process and has no nonce after the connect
-otherwise: an inline `<style>` a later patch renders (the calendars' overdue
-rules, the Timeline's fade and label rules, the popup skeleton) is refused
-by the browser.
+A host enforcing nonce-based `script-src` or `style-src` passes every
+`live_render` session through `PhoenixKitProjects.Web.CSP.nested_session/1`.
+Each nested LiveView runs in its own process and restores the page's nonces
+from that session on connect. Leaf uses them for its bundle-check script
+and loading stylesheet. The calendars, Timeline and popup skeleton also
+use the style nonce. See core's `guides/content-security-policy.md` for
+the host configuration.
 
 ```elixir
 live_render(@socket, PhoenixKitProjects.Web.PopupHostLive,
