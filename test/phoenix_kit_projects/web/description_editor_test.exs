@@ -275,12 +275,13 @@ defmodule PhoenixKitProjects.Web.DescriptionEditorTest do
             "Call them",
             "Line one\nline two",
             "Para one\n\nPara two\nmore",
-            "\n\nAfter blank lines\n\n\n",
+            "\n\nAfter blank lines\n\n",
             "Õun, \"jutumärgid\" ja it's 2026 / 5% {x}",
             "www.example.com and a.b"
           ] do
         assert RichText.plain?(text), text
-        assert RichText.to_html(text) == MDEx.to_html!(text, @opts), text
+        # The renderer is Leaf's (empty lines, strikethrough, tables).
+        assert {:ok, RichText.to_html(text)} == Leaf.Markdown.to_html(text, @opts), text
       end
     end
 
@@ -293,7 +294,12 @@ defmodule PhoenixKitProjects.Web.DescriptionEditorTest do
             "hard  \nbreak",
             "Title\n===",
             "x & y",
-            "[a](b)"
+            "[a](b)",
+            # An empty line as the editor writes it (Leaf 0.14): only Leaf draws it.
+            "Para one\n\n\nPara two",
+            "After the last line\n\n\n",
+            "~~struck~~",
+            "| a | b |"
           ],
           do: refute(RichText.plain?(text), text)
     end

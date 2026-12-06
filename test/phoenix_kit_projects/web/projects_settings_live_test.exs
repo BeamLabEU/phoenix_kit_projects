@@ -28,6 +28,28 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLiveTest do
     {:ok, conn: conn, actor_uuid: user.uuid}
   end
 
+  describe "the tab a link opens (core's Settings overview writes ?tab=)" do
+    test "?tab= opens that tab; an unknown or missing one opens the first", %{conn: conn} do
+      {:ok, _view, html} = live(conn, @path <> "?tab=timeline")
+      assert hidden_text(html) =~ "New project page"
+      refute hidden_text(html) =~ "Timeline chart"
+
+      for path <- [@path <> "?tab=bogus", @path] do
+        {:ok, _view, html} = live(conn, path)
+        refute hidden_text(html) =~ "New project page"
+        assert hidden_text(html) =~ "Timeline chart"
+      end
+    end
+  end
+
+  # The text of every section the page keeps hidden (the other tabs).
+  defp hidden_text(html) do
+    html
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(".hidden")
+    |> LazyHTML.text()
+  end
+
   describe "with entities enabled" do
     setup do
       entity = seed_shared_status_entity!()

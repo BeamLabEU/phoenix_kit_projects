@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.37.0 - 2026-12-06
+
+Requires PhoenixKit 3.11.0. Also includes the Leaf editor's Content-Security-Policy nonces (#71) and the release review of everything since 0.36.0 (`dev_docs/pull_requests/2026/71-leaf-csp-nonces/`, `release-review-0360-to-head/`).
+
+No new chain version (still V30), so `mix phoenix_kit.update` has nothing to apply for this module.
+
+### Requirements
+
+- **`phoenix_kit` `>= 3.11.0 and < 4.0.0`** (was `>= 3.7.0`). Upgrade core first (`mix deps.update phoenix_kit`, then `mix phoenix_kit.update`). Core 3.11 needs Leaf 0.14 or later, so a host locked on an older Leaf updates it at the same time (`mix deps.update leaf`). The other floors are unchanged and were compiled and tested against: ai 0.28, staff 0.11.1, comments 0.5, entities 0.7, gantt 0.5 and calendar 0.3.
+- The lock moves to core 3.11.0, Leaf 0.14.1, staff 0.12.0, comments 0.8.0, entities 0.9.0, ai 0.32.0, MDEx 0.15 and Ecto 3.15. **A host that moves `phoenix_kit_ai` to 0.32 runs its V7 migration before starting the new code** (`mix phoenix_kit.update`). Without it, every AI usage row fails to write.
+
+### Added
+
+- **Projects settings in core's Settings overview.** The overview lists and searches the page and its six tabs (New Project Page, Project Features, Workflow Statuses, Task List Controls, Timeline Chart, Calendar), in the page's language and by their English names, and a result opens that tab (`/admin/settings/projects?tab=timeline`).
+
+### Changed
+
+- **Descriptions show what the editor wrote.** Leaf 0.14 stores struck text, tables and empty lines as its toolbar writes them. The task, project and event pages now draw them the same way (`Leaf.Markdown.to_html/2`): struck text is struck, a table is a table, and an empty line stays on the page. Before, the page showed tildes, pipes, or nothing.
+- **The Leaf editor carries the page's nonces** (#71): `script_nonce` and `style_nonce` on every description, reopen-reason and event-text editor, so its bundle check and loading style run under a nonce policy. The page must serve a `leaf.js` as new as the package.
+- `PhoenixKitProjects.Web.CSP` calls core's `PhoenixKitWeb.CSP` directly (in core since 3.10). The person chip is always core's `<.person_chip>`. The fallbacks for older cores are gone.
+
 ## 0.36.0 - 2026-11-29
 
 Notices as parts, Max's hand-test fixes and subtask drag (#65), the drag

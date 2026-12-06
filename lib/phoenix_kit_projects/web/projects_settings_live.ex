@@ -41,7 +41,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
                           1_000
                         )
 
-  def mount(_params, session, socket) do
+  def mount(params, session, socket) do
     WebHelpers.maybe_put_locale(session)
     wrapper_class = Map.get(session, "wrapper_class", @default_wrapper_class)
     available? = Statuses.available?()
@@ -55,7 +55,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
        page_subtitle: gettext("Defaults for the projects module."),
        page_section: gettext("Settings"),
        page_section_path: Routes.path("/admin/settings"),
-       active_tab: "creation",
+       active_tab: initial_tab(params),
        wrapper_class: wrapper_class,
        statuses_available: available?,
        status_entities: if(available?, do: Statuses.list_status_source_entities(), else: []),
@@ -107,9 +107,15 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
     end
   end
 
-  @impl true
   @settings_tabs ~w(creation features statuses list_controls timeline calendar)
 
+  # The tab a link opens (`?tab=`, as core's Settings overview writes it). Read
+  # once at mount: the page is embeddable, so it has no `handle_params/3`, and an
+  # embed (params `:not_mounted_at_router`) or an unknown id opens the first.
+  defp initial_tab(%{"tab" => tab}) when tab in @settings_tabs, do: tab
+  defp initial_tab(_params), do: "creation"
+
+  @impl true
   def handle_event("switch_settings_tab", %{"tab" => tab}, socket) when tab in @settings_tabs do
     {:noreply, assign(socket, :active_tab, tab)}
   end

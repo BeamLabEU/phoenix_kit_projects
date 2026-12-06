@@ -217,8 +217,7 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
   end
 
   describe "PhoenixKitProjects.Web.CSP" do
-    # Whatever core is installed (the published one has no `PhoenixKitWeb.CSP`),
-    # a page with no nonce renders as it always did.
+    # A page with no nonce renders as it always did.
     test "with no nonce on the page: no attribute, the session untouched" do
       assert CSP.nonce(:style) == nil
       assert CSP.nonce(:script) == nil
@@ -229,21 +228,19 @@ defmodule PhoenixKitProjects.Web.CSPInlineTagsTest do
       assert String.starts_with?(PhoenixKitProjects.CalendarDisplay.loading_style(), "<style>")
     end
 
-    test "with core's CSP support: the page's nonce reaches the tags and a nested view" do
-      if Code.ensure_loaded?(PhoenixKitWeb.CSP) do
-        session = %{"phoenix_kit_csp_nonces" => %{"style" => "st-1", "script" => "sc-1"}}
-        assert CSP.on_mount(:default, %{}, session, :socket) == {:cont, :socket}
+    test "with a nonce on the page: it reaches the tags and a nested view" do
+      session = %{"phoenix_kit_csp_nonces" => %{"style" => "st-1", "script" => "sc-1"}}
+      assert CSP.on_mount(:default, %{}, session, :socket) == {:cont, :socket}
 
-        assert CSP.nonce(:style) == "st-1"
-        assert CSP.nonce(:script) == "sc-1"
-        assert CSP.attr(:style) == ~s( nonce="st-1")
-        assert CSP.nested_session(%{"id" => "x"}) == Map.put(session, "id", "x")
+      assert CSP.nonce(:style) == "st-1"
+      assert CSP.nonce(:script) == "sc-1"
+      assert CSP.attr(:style) == ~s( nonce="st-1")
+      assert CSP.nested_session(%{"id" => "x"}) == Map.put(session, "id", "x")
 
-        assert String.starts_with?(
-                 PhoenixKitProjects.CalendarDisplay.loading_style(),
-                 ~s(<style nonce="st-1">)
-               )
-      end
+      assert String.starts_with?(
+               PhoenixKitProjects.CalendarDisplay.loading_style(),
+               ~s(<style nonce="st-1">)
+             )
     end
   end
 

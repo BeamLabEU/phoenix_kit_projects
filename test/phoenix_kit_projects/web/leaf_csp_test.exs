@@ -12,24 +12,14 @@ defmodule PhoenixKitProjects.Web.LeafCSPTest do
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Web.Components.DescriptionEditor
 
-  # `PhoenixKitWeb.CSP` is newer than the module's core floor, and Leaf's
-  # `style_nonce` newer than the Leaf an older core admits: each is skipped,
-  # visibly, where it is missing.
-  @compile {:no_warn_undefined, PhoenixKitWeb.CSP}
-  @core_csp? Code.ensure_loaded?(PhoenixKitWeb.CSP)
-  @leaf_style_nonce? Code.ensure_loaded?(Leaf) and
-                       function_exported?(Leaf, :__components__, 0) and
-                       :style_nonce in Enum.map(
-                         Map.get(Leaf.__components__(), :leaf_editor, %{attrs: []}).attrs,
-                         & &1.name
-                       )
-  @missing Enum.filter(
-             [
-               !@core_csp? && "the installed core has no PhoenixKitWeb.CSP",
-               !@leaf_style_nonce? && "the installed Leaf has no style_nonce"
-             ],
-             & &1
-           )
+  # Both pieces are inside the floors: `PhoenixKitWeb.CSP` since core 3.10.0,
+  # and core 3.11.0 admits no Leaf older than 0.14, which has `style_nonce`.
+  # This test runs everywhere; a skip here would hide a regression.
+  test "the installed Leaf takes a style nonce" do
+    attrs = Map.fetch!(Leaf.__components__(), :leaf_editor).attrs
+    assert :style_nonce in Enum.map(attrs, & &1.name)
+    assert :script_nonce in Enum.map(attrs, & &1.name)
+  end
 
   @nonces %{"style" => ["style-n0nce"], "script" => ["script-n0nce"]}
 
@@ -105,10 +95,6 @@ defmodule PhoenixKitProjects.Web.LeafCSPTest do
   end
 
   describe "with the host's nonces" do
-    if @missing != [] do
-      @describetag skip: Enum.join(@missing, "; ")
-    end
-
     setup %{conn: conn} do
       configure_nonces()
       {:ok, session: csp_session(conn)}

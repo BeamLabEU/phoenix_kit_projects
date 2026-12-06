@@ -11,11 +11,13 @@ dependency chains within a project, sub-projects, workflow statuses, a
 per-project extension hub (files, whiteboards, events, discussions, a public
 portal), dashboard widgets and a public issue portal.
 
-- **Depends on:** `phoenix_kit` `>= 3.7.0 and < 4.0.0` (Hex — floor 3.7.0, the
-  first core with `PhoenixKitWeb.Components.PeoplePicker`, the release after
-  3.6.1: match it to the version that ships it; the compound form keeps the
-  ceiling open across later 3.x minors and `core_pin_conformance_test.exs`
-  guards it),
+- **Depends on:** `phoenix_kit` `>= 3.11.0 and < 4.0.0` (Hex — floor 3.11.0,
+  the first core whose Settings overview reads `settings_tabs/0`'s `metadata`
+  and whose Leaf is 0.14 (`style_nonce`, `Leaf.Markdown.to_html/2`); it also
+  carries `PeoplePicker` (3.7.0), `PhoenixKitWeb.CSP` and `<.person_chip>`
+  (3.10.0), called with no fallback. Match a floor to the version that ships
+  what it is for; the compound form keeps the ceiling open across later 3.x
+  minors and `core_pin_conformance_test.exs` guards it),
   `phoenix_kit_ai` `~> 0.28` (hard — the AI-translation pipeline),
   `phoenix_kit_comments` `~> 0.5` (hard — `ProjectShowLive` does
   `use PhoenixKitComments.Embed`), `phoenix_kit_staff` `>= 0.11.1 and < 1.0.0` (hard since the module-table-ownership
@@ -36,7 +38,10 @@ portal), dashboard widgets and a public issue portal.
   list** (`/admin/projects`), with subtabs Projects, Templates, Tasks and
   Overview (last), plus hidden subtabs for every project/task/template/
   assignment page. A settings tab at `/admin/settings/projects`
-  (`settings_tabs/0`), a user-dashboard tab `My Projects` at
+  (`settings_tabs/0`; its `metadata` lists the page's tabs for core's Settings
+  overview and search, each label a msgid the page shows, each `:tab` an id
+  `ProjectsSettingsLive` reads from `?tab=` at mount —
+  `settings_tab_metadata_test.exs` pins both), a user-dashboard tab `My Projects` at
   `/dashboard/projects` (`user_dashboard_tabs/0`, membership-gated, no admin
   permission), and the public portal at `/portal/:slug` (`route_module/0`).
 - **Module key** `"projects"`; settings prefix `projects_`.
@@ -392,18 +397,19 @@ Repo-local aliases:
 ### Content-Security-Policy
 
 The module works under a host's nonce policy (`script-src 'self' 'nonce-…'`;
-core's `guides/content-security-policy.md`). Core's `PhoenixKitWeb.CSP` is
-newer than this module's core floor, so nothing here calls it directly:
+core's `guides/content-security-policy.md`). Templates read the nonce through
+`PhoenixKitProjects.Web.CSP`, a thin door onto core's `PhoenixKitWeb.CSP`
+(inside the floor since 3.10.0) that the lint test looks for:
 
 - **Inline `<style>` / `<script>`** take the nonce from
-  `PhoenixKitProjects.Web.CSP` (feature-detected; `nil` / `""` on an older
-  core): `<style nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}>` in HEEx,
+  `PhoenixKitProjects.Web.CSP` (`nil` / `""` on a page with no nonce
+  policy): `<style nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}>` in HEEx,
   `"<style#{PhoenixKitProjects.Web.CSP.attr(:style)}>"` in a string.
 - **No inline event handlers** (`onclick=` …): no nonce covers an attribute.
   Use a `phx-` binding, a hook, or a `data-pkp-*` attribute with a delegated
   listener in `priv/static/assets/phoenix_kit_projects.js` (`data-pkp-print`
-  is the report's Print button). Not core's `data-pk-*`: the published core
-  has no listener for them.
+  is the report's Print button). Not core's `data-pk-*`: that prefix is
+  core's listener's (copy, blur, image errors …), which has no print action.
 - **A `<style>` the JS creates** is wrapped in the file's `adoptStyle(…)`
   before it joins the document.
 - **Leaf renders an inline `<script>` and `<style>` of its own.** The one
@@ -411,11 +417,10 @@ newer than this module's core floor, so nothing here calls it directly:
   reason and event text), and it passes
   `script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script) || ""}` and
   `style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}`; a new render does
-  the same. Keep the `<.live_component module={Leaf}>` form: `style_nonce` is
-  Leaf 0.13.5 and this module requires no Leaf version (it comes through
-  core), so an older Leaf ignores the assign there, while
-  `<Leaf.leaf_editor style_nonce={…}>` warns and fails
-  `--warnings-as-errors`. With a style nonce Leaf hands its `style`
+  the same. `style_nonce` is Leaf 0.13.5; this module requires no Leaf
+  version of its own, but its core floor (3.11.0) admits only Leaf 0.14 and
+  later, so both attributes are always there (`leaf_csp_test.exs` asserts
+  it). With a style nonce Leaf hands its `style`
   attributes to the hook as `data-leaf-style`, so the `leaf.js` the page
   serves must be as new as the package. The comments composer's editor is
   `phoenix_kit_comments`' own render.
@@ -428,8 +433,8 @@ newer than this module's core floor, so nothing here calls it directly:
 without the nonce, a Leaf render without both nonces, an inline handler in
 `lib/` or the JS, and an unstamped `<style>`;
 `test/phoenix_kit_projects/web/leaf_csp_test.exs` renders the editor with two
-different nonces (first render, connected page, popup frame; skipped where
-core or Leaf lacks the support); `test/js/csp.test.cjs` runs the print
+different nonces (first render, connected page, popup frame; never
+skipped: both pieces are inside the floors); `test/js/csp.test.cjs` runs the print
 listener and the stamp.
 Inline `style="…"` attributes are not covered (the host keeps
 `style-src-attr 'unsafe-inline'`).
@@ -1697,7 +1702,7 @@ matches the top frame.
 `PopupHostLive` forwards `current_user_uuid` and `locale` into every child
 session, so a popup-host integration passes the viewer's uuid once.
 Under a nonce CSP the host wraps its `live_render` session in
-`PhoenixKitProjects.Web.CSP.nested_session/1` (a no-op on an older core):
+`PhoenixKitProjects.Web.CSP.nested_session/1`:
 without it the nested process has no nonce after the connect and a
 `<style>` a later patch adds is refused.
 

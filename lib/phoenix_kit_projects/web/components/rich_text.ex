@@ -7,10 +7,12 @@ defmodule PhoenixKitProjects.Web.Components.RichText do
       <.rich_text text={Assignment.localized_description(a, lang)} scope={@phoenix_kit_current_scope} />
       <.rich_text text={…} scope={…} compact />   <%!-- a row or a card: smaller, clamped --%>
 
-  The markdown is rendered with MDEx and the comments' options (hard line
-  breaks, so a description written before the editor — plain text with
-  newlines — reads exactly as it did) and sanitised by MDEx's allow-list:
-  the text is whatever the person typed, so nothing it carries is trusted.
+  The markdown is rendered as the editor draws it (`Leaf.Markdown.to_html/2`:
+  MDEx with strikethrough and tables, an empty line kept as an empty
+  paragraph, a lone tilde left a tilde), with hard line breaks, so a
+  description written before the editor — plain text with newlines — reads
+  exactly as it did, and sanitised by MDEx's allow-list: the text is
+  whatever the person typed, so nothing it carries is trusted.
   Mentions are taken out before the render and put back after it, each as
   `<.mention_text>` draws it, so a token's brackets never reach markdown.
   The text's own pictures (`pkfile:` references, `InlineImages`) are
@@ -80,6 +82,9 @@ defmodule PhoenixKitProjects.Web.Components.RichText do
       "[&_a]:link [&_a]:link-primary [&_strong]:font-semibold",
       "[&_code]:bg-base-200 [&_code]:px-1 [&_code]:rounded",
       "[&_blockquote]:border-l-2 [&_blockquote]:border-base-300 [&_blockquote]:pl-3",
+      "[&_table]:my-1 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_th]:font-semibold [&_th]:text-left",
+      "[&_th]:border [&_td]:border [&_th]:border-base-300 [&_td]:border-base-300",
+      "[&_th]:px-2 [&_td]:px-2 [&_th]:py-0.5 [&_td]:py-0.5",
       # The editor saves a picture with its own `width`/`height`; a cap on
       # one side alone squashed it (the boss's 2026-10-31 photo), so the
       # height always follows the width, and a row lets the width follow
@@ -137,7 +142,7 @@ defmodule PhoenixKitProjects.Web.Components.RichText do
     if plain?(markdown) do
       plain_html(markdown)
     else
-      case MDEx.to_html(markdown, @render_opts) do
+      case Leaf.Markdown.to_html(markdown, @render_opts) do
         {:ok, html} -> html
         {:error, _} -> text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
       end
@@ -145,8 +150,10 @@ defmodule PhoenixKitProjects.Web.Components.RichText do
   end
 
   # Nothing markdown or HTML reads: no markup character, no line starting
-  # or ending in white space (indented code, hard breaks), no `1.` list.
-  @markup ~r/[\\`*_\[\]()!#<>&~|=+\-:\r]|(?:^|\n)[ \t]|[ \t](?:\n|$)|(?:^|\n)\d+\./
+  # or ending in white space (indented code, hard breaks), no `1.` list, and
+  # no empty line beyond the one between two paragraphs (the editor's way of
+  # writing an empty line, which only `Leaf.Markdown` draws).
+  @markup ~r/[\\`*_\[\]()!#<>&~|=+\-:\r]|(?:^|\n)[ \t]|[ \t](?:\n|$)|(?:^|\n)\d+\.|\n\n\n/
 
   # A link's target, with one level of parentheses inside (`Foo_(bar)`).
   @link_target "[^()\\s]*(?:\\([^()\\s]*\\)[^()\\s]*)*"

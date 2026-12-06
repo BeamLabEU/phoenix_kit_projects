@@ -1560,7 +1560,31 @@ defmodule PhoenixKitProjects do
         parent: :admin_settings,
         # The settings page is its own sub-key, not the everyday base key.
         permission: Authz.settings_key(),
-        live_view: {PhoenixKitProjects.Web.ProjectsSettingsLive, :settings}
+        live_view: {PhoenixKitProjects.Web.ProjectsSettingsLive, :settings},
+        # Core's Settings overview (3.11) lists and searches this page from
+        # here. Every label is a msgid the page itself shows (so the catalogue
+        # has it); `:tab` is the id `ProjectsSettingsLive` reads from `?tab=`.
+        # Keywords are never shown or translated: words people type.
+        metadata: %{
+          description: "Defaults for the projects module.",
+          keywords: "project task tasks workflow",
+          search: [
+            %{
+              label: "New Project Page",
+              tab: "creation",
+              keywords: "form create preset blocks"
+            },
+            %{label: "Project Features", tab: "features", keywords: "flags defaults billable"},
+            %{
+              label: "Workflow Statuses",
+              tab: "statuses",
+              keywords: "status entity translations"
+            },
+            %{label: "Task List Controls", tab: "list_controls", keywords: "lens sort threshold"},
+            %{label: "Timeline Chart", tab: "timeline", keywords: "gantt bars labels"},
+            %{label: "Calendar", tab: "calendar", keywords: "overdue weekends month"}
+          ]
+        }
       )
     ]
   end

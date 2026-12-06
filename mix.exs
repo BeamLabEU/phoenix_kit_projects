@@ -1,7 +1,7 @@
 defmodule PhoenixKitProjects.MixProject do
   use Mix.Project
 
-  @version "0.36.0"
+  @version "0.37.0"
   @source_url "https://github.com/BeamLabEU/phoenix_kit_projects"
 
   def project do
@@ -111,11 +111,14 @@ defmodule PhoenixKitProjects.MixProject do
 
   defp deps do
     [
-      # Floor 3.7.0, ceiling open through every core 3.x: the assignee fields
-      # and the next-up dialogs are core's `PeoplePicker` (with
-      # `PhoenixKitProjects.PeopleSource`), first released in core 3.7.0.
-      # `Web.Helpers.assign_embed_user/2` and the notification fan-outs call core
-      # directly, with no fallback for an older one.
+      # Floor 3.11.0, ceiling open through every core 3.x. 3.7.0 brought the
+      # `PeoplePicker` the assignee fields and the next-up dialogs are built on
+      # (with `PhoenixKitProjects.PeopleSource`); 3.10.0 `PhoenixKitWeb.CSP`
+      # (`Web.CSP` calls it directly) and `<.person_chip>`; 3.11.0 the Settings
+      # overview, which reads `settings_tabs/0`'s `metadata`, and Leaf 0.14 (the
+      # editor's `style_nonce`, and `Leaf.Markdown.to_html/2`, which `RichText`
+      # renders with). `Web.Helpers.assign_embed_user/2` and the notification
+      # fan-outs call core directly, with no fallback for an older one.
       #
       # The compound form is on purpose. Core MINORS must stay admitted: a
       # requirement that excludes one, as a three-segment `~>` does, breaks
@@ -123,7 +126,7 @@ defmodule PhoenixKitProjects.MixProject do
       # the breakage lands only on consumers. Core majors are not assumed
       # compatible. `core_pin_conformance_test.exs` guards this, and
       # `core_ui_api_conformance_test.exs` the core attrs and slots the pages use.
-      pk_dep(:phoenix_kit, ">= 3.7.0 and < 4.0.0"),
+      pk_dep(:phoenix_kit, ">= 3.11.0 and < 4.0.0"),
       # PhoenixKitAI owns the generic AI-translation pipeline this module's
       # `AITranslatable` / `AITranslateBinding` code plugs into, and calls
       # `handle_ai_usage/1` back. 0.28 is the release this package is built and

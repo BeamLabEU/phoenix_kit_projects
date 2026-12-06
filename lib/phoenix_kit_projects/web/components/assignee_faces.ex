@@ -96,32 +96,16 @@ defmodule PhoenixKitProjects.Web.Components.AssigneeFaces do
     """
   end
 
-  # Core releases before the shared chip expose the avatar and mention markup.
-  if Code.ensure_loaded?(PhoenixKitWeb.Components.Core.UserInfo) and
-       function_exported?(PhoenixKitWeb.Components.Core.UserInfo, :person_chip, 1) do
-    defp single_chip(assigns) do
-      ~H"""
-      <PhoenixKitWeb.Components.Core.UserInfo.person_chip
-        person={@face.user}
-        name={@face.name}
-        uuid={@face.user.uuid}
-        title={@face.name}
-      />
-      """
-    end
-  else
-    defp single_chip(assigns) do
-      ~H"""
-      <span
-        class="pk-person-chip inline-flex items-center gap-1 rounded-full bg-base-200 pr-2"
-        data-mention-user={@face.user.uuid}
-        title={@face.name}
-      >
-        <.user_avatar user={@face.user} name={@face.name} size="xs" />
-        <span class="truncate">{@face.name}</span>
-      </span>
-      """
-    end
+  # Core's chip (3.10.0, inside the floor): one look for a person in text and lists.
+  defp single_chip(assigns) do
+    ~H"""
+    <PhoenixKitWeb.Components.Core.UserInfo.person_chip
+      person={@face.user}
+      name={@face.name}
+      uuid={@face.user.uuid}
+      title={@face.name}
+    />
+    """
   end
 
   defp single_user(:person, %{faces: [%{user: %{uuid: _} = _user} = face], extra: 0}), do: face

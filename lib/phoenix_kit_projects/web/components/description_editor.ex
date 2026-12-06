@@ -289,8 +289,8 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
          own JS with no option to drop it or translate it (the
          walk-through, 2026-10-31). --%>
     <%!-- Leaf renders an inline <style> and <script> of its own: both nonces,
-         for a host's nonce policy (`Web.CSP`). Keep the `live_component`
-         form, which an older Leaf takes `style_nonce` through silently. --%>
+         for a host's nonce policy (`Web.CSP`). Core's floor (3.11) admits
+         only Leaf 0.14+, which takes both. --%>
     <div
       class={["flex flex-col gap-1 [&_div:has(>[data-editor-footer])]:hidden", @class]}
       data-description-editor={@id}
