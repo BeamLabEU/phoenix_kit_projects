@@ -174,16 +174,12 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
 
       task ->
         socket
-        # Trail: Admin Panel / Projects / Tasks / <title> / Edit — the task
-        # is a text crumb (the library is its only page), the leaf is the
-        # page. The drawer has no trail, so its heading still names the task.
-        |> assign(Crumbs.under_task(task))
+        # Trail: Admin Panel / Projects / Tasks / <title> — the header names
+        # the task (not a link: the library is its only page), the tab reads
+        # "Edit <title>". The drawer has no trail, so its heading names it too.
+        |> assign(Crumbs.under(:tasks))
+        |> assign(Crumbs.edit_titles(Task.localized_title(task, L10n.current_content_lang())))
         |> assign(
-          page_title: gettext("Edit"),
-          heading:
-            gettext("Edit %{title}",
-              title: Task.localized_title(task, L10n.current_content_lang())
-            ),
           task: task,
           live_action: :edit,
           task_deps: Projects.list_task_dependencies(task.uuid),

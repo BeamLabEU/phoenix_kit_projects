@@ -565,17 +565,18 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
         project = PhoenixKitProjects.RefText.collapse_fields(project, [:description])
 
         socket
-        |> assign(Crumbs.under_project(project, socket.assigns[:phoenix_kit_current_scope]))
+        # Trail: Admin Panel / Projects / <parents…> / <name> — the header
+        # names the project (linked to its page), the tab reads "Edit
+        # <name>" (core's admin-header-trail guide). The drawer has no
+        # trail, so its heading names the project too.
+        |> assign(Crumbs.edit_project(project, socket.assigns[:phoenix_kit_current_scope]))
         |> assign(
-          # Trail: Admin Panel / Projects / <parents…> / <name> / Edit — the
-          # project is a linked crumb, the leaf is the page (core's
-          # admin-header-trail guide). The drawer has no trail, so its
-          # heading still names the project.
-          page_title: gettext("Edit"),
-          heading:
-            gettext("Edit %{name}",
-              name: Project.localized_name(project, L10n.current_content_lang())
-            ),
+          Crumbs.edit_titles(
+            Project.localized_name(project, L10n.current_content_lang()),
+            Paths.project(project)
+          )
+        )
+        |> assign(
           # Its assignee rows with it: every change of the form asks who the
           # project has now (a record with none or several has no mirror).
           project: AssigneeSet.preload(project),

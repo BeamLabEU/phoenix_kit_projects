@@ -1437,18 +1437,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         child_name = Project.localized_name(child, L10n.current_content_lang())
 
         socket
-        # Trail: … / <project> / <child> / Edit — the child has a page of its
-        # own, so its crumb links there; the leaf is the page.
+        # Trail: … / <project> / <child> — the header names the child, linked
+        # to its page (when it still resolves); the tab reads "Edit <child>".
+        |> assign(Crumbs.under_project(project, socket.assigns[:phoenix_kit_current_scope]))
+        |> assign(Crumbs.edit_titles(child_name, child_path(child)))
         |> assign(
-          Crumbs.under_project(
-            project,
-            socket.assigns[:phoenix_kit_current_scope],
-            child_crumbs(child, child_name)
-          )
-        )
-        |> assign(
-          page_title: gettext("Edit"),
-          heading: gettext("Edit %{name}", name: child_name),
           kind: "subproject",
           sp_form: to_form(Projects.change_project(child), as: :subproject),
           sp_mode: "new",
@@ -1492,17 +1485,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
         socket
         |> assign(:desc_on_task?, desc_on_task?)
-        # Trail: … / <project> / <task> / Edit — the assignment has no page
-        # of its own, so its task is a text crumb; the leaf is the page. The
-        # drawer has no trail, so its heading still names the task.
-        |> assign(
-          Crumbs.under_project(
-            project,
-            socket.assigns[:phoenix_kit_current_scope],
-            task_crumbs(task_name)
-          )
-        )
-        |> assign(edit_titles(task_name))
+        # Trail: … / <project> / <task> — the header names the task and links
+        # to its view page, the tab reads "Edit <task>". The drawer has no
+        # trail, so its heading names it too.
+        |> assign(Crumbs.under_project(project, socket.assigns[:phoenix_kit_current_scope]))
+        |> assign(edit_titles(task_name, Paths.view_assignment(project.uuid, assignment.uuid)))
         |> assign(
           # `ACME-42`, beside the heading: the name to quote for this task.
           task_ref: PhoenixKitProjects.Refs.task_ref(project.key, assignment.number),
@@ -1552,23 +1539,23 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     |> WebHelpers.close_or_navigate(Paths.projects())
   end
 
-  # The edit trail's leaf crumb: the record the form is about. A linked
-  # sub-project has a page of its own, so its crumb links there (an
-  # unresolved child — deleted under the row — has none); an assignment's
-  # task is text, since the assignment has no page.
-  defp child_crumbs(%Project{uuid: nil}, _name), do: []
-  defp child_crumbs(%Project{} = child, name), do: [%{label: name, path: Paths.project(child)}]
+  # A linked sub-project has a page of its own, so the header's name links
+  # there; an unresolved child (deleted under the row) has none.
+  defp child_path(%Project{uuid: nil}), do: nil
+  defp child_path(%Project{} = child), do: Paths.project(child)
 
-  defp task_crumbs(nil), do: []
-  defp task_crumbs(task_name), do: [%{label: task_name}]
+  # An assignment with no task to name keeps "Edit assignment" for the tab
+  # and the drawer's heading; the header shows "Untitled task".
+  defp edit_titles(nil, _path) do
+    [
+      page_title: gettext("Edit assignment"),
+      heading: gettext("Edit assignment"),
+      page_heading: gettext("Untitled task"),
+      page_heading_path: nil
+    ]
+  end
 
-  # The routed header titles the page "Edit" under the task crumb; the
-  # drawer has no trail, so its heading names the task.
-  defp edit_titles(nil),
-    do: [page_title: gettext("Edit assignment"), heading: gettext("Edit assignment")]
-
-  defp edit_titles(task_name),
-    do: [page_title: gettext("Edit"), heading: gettext("Edit %{name}", name: task_name)]
+  defp edit_titles(task_name, path), do: Crumbs.edit_titles(task_name, path)
 
   # Which assignee `<select>` is active for a record carrying the polymorphic
   # assignee fields (an Assignment or a Project).

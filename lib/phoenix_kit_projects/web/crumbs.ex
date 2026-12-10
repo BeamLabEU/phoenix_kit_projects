@@ -10,22 +10,26 @@ defmodule PhoenixKitProjects.Web.Crumbs do
       Admin Panel / Projects / Parent / Child          sub-projects show their parent chain
       Admin Panel / Projects / Test / Add task         "Add" attaches to the project crumb…
       Admin Panel / Projects / Tasks / New task        …"New" creates a standalone record
-      Admin Panel / Projects / Test / Edit             edit: the record is a crumb, the leaf is "Edit"
-      Admin Panel / Projects / Tasks / Measure / Edit  a record with no page of its own is a text crumb
+      Admin Panel / Projects / Parent / Child          edit of Child: no record crumb, the leaf is its name
+      Admin Panel / Projects / Tasks / Measure         edit of the library task Measure
+
+  An edit page (core's admin-header-trail guide, 2026-12-10): the trail
+  stops at the record's parent, the header shows the record's name
+  (`page_heading`, linked to the record's page when it has one), and the
+  browser tab reads "Edit <name>" (`page_title`) — see `edit_titles/2`.
 
   The trail is core's contract (core's `dev_docs/guides/2026-09-25-admin-
   header-trail.md`): `page_section` (+ `page_section_path`) is the module
-  tab, `page_crumbs` the linked middle, `page_title` the plain leaf — never
-  a trail of its own. The project's List/Board/Timeline/Calendar tabs are
-  views of one place and never appear. Crumb labels reuse the subtab
-  labels verbatim so the trail mirrors the sidebar.
+  tab, `page_crumbs` the linked middle, `page_title` the plain leaf
+  (`page_heading` on an edit page) — never a trail of its own. The
+  project's List/Board/Timeline/Calendar tabs are views of one place and
+  never appear. Crumb labels reuse the subtab labels verbatim so the
+  trail mirrors the sidebar.
 
   Known limit of the core contract, not fixed here: `page_title` is also
-  the browser tab title, so a short leaf ("Files", "Edit") makes a weak
-  tab title. Every panel seat flagged it — the fix is a separate
-  browser-title assign in core. A form opened in a drawer has no trail at
-  all, so its in-form heading still names the record (`heading`, see
-  `Web.Helpers.keep_host_title/1`).
+  the browser tab title, so a short leaf ("Files") makes a weak tab
+  title. A form opened in a drawer has no trail at all, so its in-form
+  heading names the record (`heading`, see `Web.Helpers.keep_host_title/1`).
   """
 
   use Phoenix.Component
@@ -34,7 +38,7 @@ defmodule PhoenixKitProjects.Web.Crumbs do
   import PhoenixKitProjects.Web.Components.RefChip, only: [ref_chip: 1]
 
   alias PhoenixKitProjects.{Authz, L10n, Paths, Projects}
-  alias PhoenixKitProjects.Schemas.{Project, Task}
+  alias PhoenixKitProjects.Schemas.Project
 
   @doc "The assigns every page of the module starts from: the Projects section."
   @spec section() :: keyword()
@@ -110,19 +114,28 @@ defmodule PhoenixKitProjects.Web.Crumbs do
   def under(:templates), do: section() ++ [page_crumbs: [templates()]]
 
   @doc """
-  Section + the Tasks crumb + the library task as a text crumb (the list is
-  its only page, so there is nothing to link) — the trail of the task's
-  edit form.
+  The trail of a project's (or template's) edit form: `above_project/2`
+  — the record itself is not a crumb, the header names it — plus the
+  project's key in the toolbar, as on its other sub-pages.
   """
-  @spec under_task(Task.t()) :: keyword()
-  def under_task(%Task{} = task) do
-    section() ++
-      [
-        page_crumbs: [
-          tasks(),
-          %{label: Task.localized_title(task, L10n.current_content_lang())}
-        ]
-      ]
+  @spec edit_project(Project.t(), term()) :: keyword()
+  def edit_project(%Project{} = project, scope) do
+    above_project(project, scope) ++
+      [page_toolbar: key_toolbar(project), page_project_key: project.key]
+  end
+
+  @doc """
+  The titles of an edit page, ready to `assign/2`: the header shows the
+  record's `name` (`page_heading`), a link to the record's own page when
+  `path` is given; the browser tab and the drawer's in-form `heading` read
+  "Edit <name>". A blank name reads "Untitled" in both, never "Edit ".
+  """
+  @spec edit_titles(String.t() | nil, String.t() | nil) :: keyword()
+  def edit_titles(name, path \\ nil) do
+    name = if is_binary(name) and String.trim(name) != "", do: name, else: gettext("Untitled")
+    title = gettext("Edit %{name}", name: name)
+
+    [page_title: title, heading: title, page_heading: name, page_heading_path: path]
   end
 
   @doc "Section + the project's crumbs MINUS the project itself (for the project page, whose title is the name)."
