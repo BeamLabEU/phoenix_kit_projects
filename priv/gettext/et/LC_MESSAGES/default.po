@@ -223,7 +223,7 @@ msgstr "Tühista"
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6228
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6248
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:656
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:116
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:117
 #: lib/phoenix_kit_projects/web/components/popup_host.ex:252
 #: lib/phoenix_kit_projects/web/components/popup_host.ex:253
 #: lib/phoenix_kit_projects/web/project_events_live.ex:632
@@ -982,7 +982,7 @@ msgid "Starting…"
 msgstr "Alustan…"
 
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:698
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:453
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:483
 #: lib/phoenix_kit_projects/web/helpers.ex:182
 #: lib/phoenix_kit_projects/web/project_list_columns.ex:89
 #, elixir-autogen, elixir-format
@@ -8908,7 +8908,7 @@ msgstr "Määra tähtaeg"
 msgid "Set when the task is started and done; correct them here if they were pressed late."
 msgstr "Pannakse kirja, kui ülesanne võetakse töösse ja märgitakse tehtuks; paranda siin, kui nuppu vajutati hiljem."
 
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:270
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:271
 #, elixir-autogen, elixir-format
 msgid "Something here needs fixing"
 msgstr "Siin on midagi parandada"
@@ -10373,7 +10373,7 @@ msgstr "Hiljutised"
 msgid "Search the library"
 msgstr "Otsi teegist"
 
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:106
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:107
 #: lib/phoenix_kit_projects/web/crumbs.ex:135
 #, elixir-autogen
 msgid "Untitled"
@@ -11162,12 +11162,12 @@ msgstr "%{actor} kommenteeris projekti %{project}"
 msgid "%{actor} commented on “%{task}”"
 msgstr "%{actor} kommenteeris ülesannet „%{task}“"
 
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:171
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:172
 #, elixir-autogen, elixir-format
 msgid "%{city} time (%{offset})"
 msgstr "%{city} aeg (%{offset})"
 
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:154
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:155
 #, elixir-autogen, elixir-format
 msgid "You see and enter times in %{zone}; others see them in their own time."
 msgstr "Näed ja sisestad ajad ajavööndis %{zone}; teised näevad neid oma aja järgi."
