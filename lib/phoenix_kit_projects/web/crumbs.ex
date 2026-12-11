@@ -76,16 +76,12 @@ defmodule PhoenixKitProjects.Web.Crumbs do
 
   @doc """
   Section + the project's crumbs, ready to `assign/2` before `page_title`.
-  `extra` are crumbs below the project — a record of the project that the
-  page is about (an assignment's task as text, a linked sub-project with
-  its path), so an edit page's trail is the record's trail plus the
-  record.
   """
-  @spec under_project(Project.t(), term(), [map()]) :: keyword()
-  def under_project(%Project{} = project, scope, extra \\ []) do
+  @spec under_project(Project.t(), term()) :: keyword()
+  def under_project(%Project{} = project, scope) do
     section() ++
       [
-        page_crumbs: project(project, L10n.current_content_lang(), scope) ++ extra,
+        page_crumbs: project(project, L10n.current_content_lang(), scope),
         page_toolbar: key_toolbar(project),
         page_project_key: project.key
       ]

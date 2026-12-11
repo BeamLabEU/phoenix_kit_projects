@@ -473,7 +473,7 @@ msgstr "Jede Gruppe ist an einer Aufgabe verwurzelt, von der nichts anderes abh√
 msgid "Edit"
 msgstr "Bearbeiten"
 
-#: lib/phoenix_kit_projects/web/crumbs.ex:136
+#: lib/phoenix_kit_projects/web/crumbs.ex:132
 #, elixir-autogen, elixir-format
 msgid "Edit %{name}"
 msgstr "%{name} bearbeiten"
@@ -10374,7 +10374,7 @@ msgid "Search the library"
 msgstr "Bibliothek durchsuchen"
 
 #: lib/phoenix_kit_projects/web/components/form_parts.ex:107
-#: lib/phoenix_kit_projects/web/crumbs.ex:135
+#: lib/phoenix_kit_projects/web/crumbs.ex:131
 #, elixir-autogen
 msgid "Untitled"
 msgstr "Ohne Titel"

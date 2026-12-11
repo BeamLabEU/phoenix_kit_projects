@@ -198,7 +198,8 @@ reference):
 ## Breadcrumbs (the admin header trail)
 
 Every page sets core's `page_section` (+ `_path`), `page_crumbs` and
-`page_title` through `Web.Crumbs`, so the trail reads the same everywhere:
+`page_title` through `Web.Crumbs` (an edit page also `page_heading` (+ `_path`),
+through `Crumbs.edit_titles/2`), so the trail reads the same everywhere:
 
 | page | trail (linked crumbs in *italics*) |
 |---|---|
@@ -207,18 +208,20 @@ Every page sets core's `page_section` (+ `_path`), `page_crumbs` and
 | sub-project | *Projects* / *Parent* / Child |
 | Files / Members / Modules / Activity | *Projects* / *Test* / Files |
 | add task · add sub-project | *Projects* / *Test* / Add task |
-| edit a task in a project | *Projects* / *Test* / Edit ‹task› |
-| new / edit project | *Projects* / New project · *Projects* / Edit Test |
-| library task new / edit | *Projects* / *Tasks* / New task · Edit ‹task› |
-| template / new / edit | *Projects* / *Templates* / ‹name› · New template · Edit ‹name› |
+| edit a task in a project | *Projects* / *Test* / *‹task›* |
+| new / edit project | *Projects* / New project · *Projects* / *Test* |
+| library task new / edit | *Projects* / *Tasks* / New task · ‹task› |
+| template / new / edit | *Projects* / *Templates* / ‹name› · New template · *‹name›* |
 | settings | *Settings* / Project settings |
 
 Rules: the module tab is always the section, so nothing can read
 "Admin Panel / New project"; crumb labels reuse the subtab labels
 verbatim (the list page titles are "Tasks"/"Templates" too — one name per
 place); sub-pages are crumbs, never a "Test · Files" title; "Add" attaches
-to the project crumb, "New" creates a standalone record; edit names its
-object (core's "Edit Jane Doe"); the List/Board/Timeline/Calendar tabs are
+to the project crumb, "New" creates a standalone record; an edit page's
+header is the record's name, linked to the record's own page when it has
+one, and its browser tab reads "Edit ‹name›" (a core without `page_heading`,
+3.11 and older, shows the tab's title in the header too, with no link); the List/Board/Timeline/Calendar tabs are
 views of one place and stay out of the trail; sub-projects show their
 ancestors (`Projects.parent_chain/1`, bounded to 8 hops). Known core limit:
 `page_title` is also the browser tab title, so a short leaf ("Files") makes

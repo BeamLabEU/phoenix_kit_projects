@@ -462,14 +462,15 @@ lib/phoenix_kit_projects/
 ├── calendar_display.ex, gantt_display.ex   # The two display-settings customizers
 ├── refs.ex, project_move.ex # Short names (key / `KEY-42`); moving a project in the tree
 ├── activity.ex, pub_sub.ex, resource_links.ex, errors.ex, paths.ex
-├── gettext.ex, l10n.ex      # Own backend + content-locale helpers
+├── gettext.ex, l10n.ex, language_names.ex
+│                            # Own backend + content-locale helpers; core's language names
 ├── ai_translatable.ex, ai_translate_binding.ex, dashboard_widgets.ex
 │                            # Duck-typed seams to phoenix_kit_ai / phoenix_kit_dashboards
 ├── migrations/schema.ex     # The module-owned versioned chain
 ├── schemas/                 # See the table map below
 └── web/
     ├── components.ex + components/*.ex  # `use` aggregator + one module per component
-    ├── crumbs.ex        # page_section / page_crumbs / page_title
+    ├── crumbs.ex        # page_section / page_crumbs / page_title / page_heading
     ├── helpers.ex       # embed identity, translate_catalog/1, smart-link glue
     ├── list_ui.ex       # column visibility, search coercion, client haystacks
     ├── project_list_columns.ex  # the projects list's columns as data: families, sorts, filters

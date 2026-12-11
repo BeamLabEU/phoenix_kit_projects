@@ -96,12 +96,14 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
 
     t = fixture_task(%{"title" => "Measure"})
     {:ok, a} = Projects.create_assignment(%{"project_uuid" => p.uuid, "task_uuid" => t.uuid})
-    # An assignment has no page of its own: the header names its task as
-    # text, under the project crumb.
+    # A task in a project: the header names it, linked to its view page,
+    # under the project crumb.
     {:ok, _, html} = live(conn, "#{base}/assignments/#{a.uuid}/edit")
     assert trail_labels(html) == ["Projects", "Test", "Measure"]
     assert trail(html).title == "Edit Measure"
-    assert trail(html).heading_path == nil
+
+    assert trail(html).heading_path ==
+             PhoenixKitProjects.Paths.view_assignment(p.uuid, a.uuid)
 
     assert {"Test", "#{PhoenixKitProjects.DataCase.admin_projects()}/#{p.key}"} in trail(html).crumbs
   end

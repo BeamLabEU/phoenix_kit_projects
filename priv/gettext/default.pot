@@ -470,7 +470,7 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
-#: lib/phoenix_kit_projects/web/crumbs.ex:136
+#: lib/phoenix_kit_projects/web/crumbs.ex:132
 #, elixir-autogen, elixir-format
 msgid "Edit %{name}"
 msgstr ""
@@ -10371,7 +10371,7 @@ msgid "Search the library"
 msgstr ""
 
 #: lib/phoenix_kit_projects/web/components/form_parts.ex:107
-#: lib/phoenix_kit_projects/web/crumbs.ex:135
+#: lib/phoenix_kit_projects/web/crumbs.ex:131
 #, elixir-autogen
 msgid "Untitled"
 msgstr ""
