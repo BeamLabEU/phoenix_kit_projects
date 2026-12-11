@@ -4,9 +4,9 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
   "Admin Panel / Projects / …" everywhere, subtab labels as crumbs, sub-pages
   as crumbs (not "Test · Files"), the sub-project parent chain, "Add task"
   under a project vs "New task" in the library, and an edit page as the
-  record's trail plus the record, titled plainly "Edit" (core's
-  admin-header-trail guide) — the record crumb links to its page, or is
-  text when the list is its only page.
+  record's trail without the record: the header names it (`page_heading`,
+  linked to its page, or text when the list is its only page) and the tab
+  reads "Edit <name>" (core's admin-header-trail guide).
   """
 
   use PhoenixKitProjects.LiveCase, async: false
@@ -19,10 +19,14 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
     {:ok, conn: put_test_scope(conn, scope)}
   end
 
-  # The trail as the test layout renders it: section / crumbs… / title.
+  # The trail as the test layout renders it: section / crumbs… / title,
+  # where the leaf is `page_heading` when set (core shows it in place of
+  # `page_title`, which stays the browser tab's title).
   defp trail(html) do
-    [crumbs_html] = Regex.run(~r/<div id="test-breadcrumb"[^>]*>.*?<\/div>/s, html)
+    [crumbs_html] = Regex.run(~r/<div\s+id="test-breadcrumb".*?<\/div>/s, html)
     [_, title] = Regex.run(~r/data-page-title="([^"]*)"/, crumbs_html)
+    heading = Regex.run(~r/data-page-heading="([^"]*)"/, crumbs_html)
+    heading_path = Regex.run(~r/data-page-heading-path="([^"]*)"/, crumbs_html)
     section = Regex.run(~r/data-crumb-section="([^"]*)"/, crumbs_html)
     # A crumb with no path renders with no href (core renders it as text).
     crumbs = Regex.scan(~r/data-crumb="([^"]*)"(?: href="([^"]*)")?/, crumbs_html)
@@ -30,13 +34,15 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
     %{
       section: section && Enum.at(section, 1),
       crumbs: Enum.map(crumbs, fn [_, label | rest] -> {label, List.first(rest)} end),
-      title: title
+      title: title,
+      heading: heading && Enum.at(heading, 1),
+      heading_path: heading_path && Enum.at(heading_path, 1)
     }
   end
 
   defp trail_labels(html) do
-    %{section: s, crumbs: c, title: t} = trail(html)
-    Enum.reject([s | Enum.map(c, &elem(&1, 0))] ++ [t], &is_nil/1)
+    %{section: s, crumbs: c, title: t, heading: h} = trail(html)
+    Enum.reject([s | Enum.map(c, &elem(&1, 0))] ++ [h || t], &is_nil/1)
   end
 
   test "lists, overview and settings", %{conn: conn} do
@@ -76,21 +82,26 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
     assert trail_labels(html) == ["Projects", "Test", "Add task"]
     refute html =~ "Add task to"
 
-    # Edit: the project page's trail plus the project (linked), then "Edit".
+    # Edit: the project page's trail without the project; the header names
+    # it, linked to its page, and the tab reads "Edit Test".
     {:ok, _, html} = live(conn, "#{base}/edit")
-    assert trail_labels(html) == ["Projects", "Test", "Edit"]
-
-    assert {"Test", "#{PhoenixKitProjects.DataCase.admin_projects()}/#{p.key}"} in trail(html).crumbs
+    assert trail_labels(html) == ["Projects", "Test"]
+    assert trail(html).crumbs == []
+    assert trail(html).title == "Edit Test"
+    assert trail(html).heading == "Test"
+    assert trail(html).heading_path == "#{PhoenixKitProjects.DataCase.admin_projects()}/#{p.key}"
 
     {:ok, _, html} = live(conn, "/en/admin/projects/new")
     assert trail_labels(html) == ["Projects", "New project"]
 
     t = fixture_task(%{"title" => "Measure"})
     {:ok, a} = Projects.create_assignment(%{"project_uuid" => p.uuid, "task_uuid" => t.uuid})
-    # An assignment has no page of its own: its task is a text crumb.
+    # An assignment has no page of its own: the header names its task as
+    # text, under the project crumb.
     {:ok, _, html} = live(conn, "#{base}/assignments/#{a.uuid}/edit")
-    assert trail_labels(html) == ["Projects", "Test", "Measure", "Edit"]
-    assert {"Measure", nil} in trail(html).crumbs
+    assert trail_labels(html) == ["Projects", "Test", "Measure"]
+    assert trail(html).title == "Edit Measure"
+    assert trail(html).heading_path == nil
 
     assert {"Test", "#{PhoenixKitProjects.DataCase.admin_projects()}/#{p.key}"} in trail(html).crumbs
   end
@@ -116,10 +127,11 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
     assert trail_labels(html) == ["Projects", "Tasks", "New task"]
 
     t = fixture_task(%{"title" => "Order fronts"})
-    # The library is a task's only page, so the task crumb is text.
+    # The library is a task's only page, so the header's name is text.
     {:ok, _, html} = live(conn, "/en/admin/projects/tasks/#{t.uuid}/edit")
-    assert trail_labels(html) == ["Projects", "Tasks", "Order fronts", "Edit"]
-    assert {"Order fronts", nil} in trail(html).crumbs
+    assert trail_labels(html) == ["Projects", "Tasks", "Order fronts"]
+    assert trail(html).title == "Edit Order fronts"
+    assert trail(html).heading_path == nil
 
     tpl = fixture_template(%{"name" => "Kitchen template"})
     {:ok, _, html} = live(conn, "/en/admin/projects/templates/#{tpl.uuid}")
@@ -128,14 +140,14 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
     {:ok, _, html} = live(conn, "/en/admin/projects/templates/new")
     assert trail_labels(html) == ["Projects", "Templates", "New template"]
 
-    # Edit: the template page's trail plus the template (linked), then "Edit".
+    # Edit: the template page's trail without the template; the header
+    # names it, linked to its page.
     {:ok, _, html} = live(conn, "/en/admin/projects/templates/#{tpl.uuid}/edit")
-    assert trail_labels(html) == ["Projects", "Templates", "Kitchen template", "Edit"]
+    assert trail_labels(html) == ["Projects", "Templates", "Kitchen template"]
+    assert trail(html).title == "Edit Kitchen template"
 
-    assert {"Kitchen template",
-            "#{PhoenixKitProjects.DataCase.admin_projects()}/templates/#{tpl.uuid}"} in trail(
-             html
-           ).crumbs
+    assert trail(html).heading_path ==
+             "#{PhoenixKitProjects.DataCase.admin_projects()}/templates/#{tpl.uuid}"
   end
 
   test "a sub-project carries its parent chain", %{conn: conn} do

@@ -35,6 +35,7 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   alias PhoenixKit.Modules.Languages
   alias PhoenixKit.Utils.TimeZone
   alias PhoenixKitProjects.L10n
+  alias PhoenixKitProjects.LanguageNames
   alias PhoenixKitProjects.Web.Components.{AssignmentStatusBadge, ConfirmAction}
 
   # ── Header ─────────────────────────────────────────────────────────
@@ -386,18 +387,47 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   @doc """
   The language tabs named in their own languages — "Eesti", "Русский" —
   instead of core's English names ("Estonian", "Russian"), which read as
-  English on every page that is not (the walk-through, 2026-10-31). The
-  native name comes from core's static language catalogue
-  (`Languages.get_available_language_by_code/1`, held in memory); a
-  language it does not know keeps the name it came with.
+  English on every page that is not (the walk-through, 2026-10-31).
+
+  A core with `Languages.native_display_name/2` names them
+  (`PhoenixKitProjects.LanguageNames`), so its "Always show the language
+  region" setting applies. On an older core the native name comes from its
+  static language catalogue (`Languages.get_available_language_by_code/1`,
+  held in memory), the region named only beside another variant of the
+  language. Either way a language without a known name keeps the one it
+  came with.
   """
   @spec native_tabs([map()]) :: [map()]
-  def native_tabs(tabs) when is_list(tabs) do
+  def native_tabs(tabs), do: native_tabs(tabs, LanguageNames.available?())
+
+  @doc false
+  # `core_names?` picks core's naming over this module's own rule; tests
+  # pass it to reach both on whichever core they are built with.
+  @spec native_tabs([map()], boolean()) :: [map()]
+  def native_tabs(tabs, true = _core_names?) when is_list(tabs),
+    do: Enum.map(tabs, &core_native_tab(&1, tabs))
+
+  def native_tabs(tabs, false = _core_names?) when is_list(tabs) do
     bases = tabs |> Enum.map(&base_code/1) |> Enum.frequencies()
     Enum.map(tabs, &native_tab(&1, bases))
   end
 
-  def native_tabs(tabs), do: tabs
+  def native_tabs(tabs, _core_names?), do: tabs
+
+  # Core's name, counted alongside the other tabs so two variants on screen
+  # keep their regions. A failed settings read keeps the tab as it came.
+  defp core_native_tab(%{code: code} = tab, tabs) when is_binary(code) do
+    case LanguageNames.native_display_name(tab, alongside: tabs) do
+      name when is_binary(name) and name != "" -> Map.put(tab, :name, name)
+      _ -> tab
+    end
+  rescue
+    _ -> tab
+  catch
+    :exit, _ -> tab
+  end
+
+  defp core_native_tab(tab, _tabs), do: tab
 
   # The region is named only when two variants of one language are on
   # together ("English (US)" beside "English (UK)"); a site with one

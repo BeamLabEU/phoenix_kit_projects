@@ -145,16 +145,17 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
 
       project ->
         socket
-        # Trail: Admin Panel / Projects / Templates / <name> / Edit — the
-        # template is a linked crumb, the leaf is the page. The drawer has
-        # no trail, so its heading still names the template.
-        |> assign(Crumbs.under_project(project, socket.assigns[:phoenix_kit_current_scope]))
+        # Trail: Admin Panel / Projects / Templates / <name> — the header
+        # names the template (linked to its page), the tab reads "Edit
+        # <name>". The drawer has no trail, so its heading names it too.
+        |> assign(Crumbs.edit_project(project, socket.assigns[:phoenix_kit_current_scope]))
         |> assign(
-          page_title: gettext("Edit"),
-          heading:
-            gettext("Edit %{name}",
-              name: Project.localized_name(project, L10n.current_content_lang())
-            ),
+          Crumbs.edit_titles(
+            Project.localized_name(project, L10n.current_content_lang()),
+            Paths.template(project.uuid)
+          )
+        )
+        |> assign(
           project: project,
           live_action: :edit
         )

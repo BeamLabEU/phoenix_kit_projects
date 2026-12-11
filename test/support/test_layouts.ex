@@ -30,12 +30,17 @@ defmodule PhoenixKitProjects.Test.Layouts do
     ~H"""
     <%!-- Breadcrumb-consumer fixture (quality-sweep playbook "Test
          pattern"): the real consumer is core's admin layout, which
-         forwards page_title/page_section(+_path)/page_action into the
+         forwards page_title/page_heading(+_path)/page_section(+_path)/page_action into the
          header breadcrumb. Rendering them here lets module tests pin
          the PRODUCER half of that chain — an LV that stops setting one
          of these assigns fails a rendered-output assertion instead of
          silently losing its breadcrumb in the real admin. --%>
-    <div id="test-breadcrumb" data-page-title={assigns[:page_title]}>
+    <div
+      id="test-breadcrumb"
+      data-page-title={assigns[:page_title]}
+      data-page-heading={assigns[:page_heading]}
+      data-page-heading-path={assigns[:page_heading_path]}
+    >
       <span :if={assigns[:page_section]} data-crumb-section={assigns[:page_section]}>
         {assigns[:page_section]}
       </span>

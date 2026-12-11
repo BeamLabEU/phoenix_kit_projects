@@ -1006,10 +1006,10 @@ defmodule PhoenixKitProjects.Web.Helpers do
   header from `@heading`.
 
   A form may assign `heading` itself before this runs, and it is kept:
-  the admin header's trail names the record as a crumb and titles an
-  edit page plainly "Edit" (core's admin-header-trail guide), while a
-  drawer or modal has no trail, so its heading still names the record
-  ("Edit Measure").
+  an edit page's header names the record (`page_heading`, core's
+  admin-header-trail guide), while a drawer or modal has no header, so
+  its heading names the record ("Edit Measure"). An embedded form drops
+  `page_heading` with `page_title`: they belong to a page of its own.
   """
   @spec keep_host_title(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
   def keep_host_title(socket) do
@@ -1018,7 +1018,12 @@ defmodule PhoenixKitProjects.Web.Helpers do
     if socket.assigns[:embed_mode] == :navigate do
       Phoenix.Component.assign(socket, heading: heading)
     else
-      Phoenix.Component.assign(socket, heading: heading, page_title: nil)
+      Phoenix.Component.assign(socket,
+        heading: heading,
+        page_title: nil,
+        page_heading: nil,
+        page_heading_path: nil
+      )
     end
   end
 
