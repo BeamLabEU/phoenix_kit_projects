@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.38.0 - 2026-12-12
+## 0.38.0 - 2026-12-13
 
 Requires PhoenixKit 3.12.0. The Projects migration chain stays at V30.
 

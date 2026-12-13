@@ -52,3 +52,19 @@ core floor raise to `>= 3.12.0 and < 4.0.0`.
 - The admin header and the editor were not looked at in a browser. The
   header's `page_heading` and the tab names are asserted through the test
   layout and core's functions.
+
+## Recheck before publishing (Claude, 2026-12-13)
+
+`CODEX_REVIEW.md` beside this file added six findings on top of the ones
+above, all fixed in `ee669a3`. That commit was read change by change and
+the gate was run again on it:
+
+- **Suite:** 3,054 tests, 0 failures, nothing excluded, with
+  `--warnings-as-errors`. PostgreSQL, a fresh scratch database.
+- **JS tests:** 43 passing.
+- **`mix precommit`:** passes (dialyzer: 8 errors, all ignored, 0
+  unnecessary skips). `mix gettext.extract --check-up-to-date` passes.
+- **Floors and staff-less compile:** both pass with `--force` in a scratch
+  copy pinned to the floors.
+
+The changelog entry is dated 2026-12-13, the day of the release.
