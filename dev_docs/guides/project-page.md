@@ -212,6 +212,7 @@ through `Crumbs.edit_titles/2`), so the trail reads the same everywhere:
 | new / edit project | *Projects* / New project · *Projects* / *Test* |
 | library task new / edit | *Projects* / *Tasks* / New task · ‹task› |
 | template / new / edit | *Projects* / *Templates* / ‹name› · New template · *‹name›* |
+| edit a nested template row | *Projects* / *Templates* / *Parent* / *Child* |
 | settings | *Settings* / Project settings |
 
 Rules: the module tab is always the section, so nothing can read
@@ -220,8 +221,8 @@ verbatim (the list page titles are "Tasks"/"Templates" too — one name per
 place); sub-pages are crumbs, never a "Test · Files" title; "Add" attaches
 to the project crumb, "New" creates a standalone record; an edit page's
 header is the record's name, linked to the record's own page when it has
-one, and its browser tab reads "Edit ‹name›" (a core without `page_heading`,
-3.11 and older, shows the tab's title in the header too, with no link); the List/Board/Timeline/Calendar tabs are
+one, and its browser tab reads "Edit ‹name›" (core's `page_heading`, inside
+the floor since 3.12.0); the List/Board/Timeline/Calendar tabs are
 views of one place and stay out of the trail; sub-projects show their
 ancestors (`Projects.parent_chain/1`, bounded to 8 hops). Known core limit:
 `page_title` is also the browser tab title, so a short leaf ("Files") makes

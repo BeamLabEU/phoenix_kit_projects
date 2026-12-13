@@ -517,8 +517,7 @@ defmodule PhoenixKitProjects.Web.ApiAgentTest do
   test "a task links to a client interaction with a mention token; the briefing carries the client",
        %{
          conn: conn,
-         project: project,
-         token: token
+         project: project
        } do
     previous = Application.get_env(:phoenix_kit_projects, :extension_providers, [])
     Application.put_env(:phoenix_kit_projects, :extension_providers, [FakeClient | previous])

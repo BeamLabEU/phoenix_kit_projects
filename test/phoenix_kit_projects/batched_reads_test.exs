@@ -10,6 +10,7 @@ defmodule PhoenixKitProjects.BatchedReadsTest do
 
   alias PhoenixKitProjects.{
     Attachments,
+    DashboardWidgets,
     Extensions,
     Features,
     Grants,
@@ -23,6 +24,22 @@ defmodule PhoenixKitProjects.BatchedReadsTest do
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.LiveCase
   alias PhoenixKitProjects.Test.Repo
+
+  test "one project list supplies all three dashboard selectors" do
+    project = fixture_project()
+    {options, single} = QueryCounter.count(&DashboardWidgets.project_options/0)
+    {widgets, catalog} = QueryCounter.count(&DashboardWidgets.all/0)
+
+    fields =
+      for widget <- widgets,
+          %{key: "project"} = field <- widget[:settings_schema] || [],
+          do: field
+
+    assert length(fields) == 3
+    assert {project.name, project.uuid} in options
+    assert Enum.all?(fields, &(&1.options == options))
+    assert catalog == single
+  end
 
   describe "Extensions.enabled_map/1" do
     test "answers like enabled?/3 for every extension, from one rows read" do

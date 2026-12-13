@@ -264,7 +264,6 @@ defmodule PhoenixKitProjects.Web.EmbeddingTest do
           {"empty-string", %{"current_user_uuid" => ""}},
           {"unknown", %{"current_user_uuid" => "00000000-0000-4000-8000-000000000000"}}
         ] do
-      @label label
       @session_extra session_extra
 
       test "#{label} current_user_uuid is refused, not rendered anonymously", %{

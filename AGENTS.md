@@ -11,11 +11,13 @@ dependency chains within a project, sub-projects, workflow statuses, a
 per-project extension hub (files, whiteboards, events, discussions, a public
 portal), dashboard widgets and a public issue portal.
 
-- **Depends on:** `phoenix_kit` `>= 3.11.0 and < 4.0.0` (Hex — floor 3.11.0,
-  the first core whose Settings overview reads `settings_tabs/0`'s `metadata`
-  and whose Leaf is 0.14 (`style_nonce`, `Leaf.Markdown.to_html/2`); it also
-  carries `PeoplePicker` (3.7.0), `PhoenixKitWeb.CSP` and `<.person_chip>`
-  (3.10.0), called with no fallback. Match a floor to the version that ships
+- **Depends on:** `phoenix_kit` `>= 3.12.0 and < 4.0.0` (Hex — floor 3.12.0,
+  the first core whose admin header shows an edit page's `page_heading`
+  (`Web.Crumbs.edit_titles/2`), whose `Languages` has `native_display_name/2`
+  (the language tabs) and whose Leaf is 0.15; it also carries `PeoplePicker`
+  (3.7.0), `PhoenixKitWeb.CSP` and `<.person_chip>` (3.10.0), the Settings
+  overview reading `settings_tabs/0`'s `metadata` and `Leaf.Markdown.to_html/2`
+  (3.11.0), all called with no fallback. Match a floor to the version that ships
   what it is for; the compound form keeps the ceiling open across later 3.x
   minors and `core_pin_conformance_test.exs` guards it),
   `phoenix_kit_ai` `~> 0.28` (hard — the AI-translation pipeline),
@@ -157,9 +159,9 @@ Repo-local aliases:
   namespaced global (`PhoenixLiveGanttHooks`, `PhoenixLiveCalendarHooks`),
   which core's `:phoenix_kit_js_sources` compiler wires into the host. Never
   register a hook from an inline `<script>` — morphdom does not execute
-  inserted script tags, so the hook vanishes on LiveView navigation. There is
-  no `@impl PhoenixKit.Module` on `js_sources/0` while the core behaviour does
-  not declare the callback (annotating it warns, and warnings are errors).
+  inserted script tags, so the hook vanishes on LiveView navigation.
+  `js_sources/0` is a callback of core's behaviour and carries
+  `@impl PhoenixKit.Module`.
   `css_sources/0` names `:phoenix_live_gantt` and `:phoenix_live_calendar` too,
   so the host's Tailwind scans their classes with no manual `@source`.
 - **`enabled?/0` rescues and catches `:exit`, returning `false`**, so missing
@@ -418,7 +420,7 @@ core's `guides/content-security-policy.md`). Templates read the nonce through
   `script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script) || ""}` and
   `style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}`; a new render does
   the same. `style_nonce` is Leaf 0.13.5; this module requires no Leaf
-  version of its own, but its core floor (3.11.0) admits only Leaf 0.14 and
+  version of its own, but its core floor (3.12.0) admits only Leaf 0.15 and
   later, so both attributes are always there (`leaf_csp_test.exs` asserts
   it). With a style nonce Leaf hands its `style`
   attributes to the hook as `data-leaf-style`, so the `leaf.js` the page
@@ -462,8 +464,7 @@ lib/phoenix_kit_projects/
 ├── calendar_display.ex, gantt_display.ex   # The two display-settings customizers
 ├── refs.ex, project_move.ex # Short names (key / `KEY-42`); moving a project in the tree
 ├── activity.ex, pub_sub.ex, resource_links.ex, errors.ex, paths.ex
-├── gettext.ex, l10n.ex, language_names.ex
-│                            # Own backend + content-locale helpers; core's language names
+├── gettext.ex, l10n.ex      # Own backend + content-locale helpers
 ├── ai_translatable.ex, ai_translate_binding.ex, dashboard_widgets.ex
 │                            # Duck-typed seams to phoenix_kit_ai / phoenix_kit_dashboards
 ├── migrations/schema.ex     # The module-owned versioned chain

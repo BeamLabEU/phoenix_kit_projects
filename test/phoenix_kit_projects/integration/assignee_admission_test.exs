@@ -233,19 +233,14 @@ defmodule PhoenixKitProjects.Integration.AssigneeAdmissionTest do
 
       other = Notices.with_quote("projects.comment_added", %{"note" => "x"}, "actor", nil)
 
-      if Notices.quotes?() do
-        assert ready["quote"] == %{"text" => String.trim(long), "author_uuid" => "actor"}
-        assert reopened["quote"] == %{"text" => "Measure again"}
-      else
-        refute Map.has_key?(ready, "quote")
-        refute Map.has_key?(reopened, "quote")
-      end
+      assert ready["quote"] == %{"text" => String.trim(long), "author_uuid" => "actor"}
+      assert reopened["quote"] == %{"text" => "Measure again"}
 
       # A comment notice's "note" is a different thing (a task note), never a quote.
       refute Map.has_key?(other, "quote")
       # An explicit quote (a comment that mentions someone) for any action.
       explicit = Notices.with_quote("projects.comment_added", %{}, "a", "  Hello  ")
-      if Notices.quotes?(), do: assert(explicit["quote"]["text"] == "Hello")
+      assert explicit["quote"]["text"] == "Hello"
     end
 
     test "with a quote the line is a one-line summary; without one the excerpt stays in it" do
@@ -357,7 +352,7 @@ defmodule PhoenixKitProjects.Integration.AssigneeAdmissionTest do
       huge = "a" <> String.duplicate("\u0301", 100_000)
       meta = Notices.with_quote("projects.comment_added", %{}, "a", huge)
 
-      # Core 3.7.0 (the floor) draws quotes, so this always runs.
+      # Core has drawn quotes since 3.7.0, inside the floor.
       assert %{"text" => text} = meta["quote"]
       assert byte_size(text) <= 16_384
       assert String.valid?(text)

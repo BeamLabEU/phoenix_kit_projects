@@ -96,8 +96,9 @@ defmodule PhoenixKitProjects.Paths do
   @doc "New-project form."
   @spec new_project() :: String.t()
   def new_project, do: Routes.path("#{@base}/new")
-  @doc "Show page for a single project."
+  @doc "Show page for a project. A template record stays under Templates, even when it has a key."
   @spec project(project_ref()) :: String.t()
+  def project(%{is_template: true, uuid: uuid}) when is_binary(uuid), do: template(uuid)
   def project(id), do: Routes.path("#{@base}/#{seg(id)}")
   @doc "The Tasks tab of a project (its list view)."
   @spec project_tasks(project_ref()) :: String.t()

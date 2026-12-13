@@ -73,8 +73,12 @@ defmodule PhoenixKitProjects.Web.AssignmentFormDefaultsTest do
 
   # What a reader sees: the text between tags, and the attributes that are
   # read out or shown (labels, titles, placeholders). Markup is not copy —
-  # core's date field draws its calendar in an HTML `<template>` element.
+  # core's date field draws its calendar in an HTML `<template>` element —
+  # and neither is a stylesheet or a script: Leaf 0.15's inline `<style>`
+  # has a `grid-template-columns` rule.
   defp copy(html) do
+    html = Regex.replace(~r/<(style|script)\b[^>]*>.*?<\/\1>/is, html, " ")
+
     attrs =
       ~r/(?:placeholder|title|aria-label|alt)="([^"]*)"/
       |> Regex.scan(html)

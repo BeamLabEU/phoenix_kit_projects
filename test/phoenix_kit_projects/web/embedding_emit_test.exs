@@ -59,7 +59,7 @@ defmodule PhoenixKitProjects.Web.EmbeddingEmitTest do
 
   # Same bridge for the assignment form, which keys on `project_id` and
   # resolves :create_tasks / :edit_tasks from the passed identity.
-  defp form_session(project, actor_uuid, extra \\ %{}) do
+  defp form_session(project, actor_uuid, extra) do
     {:ok, _} = PhoenixKitProjects.Members.add_member(project, actor_uuid, role: "member")
     Map.merge(%{"project_id" => project.uuid, "current_user_uuid" => actor_uuid}, extra)
   end

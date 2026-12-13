@@ -13,7 +13,7 @@ defmodule PhoenixKitProjects.Web.LeafCSPTest do
   alias PhoenixKitProjects.Web.Components.DescriptionEditor
 
   # Both pieces are inside the floors: `PhoenixKitWeb.CSP` since core 3.10.0,
-  # and core 3.11.0 admits no Leaf older than 0.14, which has `style_nonce`.
+  # and core 3.12.0 admits no Leaf older than 0.15 (`style_nonce` is 0.13.5).
   # This test runs everywhere; a skip here would hide a regression.
   test "the installed Leaf takes a style nonce" do
     attrs = Map.fetch!(Leaf.__components__(), :leaf_editor).attrs

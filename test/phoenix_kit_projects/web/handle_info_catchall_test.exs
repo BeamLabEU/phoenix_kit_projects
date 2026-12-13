@@ -44,7 +44,7 @@ defmodule PhoenixKitProjects.Web.HandleInfoCatchallTest do
   end
 
   describe "OverviewLive" do
-    test "logs unexpected handle_info at debug", %{conn: conn, actor_uuid: actor_uuid} do
+    test "logs unexpected handle_info at debug", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/en/admin/projects/overview")
 
       log =
@@ -59,7 +59,7 @@ defmodule PhoenixKitProjects.Web.HandleInfoCatchallTest do
   end
 
   describe "ProjectsLive" do
-    test "logs unexpected handle_info at debug", %{conn: conn, actor_uuid: actor_uuid} do
+    test "logs unexpected handle_info at debug", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/en/admin/projects")
 
       log =
@@ -73,7 +73,7 @@ defmodule PhoenixKitProjects.Web.HandleInfoCatchallTest do
   end
 
   describe "TasksLive" do
-    test "logs unexpected handle_info at debug", %{conn: conn, actor_uuid: actor_uuid} do
+    test "logs unexpected handle_info at debug", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/en/admin/projects/tasks")
 
       log =
@@ -87,7 +87,7 @@ defmodule PhoenixKitProjects.Web.HandleInfoCatchallTest do
   end
 
   describe "TemplatesLive" do
-    test "logs unexpected handle_info at debug", %{conn: conn, actor_uuid: actor_uuid} do
+    test "logs unexpected handle_info at debug", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/en/admin/projects/templates")
 
       log =
@@ -120,7 +120,7 @@ defmodule PhoenixKitProjects.Web.HandleInfoCatchallTest do
   # mounted by the host; the gantt is nested inside ProjectShowLive). Drive them
   # with `live_isolated/3`.
   describe "PopupHostLive" do
-    test "logs unexpected handle_info at debug", %{conn: conn, actor_uuid: actor_uuid} do
+    test "logs unexpected handle_info at debug", %{conn: conn} do
       topic = "catchall:popup:#{System.unique_integer([:positive])}"
 
       {:ok, view, _html} =

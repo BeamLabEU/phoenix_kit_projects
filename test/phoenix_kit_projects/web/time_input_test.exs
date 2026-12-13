@@ -12,7 +12,7 @@ defmodule PhoenixKitProjects.Web.TimeInputTest do
 
   alias PhoenixKit.Settings
   alias PhoenixKitProjects.{L10n, Projects}
-  alias PhoenixKitProjects.Web.Components.{FormParts, TimeInput}
+  alias PhoenixKitProjects.Web.Components.TimeInput
 
   setup %{conn: conn} do
     me = embed_user_uuid!()

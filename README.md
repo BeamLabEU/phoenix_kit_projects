@@ -33,8 +33,12 @@ A [PhoenixKit](https://github.com/BeamLabEU/phoenix_kit) plugin for **project + 
 Add to your parent PhoenixKit app's `mix.exs`:
 
 ```elixir
-{:phoenix_kit_projects, "~> 0.33"}
+{:phoenix_kit_projects, "~> 0.38"}
 ```
+
+Version 0.38 requires PhoenixKit `>= 3.12.0 and < 4.0.0`. When upgrading from
+0.37, update `phoenix_kit_projects`, `phoenix_kit` and `leaf` together. Rebuild
+the host's assets so the browser loads the matching `leaf.js`.
 
 (For local development inside the PhoenixKit workspace, use the path-dep form instead: `{:phoenix_kit_projects, path: "../phoenix_kit_projects"}`.)
 
@@ -48,7 +52,7 @@ def application do
 end
 ```
 
-Run `mix deps.get`, then toggle the module on from **Admin > Modules**.
+Run `mix deps.get`, apply the database migrations below, then enable the module in **Admin > Modules**.
 
 ## Database
 
@@ -59,7 +63,7 @@ reusable library), `phoenix_kit_project_assignments` (a task in a project),
 `phoenix_kit_project_dependencies` and `phoenix_kit_project_task_dependencies`;
 around them the chain adds members, group grants, extensions, the work ledger,
 labels, whiteboards, events, the portal, API keys, task files and the assignee
-sets — the full list is in [`AGENTS.md`](AGENTS.md) → "Data model". All tables
+sets — the full list is in [Data model](https://github.com/BeamLabEU/phoenix_kit_projects/blob/main/AGENTS.md#data-model). All tables
 use UUIDv7 primary keys.
 
 ## Public API
@@ -95,7 +99,7 @@ Projects.create_project_from_template/3  # atomic clone
 
 ## Development
 
-See [`AGENTS.md`](AGENTS.md) for development conventions, test setup, and the pre-commit workflow.
+See [`AGENTS.md`](https://github.com/BeamLabEU/phoenix_kit_projects/blob/main/AGENTS.md) for development conventions, test setup, and the pre-commit workflow.
 
 ## License
 

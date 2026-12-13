@@ -12,7 +12,7 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
   use PhoenixKitProjects.LiveCase, async: false
 
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.{Members, Projects}
+  alias PhoenixKitProjects.{Members, Paths, Projects}
 
   setup %{conn: conn} do
     scope = fake_scope()
@@ -121,7 +121,32 @@ defmodule PhoenixKitProjects.Web.BreadcrumbsTest do
 
     assert to =~ "/projects/#{child.uuid}/edit?subproject_link=#{row.uuid}"
     {:ok, _, html} = live(conn, to)
-    assert "Child" in trail_labels(html)
+    assert trail_labels(html) == ["Projects", "Parent", "Child"]
+    assert trail(html).heading_path == Paths.project(child)
+  end
+
+  test "editing a nested template keeps the heading in Templates", %{conn: conn} do
+    parent = fixture_template(%{"name" => "Parent"})
+
+    {:ok, %{child_project: child, assignment: row}} =
+      Projects.create_subproject(parent.uuid, %{"name" => "Child"})
+
+    {:ok, _, html} = live(conn, Paths.edit_assignment(parent.uuid, row.uuid))
+    assert trail_labels(html) == ["Projects", "Templates", "Parent", "Child"]
+    assert trail(html).heading_path == Paths.template(child.uuid)
+  end
+
+  test "the heading and tab use the viewed translation and link to the same project", %{
+    conn: conn
+  } do
+    project =
+      fixture_project(%{"name" => "Kitchen", "translations" => %{"fr" => %{"name" => "Cuisine"}}})
+
+    expected_path = Paths.project(project)
+    {:ok, _, html} = live(with_request_locale(conn, "fr-FR"), Paths.edit_project(project))
+    assert trail(html).heading == "Cuisine"
+    assert trail(html).title == "Edit Cuisine"
+    assert trail(html).heading_path == expected_path
   end
 
   test "the task library and templates", %{conn: conn} do

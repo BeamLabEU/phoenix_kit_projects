@@ -88,6 +88,23 @@ defmodule PhoenixKitProjects.Web.DescriptionEditorTest do
     end
   end
 
+  describe "the editor offers only what the page draws" do
+    # Leaf 0.15 switches its slash menu on by default. It offers task
+    # lists, callouts, video and super/subscript, none of which `RichText`
+    # draws; tables it does, so their controls stay.
+    test "the slash menu is off, the table controls on" do
+      html =
+        render_component(&DescriptionEditor.description_editor/1,
+          id: "slash-description--en",
+          name: "slash[description]",
+          value: "Hello"
+        )
+
+      assert html =~ ~s(data-leaf-slash-menu="false")
+      assert html =~ ~s(data-leaf-table-controls="true")
+    end
+  end
+
   describe "the editor never renders raw HTML" do
     # Leaf renders its markdown with MDEx `unsafe: true` into a
     # contenteditable: a stored `<img onerror>` would run for whoever opens
@@ -295,7 +312,7 @@ defmodule PhoenixKitProjects.Web.DescriptionEditorTest do
             "Title\n===",
             "x & y",
             "[a](b)",
-            # An empty line as the editor writes it (Leaf 0.14): only Leaf draws it.
+            # An empty line as the editor writes it (Leaf 0.15): only Leaf draws it.
             "Para one\n\n\nPara two",
             "After the last line\n\n\n",
             "~~struck~~",

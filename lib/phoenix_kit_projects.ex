@@ -78,7 +78,7 @@ defmodule PhoenixKitProjects do
       %{
         key: "projects",
         # Core shows the labels through this backend, in the reader's
-        # language (a core that does not know the key shows them as written).
+        # language.
         gettext_backend: PhoenixKitProjects.Gettext,
         label: gettext_noop("Projects"),
         description: gettext_noop("Membership, health, and task updates in your projects"),
@@ -538,13 +538,7 @@ defmodule PhoenixKitProjects do
   # LiveSocket needs the gantt's JS hooks. Declaring the bundle here lets the
   # :phoenix_kit_js_sources compiler wire it into the host automatically — no
   # manual app.js import/spread. The bundle ships in phoenix_live_gantt's priv/.
-  #
-  # NOTE: no `@impl PhoenixKit.Module` — the core behaviour doesn't declare a
-  # `js_sources/0` callback yet (it ships with the core js-sources compiler PR).
-  # Annotating @impl against the released core warns ("behaviour does not specify
-  # such callback") and fails `mix precommit` (compile --warnings-as-errors).
-  # Until core ships the callback this is a harmless plain function core never
-  # calls; re-add @impl once the core release includes it.
+  @impl PhoenixKit.Module
   def js_sources do
     [
       %{

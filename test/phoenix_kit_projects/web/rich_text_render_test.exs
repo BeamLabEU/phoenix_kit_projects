@@ -1,11 +1,13 @@
 defmodule PhoenixKitProjects.Web.RichTextRenderTest do
   @moduledoc """
-  A description reads on the page as it did in the editor: Leaf (0.14) writes
+  A description reads on the page as it did in the editor: Leaf (0.15) writes
   `~~struck~~`, tables and empty lines (one more newline than the blank line
   between two paragraphs), and `RichText` draws them as Leaf does
   (`Leaf.Markdown.to_html/2`), with the sanitiser still in front.
   """
   use ExUnit.Case, async: true
+
+  import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias PhoenixKitProjects.Web.Components.RichText
 
@@ -20,6 +22,17 @@ defmodule PhoenixKitProjects.Web.RichTextRenderTest do
     assert html =~ "<table>"
     assert html =~ "<th>Room</th>"
     assert html =~ ~s(<td align="right">4</td>)
+  end
+
+  test "table headers respect the editor's column alignment" do
+    html =
+      render_component(&RichText.rich_text/1,
+        text: "| Room | Material | Hours |\n|---|:---:|---:|\n| Kitchen | Oak | 4 |"
+      )
+
+    assert html =~ ~s(<th align="center">Material</th>)
+    assert html =~ ~s(<th align="right">Hours</th>)
+    refute html =~ "[&amp;_th]:text-left"
   end
 
   test "an empty line is an empty paragraph, never folded into the gap" do

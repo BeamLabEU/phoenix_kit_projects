@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.38.0 - 2026-12-12
+
+Requires PhoenixKit 3.12.0. The Projects migration chain stays at V30.
+
+### Requirements
+
+- **`phoenix_kit` `>= 3.12.0 and < 4.0.0`** (was `>= 3.11.0`). Run `mix deps.update phoenix_kit_projects phoenix_kit leaf`, then `mix phoenix_kit.update` for core's V239. Core 3.12 needs Leaf 0.15 or later. Rebuild the host's assets to serve the matching `leaf.js`. The other minimum versions remain ai 0.28, staff 0.11.1, comments 0.5, entities 0.7, gantt 0.5 and calendar 0.3.
+- The lock moves to core 3.12.0, Leaf 0.15.0, comments 0.9.0, ai 0.33.0 and LiveView 1.2.16.
+
+### Changed
+
+- **Edit pages show the record's name** (#72). The admin header links to the record when it has its own page. The browser tab reads “Edit ‹name›”. Both titles trim surrounding whitespace and use “Untitled” for a blank name.
+- **Language tabs use PhoenixKit's native language names** (#72). They show regions when several variants are enabled or displayed together, or when “Always show the language region” is on.
+- **The description editor enables Leaf 0.15's table controls.** The slash menu stays off because it offers formats the project and task pages cannot display, including task lists, callouts and video.
+- Notifications with quoted text always use core's quote block. The module now declares `js_sources/0` as a PhoenixKit callback.
+- Form validation skips language-name lookups when the tabs stay the same. The three dashboard widgets with a project selector share one project list per catalog build.
+
+### Fixed
+
+- The heading for a nested template opens its page under Templates, even when the template has a project key.
+- Saved table headers keep the center or right alignment chosen for their column in Leaf.
+
 ## 0.37.0 - 2026-12-06
 
 Requires PhoenixKit 3.11.0. Also includes the Leaf editor's Content-Security-Policy nonces (#71) and the release review of everything since 0.36.0 (`dev_docs/pull_requests/2026/71-leaf-csp-nonces/`, `release-review-0360-to-head/`).

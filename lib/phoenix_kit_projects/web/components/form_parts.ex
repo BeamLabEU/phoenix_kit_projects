@@ -35,7 +35,6 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   alias PhoenixKit.Modules.Languages
   alias PhoenixKit.Utils.TimeZone
   alias PhoenixKitProjects.L10n
-  alias PhoenixKitProjects.LanguageNames
   alias PhoenixKitProjects.Web.Components.{AssignmentStatusBadge, ConfirmAction}
 
   # ── Header ─────────────────────────────────────────────────────────
@@ -339,21 +338,20 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   slot(:inner_block, required: true)
 
   def words_block(assigns) do
-    assigns =
-      assign(assigns,
-        translated?: assigns.multilang_enabled and match?([_, _ | _], assigns.language_tabs),
-        language_tabs: native_tabs(assigns.language_tabs)
-      )
+    translated? = assigns.multilang_enabled and match?([_, _ | _], assigns.language_tabs)
+    assigns = assign(assigns, :translated?, translated?)
 
     ~H"""
     <%!-- Tight under the language row (the boss, 2026-11-02: a large gap
          between the languages and the title field); core's switcher keeps
          a margin of its own, taken off here. --%>
     <div id={@id} class={["flex flex-col gap-2", @translated? && "rounded-box border border-base-300 p-3"]}>
+      <%!-- Keep naming inside the tracked expression. Typing in the fields
+           below must not reread language settings on each validation. --%>
       <.ai_multilang_tabs
-        :if={@multilang_enabled}
+        :if={@translated?}
         multilang_enabled={@multilang_enabled}
-        language_tabs={@language_tabs}
+        language_tabs={native_tabs(@language_tabs)}
         current_lang={@current_lang}
         class="[&>div:last-child]:mb-0"
         ai_translate={@ai_translate}
@@ -389,81 +387,34 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   instead of core's English names ("Estonian", "Russian"), which read as
   English on every page that is not (the walk-through, 2026-10-31).
 
-  A core with `Languages.native_display_name/2` names them
-  (`PhoenixKitProjects.LanguageNames`), so its "Always show the language
-  region" setting applies. On an older core the native name comes from its
-  static language catalogue (`Languages.get_available_language_by_code/1`,
-  held in memory), the region named only beside another variant of the
-  language. Either way a language without a known name keeps the one it
-  came with.
+  Core names them (`Languages.native_display_name/2`, inside the floor
+  since 3.12.0): the region is named only beside another variant of the
+  language ("English" on a site with one English, "English (United
+  States)" beside "English (United Kingdom)"), unless the site's "Always
+  show the language region" setting is on. The other tabs are counted
+  `alongside`, so two variants on screen keep their regions. A language
+  core has no name for keeps the one it came with.
   """
-  @spec native_tabs([map()]) :: [map()]
-  def native_tabs(tabs), do: native_tabs(tabs, LanguageNames.available?())
-
-  @doc false
-  # `core_names?` picks core's naming over this module's own rule; tests
-  # pass it to reach both on whichever core they are built with.
-  @spec native_tabs([map()], boolean()) :: [map()]
-  def native_tabs(tabs, true = _core_names?) when is_list(tabs),
-    do: Enum.map(tabs, &core_native_tab(&1, tabs))
-
-  def native_tabs(tabs, false = _core_names?) when is_list(tabs) do
-    bases = tabs |> Enum.map(&base_code/1) |> Enum.frequencies()
-    Enum.map(tabs, &native_tab(&1, bases))
+  @spec native_tabs([map()] | nil) :: [map()] | nil
+  def native_tabs([_ | _] = tabs) do
+    opts = [alongside: tabs, always_show_region: Languages.always_show_region?()]
+    Enum.map(tabs, &native_tab(&1, opts))
+  rescue
+    _ -> tabs
+  catch
+    :exit, _ -> tabs
   end
 
-  def native_tabs(tabs, _core_names?), do: tabs
+  def native_tabs(tabs), do: tabs
 
-  # Core's name, counted alongside the other tabs so two variants on screen
-  # keep their regions. A failed settings read keeps the tab as it came.
-  defp core_native_tab(%{code: code} = tab, tabs) when is_binary(code) do
-    case LanguageNames.native_display_name(tab, alongside: tabs) do
+  defp native_tab(%{code: code} = tab, opts) when is_binary(code) do
+    case Languages.native_display_name(tab, opts) do
       name when is_binary(name) and name != "" -> Map.put(tab, :name, name)
       _ -> tab
     end
-  rescue
-    _ -> tab
-  catch
-    :exit, _ -> tab
   end
 
-  defp core_native_tab(tab, _tabs), do: tab
-
-  # The region is named only when two variants of one language are on
-  # together ("English (US)" beside "English (UK)"); a site with one
-  # English says "English" (the boss, 2026-10-31).
-  defp native_tab(%{code: code} = tab, bases) when is_binary(code) do
-    base = base_code(tab)
-    lone? = Map.get(bases, base, 0) == 1 and base != code
-
-    case (lone? && native_name(base)) || native_name(code) do
-      name when is_binary(name) and name != "" ->
-        Map.put(tab, :name, if(lone?, do: strip_region(name), else: name))
-
-      _ ->
-        if lone? and is_binary(tab[:name]),
-          do: Map.put(tab, :name, strip_region(tab.name)),
-          else: tab
-    end
-  end
-
-  defp native_tab(tab, _bases), do: tab
-
-  defp base_code(%{code: code}) when is_binary(code),
-    do: code |> String.split(["-", "_"], parts: 2) |> hd() |> String.downcase()
-
-  defp base_code(_), do: nil
-
-  defp strip_region(name), do: String.replace(name, ~r/\s*\([^)]*\)\s*$/u, "")
-
-  defp native_name(code) do
-    case Languages.get_available_language_by_code(code) do
-      %{native: native} -> native
-      _ -> nil
-    end
-  rescue
-    _ -> nil
-  end
+  defp native_tab(tab, _opts), do: tab
 
   # ── Status ─────────────────────────────────────────────────────────
 

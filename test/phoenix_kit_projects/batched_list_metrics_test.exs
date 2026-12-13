@@ -43,7 +43,6 @@ defmodule PhoenixKitProjects.BatchedListMetricsTest do
   # A project with a bit of everything a family reads.
   defp busy_project(user) do
     project = fixture_project()
-    today = Date.utc_today()
 
     done = task!(project)
     {:ok, _} = Projects.complete_assignment(done, nil)

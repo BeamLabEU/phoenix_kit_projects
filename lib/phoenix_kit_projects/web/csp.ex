@@ -5,7 +5,7 @@ defmodule PhoenixKitProjects.Web.CSP do
   (`Web.Components.DescriptionEditor`), read from core's `PhoenixKitWeb.CSP`.
 
   Core has had `PhoenixKitWeb.CSP` since 3.10.0, inside this module's floor
-  (3.11.0), so every function here is a plain call into it. The module stays
+  (3.12.0), so every function here is a plain call into it. The module stays
   the one door the templates use: `csp_inline_tags_test.exs` looks for these
   call forms, and a host without a nonce policy gets `nil` (HEEx renders no
   attribute) and `""`.

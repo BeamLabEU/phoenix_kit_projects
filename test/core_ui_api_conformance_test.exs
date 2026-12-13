@@ -29,6 +29,8 @@ defmodule PhoenixKitProjects.CoreUiApiConformanceTest do
     PopoverPanel
   }
 
+  alias PhoenixKitWeb.Components.LayoutWrapper
+
   # {module, component, attrs the LiveViews pass, slots the LiveViews fill}
   @used [
     {FormActions, :form_actions, [:submit_disabled], [:cancel]},
@@ -39,7 +41,11 @@ defmodule PhoenixKitProjects.CoreUiApiConformanceTest do
     # The list pages' column picker (core 2.38) and the project Activity
     # page's list (core 2.49) — the pieces behind the 2.49.0 floor.
     {ColumnSettings, :column_settings_modal, [:show, :id, :columns, :selected], []},
-    {ActivityList, :activity_list, [:id, :entries, :detail_links], []}
+    {ActivityList, :activity_list, [:id, :entries, :detail_links], []},
+    # The admin header's per-record title (core 3.12): an edit page assigns
+    # `page_heading` (+ `_path`) through `Web.Crumbs.edit_titles/2`, and a
+    # core without the attr shows nothing of it, with no warning anywhere.
+    {LayoutWrapper, :app_layout, [:page_heading, :page_heading_path], []}
   ]
 
   for {module, component, attrs, slots} <- @used do

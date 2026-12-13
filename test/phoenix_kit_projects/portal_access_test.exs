@@ -12,7 +12,6 @@ defmodule PhoenixKitProjects.PortalAccessTest do
   alias PhoenixKit.Modules.Storage
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{Extensions, Members, Portal, Projects}
-  alias PhoenixKitProjects.Schemas.Portal, as: PortalRow
 
   defp uniq, do: System.unique_integer([:positive])
 

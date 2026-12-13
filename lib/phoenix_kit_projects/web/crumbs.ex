@@ -37,6 +37,7 @@ defmodule PhoenixKitProjects.Web.Crumbs do
 
   import PhoenixKitProjects.Web.Components.RefChip, only: [ref_chip: 1]
 
+  alias PhoenixKit.Utils.Values
   alias PhoenixKitProjects.{Authz, L10n, Paths, Projects}
   alias PhoenixKitProjects.Schemas.Project
 
@@ -128,7 +129,7 @@ defmodule PhoenixKitProjects.Web.Crumbs do
   """
   @spec edit_titles(String.t() | nil, String.t() | nil) :: keyword()
   def edit_titles(name, path \\ nil) do
-    name = if is_binary(name) and String.trim(name) != "", do: name, else: gettext("Untitled")
+    name = Values.presence(name) || gettext("Untitled")
     title = gettext("Edit %{name}", name: name)
 
     [page_title: title, heading: title, page_heading: name, page_heading_path: path]

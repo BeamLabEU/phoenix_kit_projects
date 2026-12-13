@@ -431,6 +431,9 @@ defmodule PhoenixKitProjects.Web.ConsistencyWalkthroughTest do
 
       both = FormParts.native_tabs([tab.("en-US", "English (US)"), tab.("en-GB", "English (UK)")])
       assert Enum.all?(both, &(&1.name =~ "("))
+
+      # Not a list of tabs: left alone.
+      assert FormParts.native_tabs(nil) == nil
     end
 
     test "the description editor hides Leaf's English word / char / read-time counter" do

@@ -138,8 +138,8 @@ defmodule PhoenixKitProjects.Notices do
   # that mentions the reader (`:quote`) — go in core's quote block, shown
   # whole under the line, with the writer's face (the boss, 2026-11-18:
   # "add comment into notification"). The line stays a one-line summary
-  # then. A core without the block (no `Notifications.Render.quote/1`) keeps
-  # the old cut-off excerpt in the line.
+  # then. Core draws the block (`Notifications.Render.quote/1`, inside the
+  # floor since 3.7.0).
   @quoted_meta %{
     "projects.assignment_ready" => "note",
     "projects.assignment_completed" => "note",
@@ -159,7 +159,7 @@ defmodule PhoenixKitProjects.Notices do
         _ -> Map.get(meta, Map.get(@quoted_meta, action))
       end
 
-    if is_binary(text) and String.trim(text) != "" and quotes?() do
+    if is_binary(text) and String.trim(text) != "" do
       block =
         %{"text" => text |> String.trim() |> String.slice(0, @quote_max) |> cap_bytes()}
         |> then(&if(is_binary(actor_uuid), do: Map.put(&1, "author_uuid", actor_uuid), else: &1))
@@ -194,14 +194,6 @@ defmodule PhoenixKitProjects.Notices do
     |> String.chunk(:valid)
     |> Enum.take_while(&String.valid?/1)
     |> Enum.join()
-  end
-
-  @doc false
-  # Whether the loaded core draws a notification's quote block.
-  @spec quotes?() :: boolean()
-  def quotes? do
-    Code.ensure_loaded?(PhoenixKit.Notifications.Render) and
-      function_exported?(PhoenixKit.Notifications.Render, :quote, 1)
   end
 
   @doc """

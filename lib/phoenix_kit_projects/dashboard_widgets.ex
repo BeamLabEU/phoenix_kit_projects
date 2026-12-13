@@ -105,6 +105,9 @@ defmodule PhoenixKitProjects.DashboardWidgets do
   @doc "The list of widget definitions (plain maps) for `phoenix_kit_widgets/0`."
   @spec all() :: [map()]
   def all do
+    # All three selectors share the same list for this catalog build.
+    project = project_field()
+
     [
       %{
         key: "projects.board",
@@ -267,7 +270,7 @@ defmodule PhoenixKitProjects.DashboardWidgets do
           %{key: "detailed", name: "Detailed", min_size: %{w: 12, h: 8}},
           %{key: "simple", name: "Simple", min_size: %{w: 8, h: 8}}
         ],
-        settings_schema: [project_field()]
+        settings_schema: [project]
       },
       %{
         key: "projects.tasks",
@@ -285,7 +288,7 @@ defmodule PhoenixKitProjects.DashboardWidgets do
           %{key: "compact", name: "Compact", min_size: %{w: 8, h: 8}}
         ],
         settings_schema: [
-          project_field(),
+          project,
           %{@limit_field | label: "Max tasks"}
         ]
       },
@@ -304,7 +307,7 @@ defmodule PhoenixKitProjects.DashboardWidgets do
           %{key: "detailed", name: "Detailed", min_size: %{w: 12, h: 8}},
           %{key: "simple", name: "Simple", min_size: %{w: 8, h: 4}}
         ],
-        settings_schema: [project_field()]
+        settings_schema: [project]
       }
     ]
   end

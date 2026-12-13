@@ -12,7 +12,7 @@ defmodule PhoenixKitProjects.Web.CrumbsEditTitlesTest do
   alias PhoenixKitProjects.Web.Helpers
 
   test "names the record, linked when a path is given" do
-    assert Crumbs.edit_titles("Kitchen", "/admin/projects/ACME") == [
+    assert Crumbs.edit_titles("  Kitchen\n", "/admin/projects/ACME") == [
              page_title: "Edit Kitchen",
              heading: "Edit Kitchen",
              page_heading: "Kitchen",

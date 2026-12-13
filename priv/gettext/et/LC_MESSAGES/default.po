@@ -223,7 +223,7 @@ msgstr "Tühista"
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6228
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6248
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:656
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:117
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:116
 #: lib/phoenix_kit_projects/web/components/popup_host.ex:252
 #: lib/phoenix_kit_projects/web/components/popup_host.ex:253
 #: lib/phoenix_kit_projects/web/project_events_live.ex:632
@@ -412,7 +412,7 @@ msgstr "Vaikesõltuvused"
 msgid "Department"
 msgstr "Osakond"
 
-#: lib/phoenix_kit_projects.ex:672
+#: lib/phoenix_kit_projects.ex:666
 #: lib/phoenix_kit_projects/web/project_form_live.ex:1695
 #, elixir-autogen, elixir-format
 msgid "Dependencies"
@@ -473,7 +473,7 @@ msgstr "Iga rühm algab ülesandest, millest miski muu ei sõltu. Mitmes rühmas
 msgid "Edit"
 msgstr "Muuda"
 
-#: lib/phoenix_kit_projects/web/crumbs.ex:132
+#: lib/phoenix_kit_projects/web/crumbs.ex:133
 #, elixir-autogen, elixir-format
 msgid "Edit %{name}"
 msgstr "Muuda: %{name}"
@@ -511,7 +511,7 @@ msgstr "Teegist"
 msgid "Groups"
 msgstr "Rühmad"
 
-#: lib/phoenix_kit_projects.ex:744
+#: lib/phoenix_kit_projects.ex:738
 #: lib/phoenix_kit_projects/hours/report.ex:37
 #: lib/phoenix_kit_projects/hours/report.ex:162
 #: lib/phoenix_kit_projects/web/components/duration_input.ex:46
@@ -797,7 +797,7 @@ msgid "Project updated."
 msgstr "Projekt uuendatud."
 
 #: lib/phoenix_kit_projects.ex:83
-#: lib/phoenix_kit_projects/web/crumbs.ex:45
+#: lib/phoenix_kit_projects/web/crumbs.ex:46
 #: lib/phoenix_kit_projects/web/gettext_manifest.ex:36
 #: lib/phoenix_kit_projects/web/overview_live.ex:71
 #: lib/phoenix_kit_projects/web/overview_live.ex:1107
@@ -982,7 +982,7 @@ msgid "Starting…"
 msgstr "Alustan…"
 
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:698
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:483
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:434
 #: lib/phoenix_kit_projects/web/helpers.ex:182
 #: lib/phoenix_kit_projects/web/project_list_columns.ex:89
 #, elixir-autogen, elixir-format
@@ -1149,7 +1149,7 @@ msgstr "Malli ei leitud."
 msgid "Template updated."
 msgstr "Mall uuendatud."
 
-#: lib/phoenix_kit_projects/web/crumbs.ex:53
+#: lib/phoenix_kit_projects/web/crumbs.ex:54
 #: lib/phoenix_kit_projects/web/gettext_manifest.ex:65
 #: lib/phoenix_kit_projects/web/overview_live.ex:1135
 #: lib/phoenix_kit_projects/web/template_form_live.ex:489
@@ -1511,9 +1511,9 @@ msgstr "Uus mall"
 msgid "Overview"
 msgstr "Ülevaade"
 
-#: lib/phoenix_kit_projects.ex:612
+#: lib/phoenix_kit_projects.ex:606
 #: lib/phoenix_kit_projects/api_access.ex:55
-#: lib/phoenix_kit_projects/web/crumbs.ex:49
+#: lib/phoenix_kit_projects/web/crumbs.ex:50
 #: lib/phoenix_kit_projects/web/gettext_manifest.ex:66
 #: lib/phoenix_kit_projects/web/outline_list.ex:1114
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3119
@@ -1974,7 +1974,7 @@ msgstr "Selle projekti elemendid, mis peavad lõppema enne, kui seda alamprojekt
 msgid "Label style"
 msgstr "Sildi stiil"
 
-#: lib/phoenix_kit_projects.ex:682
+#: lib/phoenix_kit_projects.ex:676
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5663
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:756
 #: lib/phoenix_kit_projects/web/project_form_live.ex:1691
@@ -2478,7 +2478,7 @@ msgstr "Alamprojekti nimi"
 msgid "Sub-project updated."
 msgstr "Alamprojekt uuendatud."
 
-#: lib/phoenix_kit_projects.ex:680
+#: lib/phoenix_kit_projects.ex:674
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1534
 #: lib/phoenix_kit_projects/web/project_list_columns.ex:96
 #: lib/phoenix_kit_projects/web/widgets/project_schedule_widget.ex:110
@@ -2615,7 +2615,7 @@ msgstr "Kui see on sees, kuvatakse olekupealkirjad vaataja keeles, kui tõlge on
 msgid "Workflow status"
 msgstr "Töövoo olek"
 
-#: lib/phoenix_kit_projects.ex:673
+#: lib/phoenix_kit_projects.ex:667
 #: lib/phoenix_kit_projects/features.ex:586
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex:805
 #, elixir-autogen, elixir-format
@@ -3342,7 +3342,7 @@ msgstr "Funktsioonid"
 msgid "File removed."
 msgstr "Fail eemaldatud."
 
-#: lib/phoenix_kit_projects.ex:753
+#: lib/phoenix_kit_projects.ex:747
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6031
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:795
 #: lib/phoenix_kit_projects/web/project_files_live.ex:63
@@ -4407,7 +4407,7 @@ msgstr "Projektid, mille liige sa oled."
 msgid "Public issue board"
 msgstr "Avalik teadete tahvel"
 
-#: lib/phoenix_kit_projects.ex:837
+#: lib/phoenix_kit_projects.ex:831
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6111
 #, elixir-autogen, elixir-format
 msgid "Public portal"
@@ -5173,12 +5173,12 @@ msgstr "Lihtne kontrollnimekiri"
 msgid "Team project"
 msgstr "Meeskonnaprojekt"
 
-#: lib/phoenix_kit_projects.ex:839
+#: lib/phoenix_kit_projects.ex:833
 #, elixir-autogen, elixir-format
 msgid "Anonymous issue submission and a public status page behind a private link"
 msgstr "Anonüümne probleemide esitamine ja avalik olekuleht privaatse lingi taga"
 
-#: lib/phoenix_kit_projects.ex:643
+#: lib/phoenix_kit_projects.ex:637
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5146
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5544
 #: lib/phoenix_kit_projects/web/helpers.ex:198
@@ -5187,17 +5187,17 @@ msgstr "Anonüümne probleemide esitamine ja avalik olekuleht privaatse lingi ta
 msgid "Assignees"
 msgstr "Vastutajad"
 
-#: lib/phoenix_kit_projects.ex:754
+#: lib/phoenix_kit_projects.ex:748
 #, elixir-autogen, elixir-format
 msgid "Attach files to the project (core media library)"
 msgstr "Lisa projektile faile (põhisüsteemi meediateek)"
 
-#: lib/phoenix_kit_projects.ex:691
+#: lib/phoenix_kit_projects.ex:685
 #, elixir-autogen, elixir-format
 msgid "Board view"
 msgstr "Tahvlivaade"
 
-#: lib/phoenix_kit_projects.ex:700
+#: lib/phoenix_kit_projects.ex:694
 #, elixir-autogen, elixir-format
 msgid "Calendar view"
 msgstr "Kalendrivaade"
@@ -5207,7 +5207,7 @@ msgstr "Kalendrivaade"
 msgid "Clients & public access"
 msgstr "Kliendid ja avalik juurdepääs"
 
-#: lib/phoenix_kit_projects.ex:807
+#: lib/phoenix_kit_projects.ex:801
 #, elixir-autogen, elixir-format
 msgid "Comment threads on the project and its tasks"
 msgstr "Kommentaarilõimed projektil ja selle ülesannetel"
@@ -5217,18 +5217,18 @@ msgstr "Kommentaarilõimed projektil ja selle ülesannetel"
 msgid "Data & dashboards"
 msgstr "Andmed ja töölauad"
 
-#: lib/phoenix_kit_projects.ex:806
+#: lib/phoenix_kit_projects.ex:800
 #, elixir-autogen, elixir-format
 msgid "Discussions"
 msgstr "Arutelud"
 
-#: lib/phoenix_kit_projects.ex:665
+#: lib/phoenix_kit_projects.ex:659
 #, elixir-autogen, elixir-format
 msgid "Estimates & durations"
 msgstr "Hinnangud ja kestused"
 
-#: lib/phoenix_kit_projects.ex:785
-#: lib/phoenix_kit_projects.ex:794
+#: lib/phoenix_kit_projects.ex:779
+#: lib/phoenix_kit_projects.ex:788
 #: lib/phoenix_kit_projects/api_access.ex:81
 #, elixir-autogen, elixir-format
 msgid "Events"
@@ -5239,17 +5239,17 @@ msgstr "Sündmused"
 msgid "Files & documents"
 msgstr "Failid ja dokumendid"
 
-#: lib/phoenix_kit_projects.ex:767
+#: lib/phoenix_kit_projects.ex:761
 #, elixir-autogen, elixir-format
 msgid "Freeform drawing boards on the core annotation canvas"
 msgstr "Vabakäe joonistustahvlid põhisüsteemi märgistuslõuendil"
 
-#: lib/phoenix_kit_projects.ex:642
+#: lib/phoenix_kit_projects.ex:636
 #, elixir-autogen, elixir-format
 msgid "In-progress step"
 msgstr "Samm „Töös“"
 
-#: lib/phoenix_kit_projects.ex:786
+#: lib/phoenix_kit_projects.ex:780
 #, elixir-autogen, elixir-format
 msgid "Meetings, milestones, and reviews on a project calendar"
 msgstr "Koosolekud, verstapostid ja ülevaatused projekti kalendris"
@@ -5261,47 +5261,47 @@ msgstr "Koosolekud, verstapostid ja ülevaatused projekti kalendris"
 msgid "More"
 msgstr "Rohkem"
 
-#: lib/phoenix_kit_projects.ex:681
+#: lib/phoenix_kit_projects.ex:675
 #, elixir-autogen, elixir-format
 msgid "Priorities"
 msgstr "Prioriteedid"
 
-#: lib/phoenix_kit_projects.ex:668
+#: lib/phoenix_kit_projects.ex:662
 #, elixir-autogen, elixir-format
 msgid "Progress tracking"
 msgstr "Edenemise jälgimine"
 
-#: lib/phoenix_kit_projects.ex:849
+#: lib/phoenix_kit_projects.ex:843
 #, elixir-autogen, elixir-format
 msgid "Public issue list"
 msgstr "Avalik teadete nimekiri"
 
-#: lib/phoenix_kit_projects.ex:848
+#: lib/phoenix_kit_projects.ex:842
 #, elixir-autogen, elixir-format
 msgid "Public issue submission"
 msgstr "Avalik probleemide esitamine"
 
-#: lib/phoenix_kit_projects.ex:850
+#: lib/phoenix_kit_projects.ex:844
 #, elixir-autogen, elixir-format
 msgid "Public status summary"
 msgstr "Avalik olekukokkuvõte"
 
-#: lib/phoenix_kit_projects.ex:676
+#: lib/phoenix_kit_projects.ex:670
 #, elixir-autogen, elixir-format
 msgid "Scheduling & ETA"
 msgstr "Ajastamine ja eeldatav lõpp"
 
-#: lib/phoenix_kit_projects.ex:690
+#: lib/phoenix_kit_projects.ex:684
 #, elixir-autogen, elixir-format
 msgid "Start & finish"
 msgstr "Algus ja lõpp"
 
-#: lib/phoenix_kit_projects.ex:637
+#: lib/phoenix_kit_projects.ex:631
 #, elixir-autogen, elixir-format
 msgid "Task library"
 msgstr "Ülesannete teek"
 
-#: lib/phoenix_kit_projects.ex:614
+#: lib/phoenix_kit_projects.ex:608
 #, elixir-autogen, elixir-format
 msgid "Task lists, dependencies, scheduling, Timeline and Calendar views"
 msgstr "Ülesannete nimekirjad, sõltuvused, ajastamine, ajajoone- ja kalendrivaated"
@@ -5311,7 +5311,7 @@ msgstr "Ülesannete nimekirjad, sõltuvused, ajastamine, ajajoone- ja kalendriva
 msgid "Time & progress"
 msgstr "Aeg ja edenemine"
 
-#: lib/phoenix_kit_projects.ex:694
+#: lib/phoenix_kit_projects.ex:688
 #, elixir-autogen, elixir-format
 msgid "Timeline view"
 msgstr "Ajajoonevaade"
@@ -5321,13 +5321,13 @@ msgstr "Ajajoonevaade"
 msgid "Views"
 msgstr "Vaated"
 
-#: lib/phoenix_kit_projects.ex:766
-#: lib/phoenix_kit_projects.ex:775
+#: lib/phoenix_kit_projects.ex:760
+#: lib/phoenix_kit_projects.ex:769
 #, elixir-autogen, elixir-format
 msgid "Whiteboards"
 msgstr "Valgetahvlid"
 
-#: lib/phoenix_kit_projects.ex:683
+#: lib/phoenix_kit_projects.ex:677
 #, elixir-autogen, elixir-format
 msgid "Work ledger"
 msgstr "Tööpäevik"
@@ -5362,22 +5362,22 @@ msgstr "Ajajoone diagramm"
 msgid "Workflow Statuses"
 msgstr "Töövoo olekud"
 
-#: lib/phoenix_kit_projects.ex:896
+#: lib/phoenix_kit_projects.ex:890
 #, elixir-autogen, elixir-format
 msgid "A dashboard beside the project list"
 msgstr "Töölaud projektide loendi kõrval"
 
-#: lib/phoenix_kit_projects.ex:913
+#: lib/phoenix_kit_projects.ex:907
 #, elixir-autogen, elixir-format
 msgid "Project page"
 msgstr "Projekti leht"
 
-#: lib/phoenix_kit_projects.ex:895
+#: lib/phoenix_kit_projects.ex:889
 #, elixir-autogen, elixir-format
 msgid "Projects dashboard"
 msgstr "Projektide töölaud"
 
-#: lib/phoenix_kit_projects.ex:915
+#: lib/phoenix_kit_projects.ex:909
 #, elixir-autogen, elixir-format
 msgid "The Dashboard tab on every project — a project can override it"
 msgstr "Töölaua vahekaart igal projektil — üksik projekt saab selle üle kirjutada"
@@ -6418,8 +6418,8 @@ msgstr "Aja kirjapanekuks logi sisse."
 #: lib/phoenix_kit_projects/comment_mentions.ex:78
 #: lib/phoenix_kit_projects/hours.ex:877
 #: lib/phoenix_kit_projects/hours.ex:899
-#: lib/phoenix_kit_projects/notices.ex:880
-#: lib/phoenix_kit_projects/notices.ex:884
+#: lib/phoenix_kit_projects/notices.ex:872
+#: lib/phoenix_kit_projects/notices.ex:876
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:317
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:54
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1108
@@ -6995,7 +6995,7 @@ msgstr "Salvestatud"
 msgid "Show subtasks"
 msgstr "Näita alamülesandeid"
 
-#: lib/phoenix_kit_projects.ex:647
+#: lib/phoenix_kit_projects.ex:641
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5712
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:813
 #, elixir-autogen, elixir-format
@@ -7183,12 +7183,12 @@ msgstr "Tekstiloendis kustutab rea lõpus olev × selle"
 msgid "In the text list, drag handles before each line"
 msgstr "Tekstiloendis lohistamispide iga rea ees"
 
-#: lib/phoenix_kit_projects.ex:661
+#: lib/phoenix_kit_projects.ex:655
 #, elixir-autogen, elixir-format
 msgid "Start and end dates"
 msgstr "Algus- ja lõppkuupäev"
 
-#: lib/phoenix_kit_projects.ex:653
+#: lib/phoenix_kit_projects.ex:647
 #, elixir-autogen, elixir-format
 msgid "Waiting on and requested by"
 msgstr "Mida oodatakse ja kes soovis"
@@ -7213,7 +7213,7 @@ msgstr "Ülesande arutelu"
 msgid "AI usage"
 msgstr "AI-kasutus"
 
-#: lib/phoenix_kit_projects.ex:1074
+#: lib/phoenix_kit_projects.ex:1068
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:55
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:123
 #: lib/phoenix_kit_projects/web/gettext_manifest.ex:86
@@ -7619,7 +7619,7 @@ msgstr "Võtmete kaupa"
 msgid "Failed requests per day"
 msgstr "Ebaõnnestunud päringud päevas"
 
-#: lib/phoenix_kit_projects.ex:1090
+#: lib/phoenix_kit_projects.ex:1084
 #, elixir-autogen, elixir-format
 msgid "Keys"
 msgstr "Võtmed"
@@ -7666,7 +7666,7 @@ msgstr "Keelatud (403)"
 msgid "Tasks the reported work went to"
 msgstr "Ülesanded, millele teatatud töö läks"
 
-#: lib/phoenix_kit_projects.ex:1104
+#: lib/phoenix_kit_projects.ex:1098
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:995
 #, elixir-autogen, elixir-format
 msgid "Usage"
@@ -7874,64 +7874,64 @@ msgstr "Sul pole lubatud API-võtmeid teha."
 msgid " — because:"
 msgstr " — põhjus:"
 
-#: lib/phoenix_kit_projects/notices.ex:692
+#: lib/phoenix_kit_projects/notices.ex:684
 #, elixir-autogen, elixir-format
 msgid "%{actor} added you to %{project}"
 msgstr "%{actor} lisas sind projekti %{project}"
 
-#: lib/phoenix_kit_projects/notices.ex:695
+#: lib/phoenix_kit_projects/notices.ex:687
 #, elixir-autogen, elixir-format
 msgid "%{actor} changed your role in %{project}"
 msgstr "%{actor} muutis sinu rolli projektis %{project}"
 
-#: lib/phoenix_kit_projects/notices.ex:521
+#: lib/phoenix_kit_projects/notices.ex:513
 #, elixir-autogen, elixir-format
 msgid "%{actor} changed your task “%{task}”"
 msgstr "%{actor} muutis sinu ülesannet „%{task}“"
 
-#: lib/phoenix_kit_projects/notices.ex:518
-#: lib/phoenix_kit_projects/notices.ex:615
+#: lib/phoenix_kit_projects/notices.ex:510
+#: lib/phoenix_kit_projects/notices.ex:607
 #, elixir-autogen, elixir-format
 msgid "%{actor} gave you a task: “%{task}”"
 msgstr "%{actor} andis sulle ülesande: „%{task}“"
 
-#: lib/phoenix_kit_projects/notices.ex:527
+#: lib/phoenix_kit_projects/notices.ex:519
 #, elixir-autogen, elixir-format
 msgid "%{actor} marked your task “%{task}” done"
 msgstr "%{actor} märkis sinu ülesande „%{task}“ tehtuks"
 
-#: lib/phoenix_kit_projects/notices.ex:675
+#: lib/phoenix_kit_projects/notices.ex:667
 #, elixir-autogen, elixir-format
 msgid "%{actor} on %{project}: “%{text}”"
 msgstr "%{actor} projektis %{project}: „%{text}“"
 
-#: lib/phoenix_kit_projects/notices.ex:667
+#: lib/phoenix_kit_projects/notices.ex:659
 #, elixir-autogen, elixir-format
 msgid "%{actor} on “%{task}”: “%{text}”"
 msgstr "%{actor} ülesandes „%{task}“: „%{text}“"
 
-#: lib/phoenix_kit_projects/notices.ex:698
+#: lib/phoenix_kit_projects/notices.ex:690
 #, elixir-autogen, elixir-format
 msgid "%{actor} removed you from %{project}"
 msgstr "%{actor} eemaldas sind projektist %{project}"
 
-#: lib/phoenix_kit_projects/notices.ex:531
-#: lib/phoenix_kit_projects/notices.ex:543
+#: lib/phoenix_kit_projects/notices.ex:523
+#: lib/phoenix_kit_projects/notices.ex:535
 #, elixir-autogen, elixir-format
 msgid "%{actor} reopened your task “%{task}”"
 msgstr "%{actor} avas sinu ülesande „%{task}“ uuesti"
 
-#: lib/phoenix_kit_projects/notices.ex:535
+#: lib/phoenix_kit_projects/notices.ex:527
 #, elixir-autogen, elixir-format
 msgid "%{actor} reopened “%{task}”: “%{reason}”"
 msgstr "%{actor} avas „%{task}“ uuesti: „%{reason}“"
 
-#: lib/phoenix_kit_projects/notices.ex:524
+#: lib/phoenix_kit_projects/notices.ex:516
 #, elixir-autogen, elixir-format
 msgid "%{actor} started your task “%{task}”"
 msgstr "%{actor} võttis sinu ülesande „%{task}“ töösse"
 
-#: lib/phoenix_kit_projects/notices.ex:701
+#: lib/phoenix_kit_projects/notices.ex:693
 #, elixir-autogen, elixir-format
 msgid "%{actor} updated %{project}"
 msgstr "%{actor} muutis projekti %{project}"
@@ -7994,7 +7994,7 @@ msgstr "Kõik selle all on tehtud:"
 msgid "Friday"
 msgstr "Reede"
 
-#: lib/phoenix_kit_projects/notices.ex:557
+#: lib/phoenix_kit_projects/notices.ex:549
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” — “%{after}” is done again"
 msgstr "Jätka ülesannet „%{task}“ — „%{after}“ on jälle tehtud"
@@ -8022,7 +8022,7 @@ msgstr "Siin pole veel midagi juhtunud."
 msgid "Older lines are not shown: this project's history is very long."
 msgstr "Vanemaid ridu ei näidata: selle projekti ajalugu on väga pikk."
 
-#: lib/phoenix_kit_projects/notices.ex:607
+#: lib/phoenix_kit_projects/notices.ex:599
 #, elixir-autogen, elixir-format
 msgid "On hold: “%{task}” — %{actor} reopened “%{after}”"
 msgstr "Peatatud: „%{task}“ — %{actor} avas „%{after}“ uuesti"
@@ -8377,7 +8377,7 @@ msgstr "Lõpuaeg"
 msgid "Start time"
 msgstr "Algusaeg"
 
-#: lib/phoenix_kit_projects/notices.ex:228
+#: lib/phoenix_kit_projects/notices.ex:220
 #, elixir-autogen, elixir-format
 msgid "%{actor} commented on “%{task}” — the comment was deleted"
 msgstr "%{actor} kommenteeris ülesannet „%{task}“ — kommentaar on kustutatud"
@@ -8387,14 +8387,14 @@ msgstr "%{actor} kommenteeris ülesannet „%{task}“ — kommentaar on kustuta
 msgid "%{weekday}, %{date}"
 msgstr "%{weekday}, %{date}"
 
-#: lib/phoenix_kit_projects/notices.ex:547
+#: lib/phoenix_kit_projects/notices.ex:539
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” and 1 more task — “%{after}” is done again"
 msgid_plural "Go on with “%{task}” and %{count} more tasks — “%{after}” is done again"
 msgstr[0] "Jätka ülesannet „%{task}“ ja veel 1 ülesannet — „%{after}“ on jälle tehtud"
 msgstr[1] "Jätka ülesannet „%{task}“ ja veel %{count} ülesannet — „%{after}“ on jälle tehtud"
 
-#: lib/phoenix_kit_projects/notices.ex:596
+#: lib/phoenix_kit_projects/notices.ex:588
 #, elixir-autogen, elixir-format
 msgid "On hold: “%{task}” and 1 more task — %{actor} reopened “%{after}”"
 msgid_plural "On hold: “%{task}” and %{count} more tasks — %{actor} reopened “%{after}”"
@@ -8416,27 +8416,27 @@ msgstr " — nüüd %{who}"
 msgid " to nobody"
 msgstr " — nüüd määramata"
 
-#: lib/phoenix_kit_projects/notices.ex:659
+#: lib/phoenix_kit_projects/notices.ex:651
 #, elixir-autogen, elixir-format
 msgid "%{actor} added a note to “%{task}”: “%{text}”"
 msgstr "%{actor} lisas ülesandele „%{task}“ märkme: „%{text}“"
 
-#: lib/phoenix_kit_projects/notices.ex:651
+#: lib/phoenix_kit_projects/notices.ex:643
 #, elixir-autogen, elixir-format
 msgid "%{actor} changed the direction of “%{task}”: “%{text}”"
 msgstr "%{actor} muutis ülesande „%{task}“ suunda: „%{text}“"
 
-#: lib/phoenix_kit_projects/notices.ex:619
+#: lib/phoenix_kit_projects/notices.ex:611
 #, elixir-autogen, elixir-format
 msgid "%{actor} handed “%{task}” to %{to}"
 msgstr "%{actor} andis ülesande „%{task}“ üle — vastutaja: %{to}"
 
-#: lib/phoenix_kit_projects/notices.ex:626
+#: lib/phoenix_kit_projects/notices.ex:618
 #, elixir-autogen, elixir-format
 msgid "%{actor} removed your task “%{task}”"
 msgstr "%{actor} eemaldas sinu ülesande „%{task}“"
 
-#: lib/phoenix_kit_projects/notices.ex:623
+#: lib/phoenix_kit_projects/notices.ex:615
 #, elixir-autogen, elixir-format
 msgid "%{actor} took “%{task}” off you"
 msgstr "%{actor} võttis sinult ülesande „%{task}“ ära"
@@ -8575,7 +8575,7 @@ msgstr "Ülesanded, mida saab alustada"
 msgid "Tasks waiting"
 msgstr "Ootel ülesanded"
 
-#: lib/phoenix_kit_projects/notices.ex:513
+#: lib/phoenix_kit_projects/notices.ex:505
 #, elixir-autogen, elixir-format
 msgid "%{line} — “%{note}”"
 msgstr "%{line} — „%{note}“"
@@ -8908,7 +8908,7 @@ msgstr "Määra tähtaeg"
 msgid "Set when the task is started and done; correct them here if they were pressed late."
 msgstr "Pannakse kirja, kui ülesanne võetakse töösse ja märgitakse tehtuks; paranda siin, kui nuppu vajutati hiljem."
 
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:271
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:270
 #, elixir-autogen, elixir-format
 msgid "Something here needs fixing"
 msgstr "Siin on midagi parandada"
@@ -9117,7 +9117,7 @@ msgstr "Alamülesannet ei saa alamprojektiks teha. Tõsta see enne nimekirja ül
 msgid "All comments"
 msgstr "Kõik kommentaarid"
 
-#: lib/phoenix_kit_projects.ex:825
+#: lib/phoenix_kit_projects.ex:819
 #, elixir-autogen, elixir-format
 msgid "All comments tab"
 msgstr "Vahekaart „Kõik kommentaarid“"
@@ -9142,7 +9142,7 @@ msgstr "Kas rakendada eelseadistus „%{name}“?"
 msgid "Archive project “%{name}”?"
 msgstr "Kas arhiveerida projekt „%{name}“?"
 
-#: lib/phoenix_kit_projects.ex:721
+#: lib/phoenix_kit_projects.ex:715
 #, elixir-autogen, elixir-format
 msgid "Billable time"
 msgstr "Arveldatav aeg"
@@ -9158,7 +9158,7 @@ msgstr "Muuda"
 msgid "Comment for whoever does it"
 msgstr "Kommentaar tegijale"
 
-#: lib/phoenix_kit_projects.ex:819
+#: lib/phoenix_kit_projects.ex:813
 #, elixir-autogen, elixir-format
 msgid "Comments on the project"
 msgstr "Projekti kommentaarid"
@@ -9505,7 +9505,7 @@ msgstr "Kas uuendada portaali linki?"
 msgid "Screenshots"
 msgstr "Ekraanipildid"
 
-#: lib/phoenix_kit_projects.ex:732
+#: lib/phoenix_kit_projects.ex:726
 #, elixir-autogen, elixir-format
 msgid "Sub-project status follows its tasks"
 msgstr "Alamprojekti olek järgib selle ülesandeid"
@@ -9572,7 +9572,7 @@ msgstr "Seda tüüpi faili ei võeta vastu."
 msgid "Time logged on this project — click to log more"
 msgstr "Sellele projektile kirja pandud aeg — klõpsa, et lisada"
 
-#: lib/phoenix_kit_projects.ex:712
+#: lib/phoenix_kit_projects.ex:706
 #, elixir-autogen, elixir-format
 msgid "Time logging on the project"
 msgstr "Aja arvestus projektil"
@@ -10373,8 +10373,8 @@ msgstr "Hiljutised"
 msgid "Search the library"
 msgstr "Otsi teegist"
 
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:107
-#: lib/phoenix_kit_projects/web/crumbs.ex:131
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:106
+#: lib/phoenix_kit_projects/web/crumbs.ex:132
 #, elixir-autogen
 msgid "Untitled"
 msgstr "Nimetu"
@@ -10584,7 +10584,7 @@ msgstr "Sõltuvust ei õnnestunud muuta."
 msgid "Create invoice"
 msgstr "Loo arve"
 
-#: lib/phoenix_kit_projects/web/components/description_editor.ex:342
+#: lib/phoenix_kit_projects/web/components/description_editor.ex:347
 #, elixir-autogen, elixir-format
 msgid "Add an image"
 msgstr "Lisa pilt"
@@ -10998,7 +10998,7 @@ msgstr "Sulle määratakse „Paigalda uksed”; selle tähtaeg muutub; keegi m�
 msgid "You may not assign people here."
 msgstr "Siin ei tohi sa inimesi määrata."
 
-#: lib/phoenix_kit_projects/notices.ex:686
+#: lib/phoenix_kit_projects/notices.ex:678
 #, elixir-autogen, elixir-format
 msgid "You were added to %{project} — you're assigned “%{task}”"
 msgstr "Sind lisati projekti %{project} — sulle on määratud „%{task}”"
@@ -11013,26 +11013,26 @@ msgstr "salvestamata"
 msgid "removed on Save"
 msgstr "eemaldatakse salvestamisel"
 
-#: lib/phoenix_kit_projects/notices.ex:583
+#: lib/phoenix_kit_projects/notices.ex:575
 #, elixir-autogen, elixir-format
 msgid "“%{task}” and 1 more task can be started"
 msgid_plural "“%{task}” and %{count} more tasks can be started"
 msgstr[0] "„%{task}” ja veel 1 ülesanne saab alustada"
 msgstr[1] "„%{task}” ja veel %{count} ülesannet saab alustada"
 
-#: lib/phoenix_kit_projects/notices.ex:567
+#: lib/phoenix_kit_projects/notices.ex:559
 #, elixir-autogen, elixir-format
 msgid "“%{task}” and 1 more task can be started — “%{after}” is done"
 msgid_plural "“%{task}” and %{count} more tasks can be started — “%{after}” is done"
 msgstr[0] "„%{task}” ja veel 1 ülesanne saab alustada — „%{after}” on tehtud"
 msgstr[1] "„%{task}” ja veel %{count} ülesannet saab alustada — „%{after}” on tehtud"
 
-#: lib/phoenix_kit_projects/notices.ex:592
+#: lib/phoenix_kit_projects/notices.ex:584
 #, elixir-autogen, elixir-format
 msgid "“%{task}” can be started"
 msgstr "„%{task}” saab alustada"
 
-#: lib/phoenix_kit_projects/notices.ex:578
+#: lib/phoenix_kit_projects/notices.ex:570
 #, elixir-autogen, elixir-format
 msgid "“%{task}” can be started — “%{after}” is done"
 msgstr "„%{task}” saab alustada — „%{after}” on tehtud"
@@ -11063,13 +11063,13 @@ msgstr "Tehisintellekti märgitud aeg"
 msgid "Account deactivated"
 msgstr "Konto deaktiveeritud"
 
-#: lib/phoenix_kit_projects/notices.ex:785
-#: lib/phoenix_kit_projects/notices.ex:787
+#: lib/phoenix_kit_projects/notices.ex:777
+#: lib/phoenix_kit_projects/notices.ex:779
 #, elixir-autogen, elixir-format
 msgid "Open project"
 msgstr "Ava projekt"
 
-#: lib/phoenix_kit_projects/notices.ex:786
+#: lib/phoenix_kit_projects/notices.ex:778
 #, elixir-autogen, elixir-format
 msgid "Open task"
 msgstr "Ava ülesanne"
@@ -11142,32 +11142,32 @@ msgstr "Ülemülesanne"
 msgid "The task cannot go there."
 msgstr "Ülesanne ei saa sinna minna."
 
-#: lib/phoenix_kit_projects/notices.ex:637
+#: lib/phoenix_kit_projects/notices.ex:629
 #, elixir-autogen, elixir-format
 msgid "%{actor} added a note to “%{task}”"
 msgstr "%{actor} lisas ülesandele „%{task}“ märkme"
 
-#: lib/phoenix_kit_projects/notices.ex:634
+#: lib/phoenix_kit_projects/notices.ex:626
 #, elixir-autogen, elixir-format
 msgid "%{actor} changed the direction of “%{task}”"
 msgstr "%{actor} muutis ülesande „%{task}“ suunda"
 
-#: lib/phoenix_kit_projects/notices.ex:643
+#: lib/phoenix_kit_projects/notices.ex:635
 #, elixir-autogen, elixir-format
 msgid "%{actor} commented on %{project}"
 msgstr "%{actor} kommenteeris projekti %{project}"
 
-#: lib/phoenix_kit_projects/notices.ex:640
+#: lib/phoenix_kit_projects/notices.ex:632
 #, elixir-autogen, elixir-format
 msgid "%{actor} commented on “%{task}”"
 msgstr "%{actor} kommenteeris ülesannet „%{task}“"
 
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:172
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:171
 #, elixir-autogen, elixir-format
 msgid "%{city} time (%{offset})"
 msgstr "%{city} aeg (%{offset})"
 
-#: lib/phoenix_kit_projects/web/components/form_parts.ex:155
+#: lib/phoenix_kit_projects/web/components/form_parts.ex:154
 #, elixir-autogen, elixir-format
 msgid "You see and enter times in %{zone}; others see them in their own time."
 msgstr "Näed ja sisestad ajad ajavööndis %{zone}; teised näevad neid oma aja järgi."

@@ -126,15 +126,13 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLiveTest do
   end
 
   describe "in a drawer" do
-    setup ctx do
+    setup do
       topic = topic()
       ProjectsPubSub.subscribe(topic)
       %{topic: topic}
     end
 
     test "Edit swaps the drawer to the form, marked as opened from the view", ctx do
-      ctx = Map.put(ctx, :topic, ctx.topic)
-
       {:ok, view, _html} =
         live_isolated(ctx.conn, AssignmentViewLive, session: emit_session(ctx, ctx.measure))
 
@@ -237,7 +235,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLiveTest do
   end
 
   describe "the form opened from the view" do
-    setup ctx do
+    setup do
       topic = topic()
       ProjectsPubSub.subscribe(topic)
       %{topic: topic}

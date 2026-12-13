@@ -289,8 +289,12 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
          own JS with no option to drop it or translate it (the
          walk-through, 2026-10-31). --%>
     <%!-- Leaf renders an inline <style> and <script> of its own: both nonces,
-         for a host's nonce policy (`Web.CSP`). Core's floor (3.11) admits
-         only Leaf 0.14+, which takes both. --%>
+         for a host's nonce policy (`Web.CSP`). Core's floor (3.12) admits
+         only Leaf 0.15+, which takes both. --%>
+    <%!-- Leaf 0.15's slash menu is off: it offers task lists, callouts,
+         video and super/subscript, which `RichText` (the page's reader)
+         does not draw — a description must read on the page as it does in
+         the editor. Its table controls stay: a table is drawn. --%>
     <div
       class={["flex flex-col gap-1 [&_div:has(>[data-editor-footer])]:hidden", @class]}
       data-description-editor={@id}
@@ -305,6 +309,7 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
         preset={:simple}
         toolbar={[]}
         toolbar_extra={if @image_button, do: [image_button()], else: []}
+        slash_menu={false}
         placeholder={@placeholder || ""}
         height={@height}
         min_height="120px"

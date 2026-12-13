@@ -59,7 +59,7 @@ defmodule PhoenixKitProjects.Integration.PeopleSeamTest do
     uuid
   end
 
-  defp raw_team(name, department_uuid, translations \\ %{}) do
+  defp raw_team(name, department_uuid, translations) do
     uuid = UUIDv7.generate()
 
     RepoHelper.repo().insert_all("phoenix_kit_staff_teams", [

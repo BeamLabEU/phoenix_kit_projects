@@ -43,7 +43,7 @@ defmodule PhoenixKitProjects.Web.ApiReview48Test do
     |> put_req_header("content-type", "application/json")
   end
 
-  defp post_json(conn, path, body, headers \\ []) do
+  defp post_json(conn, path, body, headers) do
     conn = Enum.reduce(headers, conn, fn {k, v}, c -> put_req_header(c, k, v) end)
     post(conn, path, Jason.encode!(body))
   end

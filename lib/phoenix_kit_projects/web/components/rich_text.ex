@@ -82,7 +82,9 @@ defmodule PhoenixKitProjects.Web.Components.RichText do
       "[&_a]:link [&_a]:link-primary [&_strong]:font-semibold",
       "[&_code]:bg-base-200 [&_code]:px-1 [&_code]:rounded",
       "[&_blockquote]:border-l-2 [&_blockquote]:border-base-300 [&_blockquote]:pl-3",
-      "[&_table]:my-1 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse [&_th]:font-semibold [&_th]:text-left",
+      "[&_table]:my-1 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:border-collapse",
+      # Leaf's column alignment applies to headers as well as cells.
+      "[&_th]:font-semibold [&_th:not([align])]:text-left",
       "[&_th]:border [&_td]:border [&_th]:border-base-300 [&_td]:border-base-300",
       "[&_th]:px-2 [&_td]:px-2 [&_th]:py-0.5 [&_td]:py-0.5",
       # The editor saves a picture with its own `width`/`height`; a cap on
