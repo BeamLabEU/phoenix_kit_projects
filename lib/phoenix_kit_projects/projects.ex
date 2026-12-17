@@ -2926,10 +2926,7 @@ defmodule PhoenixKitProjects.Projects do
   # sub-project's defaults, as for `create_subproject/3`.
   @block_settings_keys ~w(features completion outline use_status_translations)
 
-  defp block_settings(settings) when is_map(settings),
-    do: Map.take(settings, @block_settings_keys)
-
-  defp block_settings(_settings), do: %{}
+  defp block_settings(settings), do: Map.take(settings, @block_settings_keys)
 
   defp clone_dependencies_in_tx(template_deps, uuid_map) do
     for dep <- template_deps,

@@ -391,7 +391,11 @@ defmodule PhoenixKitProjects.Outline do
   accepted, not done and not a sub-project's row — exactly what the tick
   rules (`settle/3`) close. `a` needs only its `uuid` and `project_uuid`.
   """
-  @spec would_tick_below(%{uuid: binary(), project_uuid: binary()}) :: [map()]
+  @spec would_tick_below(%{
+          required(:uuid) => binary(),
+          required(:project_uuid) => binary(),
+          optional(atom()) => term()
+        }) :: [map()]
   def would_tick_below(%{uuid: uuid, project_uuid: project_uuid}) do
     project_uuid
     |> shape()
