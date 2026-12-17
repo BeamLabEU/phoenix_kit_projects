@@ -30,6 +30,14 @@ defmodule PhoenixKitProjects.Errors do
           :not_found
           | :template_not_found
           | :task_not_found
+          | :parent_not_found
+          | :parent_archived
+          | :not_root_template
+          | :template_archived
+          | :self
+          | :too_deep
+          | :subprojects_off
+          | :missing_child_project
 
   @doc """
   Translates a Projects error atom into a user-facing message.
@@ -47,6 +55,26 @@ defmodule PhoenixKitProjects.Errors do
 
   def message(:task_not_found),
     do: gettext("Task not found — it may have been deleted.")
+
+  # What `Projects.insert_template_copy/3` refuses with.
+  def message(:parent_not_found), do: gettext("That project no longer exists.")
+
+  def message(:parent_archived),
+    do: gettext("This project is archived: nothing can be added to it.")
+
+  def message(:not_root_template), do: gettext("This is not a template of the library.")
+  def message(:template_archived), do: gettext("This template is archived.")
+
+  def message(:self),
+    do: gettext("A template cannot be inserted into itself or into what it is part of.")
+
+  def message(:too_deep),
+    do: gettext("Sub-projects are nested too deeply: a block of this template does not fit here.")
+
+  def message(:subprojects_off), do: gettext("This feature is turned off for this project.")
+
+  def message(:missing_child_project),
+    do: gettext("The template changed while it was being copied. Try again.")
 
   def message(_other), do: gettext("Something went wrong. Please try again.")
 end

@@ -11584,3 +11584,101 @@ msgstr "Сначала сохраните изменённые условия, �
 #, elixir-autogen, elixir-format
 msgid "Save to tick"
 msgstr "Сохраните, чтобы отметить"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Insert a block"
+msgstr "Вставить блок"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "A copy of the template becomes a sub-project here. The template itself stays as it is."
+msgstr "Копия шаблона станет здесь подпроектом. Сам шаблон не изменится."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "There are no templates to insert."
+msgstr "Нет шаблонов для вставки."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Too deep to fit here"
+msgstr "Слишком глубокий, здесь не поместится"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Insert"
+msgstr "Вставить"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Inserting…"
+msgstr "Вставляю…"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Could not insert the block."
+msgstr "Не удалось вставить блок."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Block inserted."
+msgstr "Блок вставлен."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This project is archived: nothing can be added to it."
+msgstr "Этот проект в архиве: добавлять в него нельзя."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This is not a template of the library."
+msgstr "Это не шаблон из библиотеки."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This template is archived."
+msgstr "Этот шаблон в архиве."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "A template cannot be inserted into itself or into what it is part of."
+msgstr "Шаблон нельзя вставить в самого себя или в то, частью чего он является."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "Sub-projects are nested too deeply: a block of this template does not fit here."
+msgstr "Подпроекты вложены слишком глубоко: блок из этого шаблона здесь не поместится."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "The template changed while it was being copied. Try again."
+msgstr "Шаблон изменился во время копирования. Попробуйте ещё раз."
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "subtasks are done — tick the conditions"
+msgstr "подзадачи готовы — отметьте условия"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "waiting for: %{list}"
+msgstr "ждёт: %{list}"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "waiting for a step outside this project"
+msgstr "ждёт шага вне этого проекта"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "tick %{count} condition"
+msgid_plural "tick %{count} conditions"
+msgstr[0] "отметьте %{count} условие"
+msgstr[1] "отметьте %{count} условия"
+msgstr[2] "отметьте %{count} условий"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "conditions: %{count}"
+msgstr "условий: %{count}"

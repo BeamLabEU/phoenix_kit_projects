@@ -479,6 +479,7 @@ defmodule PhoenixKitProjects.Authz do
   """
   @spec can_each(term(), map() | nil, atom(), [map()]) :: MapSet.t(binary())
   def can_each(_subject, _project, _action, []), do: MapSet.new()
+  def can_each(_subject, nil, _action, _rows), do: MapSet.new()
 
   def can_each(subject, project, action, rows) when is_atom(action) and is_list(rows) do
     cond do

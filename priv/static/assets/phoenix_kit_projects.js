@@ -93,6 +93,16 @@
     // The ✕ at the end of a line (settings: "a delete button on each line").
     ".pkp-ol[data-del='1'] .pkp-ol-line[data-id]::after{content:attr(data-ref) '  \\203A     \\2715'}",
     ".pkp-ol[data-del='1'] .pkp-ol-line[data-count]:not([data-count=''])::after{content:attr(data-count) '   ' attr(data-ref) '  \\203A     \\2715'}",
+    // The conditions' counter, as the server words it ("✓ n/m"), in front of
+    // the rest of the tail (the count of subtasks, the ref, the arrow). A line
+    // with conditions reaches further in from the right; a phone gets a taller
+    // line, so the end of it is a finger's size.
+    ".pkp-ol-line[data-checks]:not([data-checks='']){padding-right:9rem}",
+    ".pkp-ol-line[data-checks]:not([data-checks=''])::after{content:attr(data-checks) '   ' attr(data-ref) '  \\203A';opacity:.6}",
+    ".pkp-ol-line[data-checks]:not([data-checks=''])[data-count]:not([data-count=''])::after{content:attr(data-checks) '   ' attr(data-count) '   ' attr(data-ref) '  \\203A'}",
+    ".pkp-ol[data-del='1'] .pkp-ol-line[data-checks]:not([data-checks=''])::after{content:attr(data-checks) '   ' attr(data-ref) '  \\203A     \\2715'}",
+    ".pkp-ol[data-del='1'] .pkp-ol-line[data-checks]:not([data-checks=''])[data-count]:not([data-count=''])::after{content:attr(data-checks) '   ' attr(data-count) '   ' attr(data-ref) '  \\203A     \\2715'}",
+    "@media (max-width:639px){.pkp-ol-line[data-checks]:not([data-checks='']){min-height:2.75rem}}",
     // Drag handles (settings: "drag handles"): a grip in front of the box.
     ".pkp-ol[data-handles='1'] .pkp-ol-line{padding-left:calc(3rem + var(--d,0) * " + INDENT_REM + "rem)}",
     ".pkp-ol[data-handles='1'] .pkp-ol-line::before{left:calc(1.45rem + var(--d,0) * " + INDENT_REM + "rem)}",
@@ -248,6 +258,7 @@
       el.dataset.done = data.done ? "1" : "0";
       el.dataset.ref = data.ref || "";
       el.dataset.count = data.count || "";
+      if (data.checks) el.dataset.checks = data.checks; else delete el.dataset.checks;
       if (data.kind === "project") {
         el.dataset.kind = "project";
         el.contentEditable = "false";
@@ -334,6 +345,7 @@
           el.dataset.tmp = tmpId();
           el.dataset.ref = "";
           el.dataset.count = "";
+          delete el.dataset.checks;
         }
         seen[id] = true;
       });
@@ -416,6 +428,7 @@
           return {
             id: el.dataset.id, tmp: el.dataset.tmp, text: self.text(el), depth: self.depth(el),
             done: el.dataset.done === "1", ref: el.dataset.ref, count: el.dataset.count,
+            checks: el.dataset.checks,
             kind: el.dataset.kind, open: el.dataset.open, href: el.dataset.href
           };
         }),
@@ -891,7 +904,12 @@
         this.tick(line);
         return;
       }
-      if (rect.right - e.clientX <= 4.5 * rem && line.dataset.id && e.clientY - rect.top < 1.9 * rem) {
+      // A line with conditions carries their counter too: its end is wider,
+      // and on a phone taller (the CSS gives such a line 2.75rem there).
+      var checks = !!line.dataset.checks;
+      var reach = (checks ? 8 : 4.5) * rem;
+      var tall = (checks && window.matchMedia && window.matchMedia("(max-width:639px)").matches ? 2.9 : 1.9) * rem;
+      if (rect.right - e.clientX <= reach && line.dataset.id && e.clientY - rect.top < tall) {
         var textRange = document.createRange();
         textRange.selectNodeContents(line);
         var tr = textRange.getBoundingClientRect();
@@ -1080,7 +1098,7 @@
         (reply.gone || []).forEach(function (id) {
           delete self.known[id];
           self.lines().forEach(function (el) {
-            if (el.dataset.id === id) { delete el.dataset.id; el.dataset.ref = ""; el.dataset.tmp = tmpId(); }
+            if (el.dataset.id === id) { delete el.dataset.id; el.dataset.ref = ""; delete el.dataset.checks; el.dataset.tmp = tmpId(); }
           });
         });
         self.say(reply.note || self.el.dataset.saved || "", reply.note ? "warn" : null);

@@ -144,6 +144,15 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
       assert has_element?(view, "[id^=check-add-#{a.uuid}-finish-]")
     end
 
+    test "a typed title goes to the server as it is typed: no debounce to lose it on a touch screen",
+         ctx do
+      a = task!(ctx.project, "Measure", [c("start", "Keys")])
+      {:ok, view, _} = edit(ctx, a)
+
+      assert has_element?(view, "[id^=check-title-#{a.uuid}-]")
+      refute has_element?(view, "[id^=check-title-#{a.uuid}-][phx-debounce]")
+    end
+
     test "an add is held until Save: nothing is written before; Save writes it", ctx do
       a = task!(ctx.project, "Measure", [c("start", "Keys")])
       {:ok, view, _} = edit(ctx, a)

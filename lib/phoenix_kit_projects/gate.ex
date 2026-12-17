@@ -77,6 +77,10 @@ defmodule PhoenixKitProjects.Gate do
 
   `order: false` leaves the order out (a new row has no place in the list
   yet; only its conditions are judged).
+
+  A caller that judges many rows may put `subproject_auto: boolean` into the
+  returned map: `refusals/4` then takes the project's switch from it instead of
+  reading it in each call.
   """
   @spec context(binary(), keyword()) :: map()
   def context(project_uuid, opts \\ []) when is_binary(project_uuid) do
@@ -171,11 +175,15 @@ defmodule PhoenixKitProjects.Gate do
   defp judged_for_order(ctx, rows) do
     {links, tasks} = Enum.split_with(rows, &link?/1)
 
-    if links != [] and
-         PhoenixKitProjects.Features.on?(ctx.project_uuid, "subproject_auto"),
-       do: tasks,
-       else: rows
+    if links != [] and subproject_auto?(ctx), do: tasks, else: rows
   end
+
+  # Read when asked, unless the caller judging many rows has put the answer in
+  # the context (`subproject_auto:`): one read for the page, not one per call.
+  defp subproject_auto?(%{subproject_auto: on?}) when is_boolean(on?), do: on?
+
+  defp subproject_auto?(ctx),
+    do: PhoenixKitProjects.Features.on?(ctx.project_uuid, "subproject_auto")
 
   defp link?(%{child_project_uuid: uuid}), do: is_binary(uuid)
   defp link?(_row), do: false

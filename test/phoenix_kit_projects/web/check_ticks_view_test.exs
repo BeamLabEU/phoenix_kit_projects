@@ -7,8 +7,12 @@ defmodule PhoenixKitProjects.Web.CheckTicksViewTest do
 
   use PhoenixKitProjects.LiveCase, async: false
 
+  import Ecto.Query, only: [from: 2]
+
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{Authz, Checks, Members, Projects}
+  alias PhoenixKitProjects.Schemas.Assignment
+  alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web.Components.CheckList
 
   setup %{conn: conn} do
@@ -105,6 +109,26 @@ defmodule PhoenixKitProjects.Web.CheckTicksViewTest do
 
     assert html =~ "changed since this page was opened"
     assert [%{checked_at: nil}] = Checks.list(b.uuid)
+  end
+
+  test "a task moved to another project since the window opened is not ticked by the old rights",
+       ctx do
+    a = task!(ctx.project, "Measure", [c("start", "Keys")])
+    [keys] = Checks.list(a.uuid)
+    {:ok, view, _} = page(ctx, a)
+
+    # What `TaskConversion` does to a row: it now lies in another project.
+    elsewhere = fixture_project()
+
+    {1, _} =
+      Repo.update_all(
+        from(r in Assignment, where: r.uuid == ^a.uuid),
+        set: [project_uuid: elsewhere.uuid]
+      )
+
+    render_click(view, "tick_check", %{"check_uuid" => keys.uuid})
+
+    assert [%{checked_at: nil}] = Checks.list(a.uuid)
   end
 
   test "someone who may not move the task sees the ticks and cannot press them", ctx do

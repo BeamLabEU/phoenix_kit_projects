@@ -37,8 +37,29 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
   attr(:row_uuid, :string, required: true)
   attr(:checks, :list, default: [])
   attr(:open?, :boolean, default: false)
+  # A template's rows tick nothing: only how many there are, not "0 of n".
+  attr(:template?, :boolean, default: false)
 
   def check_counter(%{checks: []} = assigns), do: ~H""
+
+  def check_counter(%{template?: true} = assigns) do
+    assigns = assign(assigns, all: length(assigns.checks))
+
+    ~H"""
+    <button
+      type="button"
+      id={@id}
+      phx-click="toggle_checks"
+      phx-value-uuid={@row_uuid}
+      aria-expanded={to_string(@open?)}
+      aria-controls={"checks-#{@row_uuid}"}
+      class="badge badge-sm badge-outline gap-1 cursor-pointer max-sm:min-h-11 max-sm:px-3"
+    >
+      <.icon name="hero-check-circle" class="w-3 h-3" />
+      {gettext("conditions: %{count}", count: @all)}
+    </button>
+    """
+  end
 
   def check_counter(assigns) do
     {done, all} = progress(assigns.checks)
@@ -250,7 +271,6 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
               maxlength={AssignmentCheck.title_max()}
               autocomplete="off"
               aria-label={gettext("Condition")}
-              phx-debounce="300"
               class="input input-sm input-bordered min-h-11 basis-full min-w-0 flex-1 sm:basis-auto"
             />
             <span

@@ -6512,10 +6512,7 @@ defmodule PhoenixKitProjects.Projects do
   def mask_refusals(reasons, :unrestricted), do: reasons
 
   def mask_refusals(reasons, viewer) when is_list(reasons) do
-    open =
-      for %{kind: :order, project_uuid: uuid} <- reasons, uniq: true, into: %{} do
-        {uuid, viewer_opens?(viewer, uuid)}
-      end
+    open = open_projects(reasons, viewer)
 
     Enum.map(reasons, fn
       %{kind: :order, project_uuid: uuid} = reason ->
@@ -6527,6 +6524,27 @@ defmodule PhoenixKitProjects.Projects do
         reason
     end)
   end
+
+  @doc """
+  Which of the projects the order reasons name `viewer` may open:
+  `%{project_uuid => boolean}`, each project asked once (the rule of
+  `mask_refusals/2`). For a caller that masks many lists of reasons — a
+  page — and asks once, then masks each with `fn uuid -> open[uuid] end`.
+  """
+  @spec open_projects([Gate.reason()], term()) :: %{binary() => boolean()}
+  def open_projects(reasons, viewer) when is_list(reasons) do
+    for uuid <- order_projects(reasons), into: %{} do
+      {uuid, viewer == :unrestricted or viewer_opens?(viewer, uuid)}
+    end
+  end
+
+  # `uniq: true` of a comprehension dedups what the body made, after the
+  # body ran: the projects are made unique first, so each is asked once.
+  defp order_projects(reasons),
+    do: reasons |> Enum.flat_map(&order_project/1) |> Enum.uniq()
+
+  defp order_project(%{kind: :order, project_uuid: uuid}), do: [uuid]
+  defp order_project(_reason), do: []
 
   defp viewer_opens?(fun, uuid) when is_function(fun, 1), do: fun.(uuid) == true
 

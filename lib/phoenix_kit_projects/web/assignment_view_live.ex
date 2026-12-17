@@ -50,6 +50,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
   alias PhoenixKitProjects.Web.Crumbs
+  alias PhoenixKitProjects.Web.GateHints
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
 
   import PhoenixKitProjects.Web.Components.TaskTimes, only: [deadline_chip: 1, planned_label: 1]
@@ -161,6 +162,19 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp reload(socket), do: socket
 
+  # What holds the task's start and close back, said in advance in the status
+  # menu: only this task's, and only where the menu is drawn (the host runs
+  # the step and the viewer may move the task).
+  defp step_hints(socket, project, fx, rows, a, scope) do
+    if socket.assigns[:step_intents?] == true and may_step?(fx, project, scope, a),
+      do:
+        project
+        |> GateHints.build(rows, scope, only: a.uuid)
+        |> Map.fetch!(:rows)
+        |> Map.get(a.uuid, %{}),
+      else: %{}
+  end
+
   defp assign_view(socket, scope) do
     %{project: project, assignment: a} = socket.assigns
     fx = Features.gates(project)
@@ -175,6 +189,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     checks = Checks.list(a.uuid)
 
     assign(socket,
+      gate_hints: step_hints(socket, project, fx, rows, a, scope),
       checks: checks,
       check_names: Checks.names(checks),
       checks_closed?: Checks.closed?(a),
@@ -298,12 +313,14 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp may_edit_now?(_socket), do: false
 
-  # `may_step?/4` against the project and the task as stored now.
+  # `may_step?/4` against the project and the task as stored now. A task
+  # moved to another project since the window opened (`TaskConversion`) is
+  # not this project's any more: the rights asked here were its old ones.
   defp may_step_now?(
          %{assigns: %{project: %Project{uuid: uuid}, assignment: %{uuid: a_uuid}}} = socket
        ) do
     with %Project{} = project <- Projects.get_project(uuid),
-         %Assignment{} = a <- Projects.get_assignment(a_uuid) do
+         %Assignment{project_uuid: ^uuid} = a <- Projects.get_assignment(a_uuid) do
       may_step?(Features.gates(project), project, socket.assigns[:phoenix_kit_current_scope], a)
     else
       _ -> false
@@ -756,6 +773,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
                 assignment={@assignment}
                 fx={@fx}
                 can_step?={@can_step? and @step_intents?}
+                hints={@gate_hints}
               />
               <span
                 :if={@assignment.status == "in_progress" and Enum.any?(@waits_on, &(&1.status != "done"))}
@@ -1023,6 +1041,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   attr(:assignment, :map, required: true)
   attr(:fx, :map, required: true)
   attr(:can_step?, :boolean, default: false)
+  # `%{status => hint}` (`Web.GateHints`): a step held back says why, and is
+  # off when this project holds it.
+  attr(:hints, :map, default: %{})
 
   # The status; where the page under the drawer runs steps, a press opens
   # the statuses, each run as that step there (its dialogs included).
@@ -1052,18 +1073,29 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       </summary>
       <ul class="dropdown-content z-30 mt-1 min-w-[11rem] rounded-box bg-base-100 border border-base-200 shadow-xl p-1">
         <li :for={status <- AssignmentStatusBadge.choices(@assignment, @fx)} role="none">
+          <% hint = Map.get(@hints, status) %>
           <button
             type="button"
             id={"view-status-#{@assignment.uuid}-#{status}"}
             role="menuitemradio"
             aria-checked={to_string(status == @assignment.status)}
-            disabled={status == @assignment.status}
+            aria-describedby={hint && "view-status-hint-#{@assignment.uuid}-#{status}"}
+            disabled={status == @assignment.status or (hint != nil and hint.disabled?)}
             phx-click="step"
             phx-value-step={status_step(@assignment, status)}
             class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 disabled:cursor-default disabled:hover:bg-transparent"
           >
             <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
-            <span class="flex-1">{AssignmentStatusBadge.label(status, Assignment.subproject?(@assignment))}</span>
+            <span class="flex-1 min-w-0">
+              {AssignmentStatusBadge.label(status, Assignment.subproject?(@assignment))}
+              <span
+                :if={hint}
+                id={"view-status-hint-#{@assignment.uuid}-#{status}"}
+                class="block text-xs text-warning whitespace-normal"
+              >
+                {hint.text}
+              </span>
+            </span>
           </button>
         </li>
       </ul>

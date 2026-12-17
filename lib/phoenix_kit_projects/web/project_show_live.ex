@@ -113,7 +113,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias PhoenixKitProjects.Schemas.Task, as: TaskSchema
   alias PhoenixKitProjects.TaskConversion
   alias PhoenixKitProjects.TaskNotes
+  alias PhoenixKitProjects.Web.GateHints
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
+  alias PhoenixKitProjects.Web.InsertBlock
   alias PhoenixKitProjects.Web.ListUi
   alias PhoenixKitProjects.Web.OutlineList
 
@@ -439,6 +441,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               # The rows' conditions (`load_checks/4`) and the rows whose list is open.
               check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
               checks_open: MapSet.new(),
+              # Whether a block may be inserted here (the button), and the
+              # window while it is open (`Web.InsertBlock`).
+              block_allowed?: false,
+              insert_block: nil,
+              # What holds the next step of a row back, said in advance
+              # (`Web.GateHints`).
+              gate_hints: GateHints.empty(),
               move_locks: %{},
               # Work-ledger state (Step 10): totals strip + per-task logged
               # chips, filled by load_ledger/1 below (nil/empty when the
@@ -621,6 +630,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       subproject_child_tasks: %{},
       check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
       checks_open: MapSet.new(),
+      block_allowed?: false,
+      insert_block: nil,
+      gate_hints: GateHints.empty(),
       move_locks: %{},
       ledger_totals: nil,
       ledger_minutes: %{},
@@ -1077,6 +1089,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       move_locks: load_move_locks(socket.assigns.project, assignments)
     )
     |> load_checks()
+    |> load_gate_hints()
+    |> load_block_right()
     |> assign_pending_reviews(project_uuid)
     |> apply_list_lens()
     |> OutlineList.assign_outline()
@@ -2706,6 +2720,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # nil where a caller draws no conditions.
   attr(:ck, :map, default: nil)
   attr(:ck_open, :any, default: MapSet.new())
+  # What holds the row's next step back (`Web.GateHints`); nil where a caller
+  # judges nothing in advance.
+  attr(:gate, :map, default: nil)
 
   defp task_body(assigns) do
     ~H"""
@@ -2848,7 +2865,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                      unlike the status it led to). Done still asks "next
                      up", a release still asks who to tell. --%>
                 <%= if not @is_template and @a.status in ~w(waiting todo in_progress done) do %>
-                  <.status_submenu a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} />
+                  <.status_submenu a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} hints={gate_row(@gate, @a)} />
                   <.table_row_menu_divider />
                 <% end %>
                 <.smart_menu_link
@@ -2958,14 +2975,24 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <%!-- Meta row: duration, assignee, completed by. Each chip is
                feature-gated via @fx (Step 4 enforcement threading). --%>
           <div class="flex flex-wrap items-center gap-2 text-xs">
-              <.row_status a={@a} fx={@fx} is_template={@is_template} />
+              <.row_status a={@a} fx={@fx} is_template={@is_template} hints={gate_row(@gate, @a)} />
               <.check_counter
                 :if={@ck}
                 id={"check-counter-#{@a.uuid}"}
                 row_uuid={@a.uuid}
                 checks={Map.get(@ck.rows, @a.uuid, [])}
                 open?={MapSet.member?(@ck_open, @a.uuid)}
+                template?={@is_template}
               />
+              <%!-- Its subtasks are done and it did not close: what is left. --%>
+              <span
+                :if={@gate && Map.get(@gate.parents, @a.uuid)}
+                id={"parent-hint-#{@a.uuid}"}
+                class="inline-flex max-w-full items-start gap-1 text-warning max-sm:basis-full"
+              >
+                <.icon name="hero-lock-closed" class="w-3.5 h-3.5 shrink-0 mt-px" />
+                <span class="min-w-0 [overflow-wrap:anywhere]">{Map.get(@gate.parents, @a.uuid)}</span>
+              </span>
               <%!-- Work that started and then had something before it
                    reopened is ON HOLD — derived, never stored: it clears
                    itself when what it waits on is done again. Beside the
@@ -3249,6 +3276,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:a, :map, required: true)
   attr(:fx, :map, required: true)
   attr(:is_template, :boolean, default: false)
+  attr(:hints, :map, default: %{})
 
   # The status chip opens the statuses (the boss, 2026-11-02: everything on
   # a row clickable), the same list and the same step as the ⋮ menu's.
@@ -3263,7 +3291,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <.assignment_status_badge status={@a.status} subproject={Assignment.subproject?(@a)} />
         </:trigger>
         <ul class="min-w-[11rem] p-1" role="menu">
-          <.status_menu_items a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} id_prefix="row-status" />
+          <.status_menu_items a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} id_prefix="row-status" hints={@hints} />
         </ul>
       </.card_pop>
     <% else %>
@@ -3588,6 +3616,49 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> MapSet.new()
   end
 
+  # What holds each row's start and close back, and the parents whose subtasks
+  # are done and that did not close: one context for the page, from the rows
+  # it already holds. The server judges the step all the same.
+  defp load_gate_hints(socket) do
+    %{project: project, assignments: assignments} = socket.assigns
+
+    assign(socket,
+      gate_hints:
+        GateHints.build(project, assignments, socket.assigns[:phoenix_kit_current_scope])
+    )
+  end
+
+  # The hints of one row (`%{step => hint}`, `Web.GateHints`), none for a row not judged.
+  defp gate_row(%{rows: rows}, %{uuid: uuid}), do: Map.get(rows, uuid, %{})
+  defp gate_row(_gate, _row), do: %{}
+
+  # Whether the button is drawn: only where the insert would pass — the
+  # viewer's rights (`block_target/1`'s rule) and a project that takes
+  # tasks (an archived one refuses), on the project as the page holds it.
+  defp load_block_right(socket) do
+    assign(socket,
+      block_allowed?:
+        InsertBlock.button?(socket.assigns[:phoenix_kit_current_scope], socket.assigns.project)
+    )
+  end
+
+  # Said inside the window, where it is read: a flash would sit under it.
+  defp put_block_error(%{assigns: %{insert_block: %{} = window}} = socket, message),
+    do: assign(socket, insert_block: %{window | error: message})
+
+  defp put_block_error(socket, message), do: put_flash(socket, :error, message)
+
+  # The project the block goes into — the page's own, read afresh, never
+  # one a client names — when the viewer may insert into it now.
+  defp block_target(socket) do
+    with %Project{} = project <- Projects.get_project(socket.assigns.project.uuid),
+         true <- InsertBlock.allowed?(socket.assigns[:phoenix_kit_current_scope], project) do
+      project
+    else
+      _ -> nil
+    end
+  end
+
   # The conditions of every row the page draws (its own and the expanded
   # sub-projects' tasks), in one read, with who ticked them, which rows are
   # closed to them and which the viewer may tick (`:update_status`: the
@@ -3773,6 +3844,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     "detach_subproject" => :subprojects,
     "make_subproject" => :subprojects,
     "make_task" => :subprojects,
+    # The window of templates and the insert of one as a block: the
+    # sub-projects flag here, the rights in the handlers (see
+    # @self_authorized_events). The window's close is never gated. A refusal
+    # here, with the flag off, is the flash of every gated event, not a text
+    # in the window: with the flag off there is no button to open one.
+    "insert_block_open" => :subprojects,
+    "insert_block" => :subprojects,
     "open_health_modal" => :lifecycle,
     "save_health" => :lifecycle,
     "open_start_modal" => :lifecycle,
@@ -3852,6 +3930,23 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   @record_param_events ~w(set_status tick_check untick_check complete next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
                           update_progress toggle_tracking remove_assignment save_duration save_deadline
                           detach_subproject)
+
+  # Events that are in no role table because their handler asks the right
+  # itself. The insert of a block follows the template rule, which the role
+  # table cannot say (a template has no members, so the table would let in
+  # only a site admin): `insert_block_open` and `insert_block` ask it of the
+  # project read afresh. The others were written with their own check, each in
+  # its way (`save_health`, `save_work_entry`, `generate_invoice`, the Move
+  # dialog's open and submit through `ProjectMove.run/4`), not necessarily on
+  # a fresh read. `ProjectShowEventTablesTest` makes every event of the page
+  # stand in `@event_actions`, here, or in its list of events that need no
+  # right.
+  @self_authorized_events ~w(insert_block_open insert_block save_health save_work_entry
+                             generate_invoice move_project_open move_project_submit)
+
+  @doc false
+  # For the tests: the events whose handler asks the right itself.
+  def __self_authorized_events__, do: @self_authorized_events
 
   @doc false
   # For the tests: the events checked against a record's own project.
@@ -4987,6 +5082,51 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp gated_handle_event(event, _params, socket) when event in ~w(tick_check untick_check),
     do: {:noreply, socket}
+
+  # The window of templates to insert as a block, and the insert. Neither is
+  # in @event_actions: a template has no members, so the role table would let
+  # in only a site admin, where adding a sub-project to a template in the form
+  # asks the projects module. The rights are asked here (`InsertBlock`), of
+  # the page's own project read afresh; the template is the one parameter,
+  # and `Projects.insert_template_copy/3` judges it.
+  defp gated_handle_event("insert_block_open", _params, socket) do
+    case block_target(socket) do
+      %Project{} = target ->
+        {:noreply,
+         assign(socket, insert_block: %{items: InsertBlock.candidates(target), error: nil})}
+
+      nil ->
+        {:noreply, put_block_error(socket, gettext("You don't have permission to do that here."))}
+    end
+  end
+
+  defp gated_handle_event("insert_block", %{"template" => template}, socket)
+       when is_binary(template) do
+    case block_target(socket) do
+      %Project{uuid: uuid} ->
+        case Projects.insert_template_copy(uuid, template,
+               actor_uuid: Activity.actor_uuid(socket)
+             ) do
+          {:ok, _block} ->
+            {:noreply,
+             socket
+             |> assign(insert_block: nil)
+             |> put_flash(:info, gettext("Block inserted."))
+             |> load_assignments()}
+
+          {:error, reason} ->
+            {:noreply, put_block_error(socket, InsertBlock.error_text(reason))}
+        end
+
+      nil ->
+        {:noreply, put_block_error(socket, gettext("You don't have permission to do that here."))}
+    end
+  end
+
+  defp gated_handle_event("insert_block", _params, socket), do: {:noreply, socket}
+
+  defp gated_handle_event("insert_block_close", _params, socket),
+    do: {:noreply, assign(socket, insert_block: nil)}
 
   defp gated_handle_event("toggle_checks", %{"uuid" => uuid}, socket) do
     open = socket.assigns.checks_open
@@ -7096,6 +7236,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             </div>
       </.modal>
 
+      <%!-- The templates to insert as a block (`Web.InsertBlock`). --%>
+      <InsertBlock.window :if={@insert_block} state={@insert_block} />
+
       <%!-- Health modal --%>
       <.modal :if={@health_modal_open} show on_close="close_health_modal" id={"project-health-#{@project.uuid}"} max_width="md" close_guard={:input}>
         <:title>{gettext("Project health")}</:title>
@@ -7289,14 +7432,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       >
         <.icon name="hero-document-duplicate" class="w-5 h-5 text-info" />
         <span class="text-sm">{gettext("This is a template — set up tasks, then create projects from it.")}</span>
-        <.smart_link
-          navigate={Paths.new_project() <> "?template=#{@project.uuid}"}
-          emit={{PhoenixKitProjects.Web.ProjectFormLive, %{"live_action" => "new", "template" => @project.uuid}}}
-          embed_mode={@embed_mode}
-          class="btn btn-primary btn-xs ml-auto"
-        >
-          <.icon name="hero-plus" class="w-4 h-4" /> {gettext("Create project from this template")}
-        </.smart_link>
+        <div class="ml-auto flex flex-wrap items-center gap-2">
+          <InsertBlock.insert_button
+            :if={@fx.subprojects and @block_allowed?}
+            id="insert-block-button"
+            class="btn btn-outline btn-xs gap-1 max-sm:min-h-11"
+          />
+          <.smart_link
+            navigate={Paths.new_project() <> "?template=#{@project.uuid}"}
+            emit={{PhoenixKitProjects.Web.ProjectFormLive, %{"live_action" => "new", "template" => @project.uuid}}}
+            embed_mode={@embed_mode}
+            class="btn btn-primary btn-xs max-sm:min-h-11"
+          >
+            <.icon name="hero-plus" class="w-4 h-4" /> {gettext("Create project from this template")}
+          </.smart_link>
+        </div>
       </div>
 
       <%!-- Health strip — the hub's manual "Needle" (P2b): a human judgment
@@ -7429,6 +7579,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             >
               <.icon name="hero-folder-plus" class="w-4 h-4" /> {gettext("Add sub-project")}
             </.smart_link>
+            <InsertBlock.insert_button :if={@fx.subprojects and @block_allowed?} id="insert-block-button" />
         </div>
       </div>
       </div>
@@ -7823,7 +7974,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           </.smart_link>
                           <.table_row_menu id={"assignment-menu-#{a.uuid}"}>
                             <%= if not @is_template and a.status in ~w(waiting todo in_progress done) do %>
-                              <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} />
+                              <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} />
                               <.table_row_menu_divider />
                             <% end %>
                             <.smart_menu_link
@@ -7914,7 +8065,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
                       <%!-- Rolled-up meta (read-only — driven by the child) --%>
                       <div class="flex flex-wrap items-center gap-2 text-xs">
-                        <.row_status a={a} fx={@fx} is_template={@is_template} />
+                        <.row_status a={a} fx={@fx} is_template={@is_template} hints={gate_row(@gate_hints, a)} />
                         <span class="badge badge-secondary badge-sm gap-1 shrink-0">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
                         </span>
@@ -8073,6 +8224,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       linked={@linked_uuids}
                       ck={@check_view}
                       ck_open={@checks_open}
+                      gate={@gate_hints}
                     />
                   <% end %>
                 </div>
@@ -8302,7 +8454,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                         label={pgettext("task action", "Change status")}
                         trigger_size="xs"
                       >
-                        <.status_menu_items a={a} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" />
+                        <.status_menu_items a={a} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" hints={gate_row(@gate_hints, a)} />
                       </.table_row_menu>
                       <%= cond do %>
                         <% a.status == "waiting" -> %>
@@ -8318,20 +8470,35 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                              them once released. --%>
                         <% Assignment.subproject?(a) and @fx.subproject_auto -> %>
                         <% a.status == "todo" and @fx.in_progress -> %>
-                          <button phx-click="start_task" phx-value-uuid={a.uuid} phx-disable-with="…" class="btn btn-warning btn-xs">
+                          <% start_hint = gate_row(@gate_hints, a)["in_progress"] %>
+                          <button
+                            id={"board-start-#{a.uuid}"}
+                            phx-click="start_task"
+                            phx-value-uuid={a.uuid}
+                            phx-disable-with="…"
+                            disabled={start_hint != nil and start_hint.disabled?}
+                            aria-describedby={start_hint && "board-start-hint-#{a.uuid}"}
+                            class="btn btn-warning btn-xs"
+                          >
                             {AssignmentStatusBadge.action_label(:start)}
                           </button>
+                          <.gate_caption :if={start_hint} id={"board-start-hint-#{a.uuid}"} text={start_hint.text} />
                         <% a.status in ["todo", "in_progress"] -> %>
+                          <% done_hint = gate_row(@gate_hints, a)["done"] %>
                           <button
+                            id={"board-done-#{a.uuid}"}
                             phx-click="complete"
                             phx-value-uuid={a.uuid}
                             phx-disable-with="…"
+                            disabled={done_hint != nil and done_hint.disabled?}
+                            aria-describedby={done_hint && "board-done-hint-#{a.uuid}"}
                             class="btn btn-success btn-xs"
                             title={AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(a))}
                             aria-label={AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(a))}
                           >
                             <.icon name="hero-check" class="w-3.5 h-3.5" />
                           </button>
+                          <.gate_caption :if={done_hint} id={"board-done-hint-#{a.uuid}"} text={done_hint.text} />
                         <% a.status == "done" -> %>
                           <button phx-click="ask_reopen" phx-value-uuid={a.uuid} class="btn btn-ghost btn-xs">
                             {AssignmentStatusBadge.action_label(:reopen)}
@@ -8852,6 +9019,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # on the side the list opens to.
   attr(:a, :map, required: true)
   attr(:choices, :list, required: true)
+  attr(:hints, :map, default: %{})
 
   defp status_submenu(assigns) do
     ~H"""
@@ -8876,7 +9044,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           "group-hover/pkpsub:block group-has-[:focus-visible]/pkpsub:block group-data-[open]/pkpsub:block"
         ]}
       >
-        <.status_menu_items a={@a} choices={@choices} />
+        <.status_menu_items a={@a} choices={@choices} hints={@hints} />
       </ul>
     </li>
     """
@@ -8885,16 +9053,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:a, :map, required: true)
   attr(:choices, :list, required: true)
   attr(:id_prefix, :string, default: "status-menu")
+  # `%{status => hint}` (`Web.GateHints`): a step held back says why, and is
+  # off when this project holds it.
+  attr(:hints, :map, default: %{})
 
   defp status_menu_items(assigns) do
     ~H"""
     <li :for={status <- @choices} role="none">
+      <% hint = Map.get(@hints, status) %>
       <button
         type="button"
         id={"#{@id_prefix}-#{@a.uuid}-#{status}"}
         role="menuitem"
         aria-checked={to_string(status == @a.status)}
-        disabled={status == @a.status}
+        aria-describedby={hint && "#{@id_prefix}-hint-#{@a.uuid}-#{status}"}
+        disabled={status == @a.status or (hint != nil and hint.disabled?)}
         phx-click="set_status"
         phx-value-uuid={@a.uuid}
         phx-value-status={status}
@@ -8902,10 +9075,33 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
       >
         <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
-        <span class="flex-1">{AssignmentStatusBadge.label(status, Assignment.subproject?(@a))}</span>
+        <span class="flex-1 min-w-0">
+          {AssignmentStatusBadge.label(status, Assignment.subproject?(@a))}
+          <span
+            :if={hint}
+            id={"#{@id_prefix}-hint-#{@a.uuid}-#{status}"}
+            class="block text-xs text-warning whitespace-normal"
+          >
+            {hint.text}
+          </span>
+        </span>
         <.icon :if={status == @a.status} name="hero-check" class="w-4 h-4 text-primary" />
       </button>
     </li>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:text, :string, required: true)
+
+  # Why a step is held back, as text under its button: a phone has no hover for
+  # a title. The button may be on all the same (what holds it is in another
+  # project, `Web.GateHints`); the caption stays.
+  defp gate_caption(assigns) do
+    ~H"""
+    <span id={@id} class="basis-full text-right text-xs text-warning [overflow-wrap:anywhere]">
+      {@text}
+    </span>
     """
   end
 

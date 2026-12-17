@@ -67,6 +67,36 @@ defmodule PhoenixKitProjects.Web.OutlineListTest do
       refute html =~ ~s(phx-change="list_sort")
     end
 
+    test "a line with conditions carries their counter; the others carry none", %{conn: conn} do
+      p = simple()
+      {:ok, _} = Outline.sync(p.uuid, [%{"text" => "Plain"}], [])
+
+      {:ok, %{assignment: with_checks}} =
+        Projects.create_task_with_assignment(
+          p.uuid,
+          %{"title" => "Handover", "ad_hoc" => true},
+          %{"status" => "todo"},
+          checks: [
+            %{"phase" => "start", "title" => "Keys"},
+            %{"phase" => "finish", "title" => "Paid"},
+            %{"phase" => "finish", "title" => "Signed"}
+          ]
+        )
+
+      [keys | _] = PhoenixKitProjects.Checks.list(with_checks.uuid)
+      {:ok, _} = PhoenixKitProjects.Checks.tick(keys.uuid, assignment_uuid: with_checks.uuid)
+
+      {:ok, _view, html} = live(conn, "/en/admin/projects/#{p.uuid}")
+
+      [json] = Regex.run(~r/data-lines="([^"]*)"/, html, capture: :all_but_first)
+      lines = json |> String.replace("&quot;", "\"") |> Jason.decode!()
+
+      assert Enum.map(lines, &{&1["text"], &1["checks"]}) == [
+               {"Plain", ""},
+               {"Handover", "✓ 1/3"}
+             ]
+    end
+
     test "the hook's lines are saved through the page, with a reply for the new ones",
          %{conn: conn} do
       p = simple()

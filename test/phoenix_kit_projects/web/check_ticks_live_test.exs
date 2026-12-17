@@ -126,7 +126,9 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
 
     [keys] = Checks.list(a.uuid)
     {:ok, view, _} = show(ctx, template)
-    assert has_element?(view, "#check-counter-#{a.uuid}", "0/1")
+    # Nothing ticks here: the count, not "0 of n" as progress.
+    assert has_element?(view, "#check-counter-#{a.uuid}", "conditions: 1")
+    refute has_element?(view, "#check-counter-#{a.uuid}", "0/1")
     open(view, a)
 
     assert has_element?(view, "#checks-#{a.uuid}-tick-#{keys.uuid}[disabled]")
@@ -358,20 +360,40 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
       # Every query of the page load, counted; the same rows without
       # conditions are the baseline, so what the page does for a row on its
       # own is out of the difference. All the projects are built before the
-      # first is measured.
-      build = fn rows, checks ->
+      # first is measured. Once with rows nobody is assigned to, once with a
+      # person on each: the viewer may not tick those (the floor is closed),
+      # so the page asks whose they are — for all rows together, not one by one.
+      build = fn rows, checks, assigned? ->
         project = fixture_project(%{"start_mode" => "immediate"})
         {:ok, _} = Projects.start_project(project)
         {:ok, _} = Members.add_member(project, ctx.viewer_user_uuid, role: "viewer")
         {:ok, _} = Authz.set_overrides(project, %{"update_status" => "managers"})
 
-        for n <- 1..rows,
-            do:
-              task!(
-                project,
-                "Row #{n}",
-                if(checks, do: [c("start", "A"), c("finish", "B")], else: [])
-              )
+        for n <- 1..rows do
+          extra =
+            if assigned? do
+              {:ok, user} =
+                Auth.register_user(%{
+                  "email" => "ticks-row-#{System.unique_integer([:positive])}@example.com",
+                  "password" => "ValidPassword123!"
+                })
+
+              person =
+                Repo.insert!(%Person{user_uuid: user.uuid, status: "active", name: "Person #{n}"})
+
+              %{"assignees" => [{"person", person.uuid}]}
+            else
+              %{}
+            end
+
+          task!(
+            project,
+            "Row #{n}",
+            if(checks, do: [c("start", "A"), c("finish", "B")], else: []),
+            "todo",
+            extra
+          )
+        end
 
         project
       end
@@ -385,16 +407,19 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
         n
       end
 
-      projects = %{
-        many_with: build.(6, true),
-        many_without: build.(6, false),
-        one_with: build.(1, true),
-        one_without: build.(1, false)
-      }
+      for assigned? <- [false, true] do
+        projects = %{
+          many_with: build.(6, true, assigned?),
+          many_without: build.(6, false, assigned?),
+          one_with: build.(1, true, assigned?),
+          one_without: build.(1, false, assigned?)
+        }
 
-      n = Map.new(projects, fn {k, p} -> {k, measure.(p)} end)
+        n = Map.new(projects, fn {k, p} -> {k, measure.(p)} end)
 
-      assert n.many_with - n.many_without == n.one_with - n.one_without
+        assert n.many_with - n.many_without == n.one_with - n.one_without,
+               "assigned rows: #{assigned?}, #{inspect(n)}"
+      end
     end
   end
 

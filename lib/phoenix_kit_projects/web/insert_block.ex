@@ -1,0 +1,209 @@
+defmodule PhoenixKitProjects.Web.InsertBlock do
+  @moduledoc """
+  Inserting a block into a project or a template from the project page: who
+  may, which templates the window offers, and the window.
+
+  A block is a copy of a root template that becomes a sub-project of the
+  page's project (`Projects.insert_template_copy/3`). The rights are the
+  page's own to ask — `Projects` writes with none, as for `create_subproject/3`:
+
+    * into a **template**: the projects module (`Authz.can_use_templates?/1`),
+      as adding a sub-project to a template in the form;
+    * into a **project**: `:create_tasks` in it *and* the module — choosing is
+      reading and copying the template library, as creating a project from a
+      template.
+
+  The page asks `button?/2` (`allowed?/2` and a project that takes tasks) for
+  the button, and `allowed?/2` again, with the project read afresh, in each of
+  its two events.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: PhoenixKitProjects.Gettext
+
+  import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
+  import PhoenixKitWeb.Components.Core.Modal, only: [modal: 1]
+
+  alias PhoenixKitProjects.{Authz, Errors, L10n, Projects}
+  alias PhoenixKitProjects.Schemas.Project
+
+  @typedoc "One template of the window: its name, and whether a block of it fits under the target."
+  @type item :: %{uuid: binary(), name: String.t(), fits?: boolean()}
+
+  @doc "May `scope` insert a block into `target`?"
+  @spec allowed?(term(), Project.t() | nil) :: boolean()
+  def allowed?(scope, %Project{is_template: true}), do: Authz.can_use_templates?(scope)
+
+  def allowed?(scope, %Project{} = project),
+    do: Authz.can?(scope, project, :create_tasks) and Authz.can_use_templates?(scope)
+
+  def allowed?(_scope, _target), do: false
+
+  @doc """
+  Whether the page draws the button: `allowed?/2`, and a target that takes
+  tasks — an archived one refuses (`insert_template_copy/3`'s
+  `:parent_archived`), so the button is not offered there.
+  """
+  @spec button?(term(), Project.t() | nil) :: boolean()
+  def button?(scope, %Project{archived_at: nil} = target), do: allowed?(scope, target)
+  def button?(_scope, _target), do: false
+
+  @doc """
+  The templates the window offers for `target`, by the name the window shows
+  (the viewer's language): the root templates
+  that are not archived, without the target and what it is part of (a
+  template cannot be put into itself), each marked whether a block of it fits
+  under the target by depth (`Projects.depth_room/2`; the word under the lock
+  is `insert_template_copy/3`'s).
+  """
+  @spec candidates(Project.t()) :: [item()]
+  def candidates(%Project{} = target) do
+    out = if target.is_template, do: [target.uuid | ancestors(target)], else: []
+
+    templates =
+      Projects.list_templates(sort_by: :name)
+      |> Enum.filter(&(is_nil(&1.archived_at) and &1.uuid not in out))
+
+    room = Projects.depth_room(target, Enum.map(templates, & &1.uuid))
+    lang = L10n.current_content_lang()
+
+    templates
+    |> Enum.map(fn template ->
+      %{
+        uuid: template.uuid,
+        name: Project.localized_name(template, lang) || template.name,
+        fits?: Map.get(room, template.uuid, true)
+      }
+    end)
+    |> Enum.sort_by(&sort_key(&1.name))
+  end
+
+  # By the letter without its mark ("Õun" among the O's), then without case:
+  # the NFD form of a letter is the letter and its combining marks.
+  defp sort_key(name) do
+    name
+    |> :unicode.characters_to_nfd_binary()
+    |> String.replace(~r/\p{Mn}/u, "")
+    |> String.downcase()
+  end
+
+  defp ancestors(%Project{uuid: uuid}), do: uuid |> Projects.parent_chain() |> Enum.map(& &1.uuid)
+
+  @doc "What a refusal of `insert_template_copy/3` says."
+  @spec error_text(term()) :: String.t()
+  def error_text(%Ecto.Changeset{}), do: gettext("Could not insert the block.")
+  def error_text(reason) when is_atom(reason), do: Errors.message(reason)
+  def error_text(_other), do: gettext("Could not insert the block.")
+
+  # ── The button ──────────────────────────────────────────────────────
+
+  attr(:id, :string, required: true)
+  attr(:class, :string, default: "btn btn-outline btn-sm gap-1 max-sm:min-h-11")
+
+  @doc "The button that opens the window; the page draws it only where `button?/2` holds."
+  def insert_button(assigns) do
+    ~H"""
+    <button type="button" id={@id} phx-click="insert_block_open" class={@class}>
+      <.icon name="hero-square-3-stack-3d" class="w-4 h-4" /> {gettext("Insert a block")}
+    </button>
+    """
+  end
+
+  # ── The window ──────────────────────────────────────────────────────
+
+  attr(:state, :map, required: true, doc: "`%{items: [item()], error: String.t() | nil}`")
+
+  @doc """
+  The window: a search over the templates already loaded (the browser filters
+  them, `ListFilter`; the server hears nothing while typing), each with its
+  Insert button. A template that does not fit by depth is shown with the
+  reason and a button that is off.
+  """
+  def window(assigns) do
+    ~H"""
+    <.modal
+      show
+      on_close="insert_block_close"
+      id="insert-block-modal"
+      max_width="lg"
+      placement={:end}
+    >
+      <:title>
+        <.icon name="hero-square-3-stack-3d" class="w-5 h-5 text-primary" /> {gettext("Insert a block")}
+      </:title>
+      <p class="text-sm text-base-content/70">
+        {gettext("A copy of the template becomes a sub-project here. The template itself stays as it is.")}
+      </p>
+
+      <div
+        :if={@state.error}
+        id="insert-block-error"
+        role="alert"
+        class="alert alert-error alert-soft mt-3 py-2 text-sm"
+      >
+        <.icon name="hero-exclamation-circle" class="w-5 h-5 shrink-0" />
+        <span>{@state.error}</span>
+      </div>
+
+      <p :if={@state.items == []} id="insert-block-none" class="mt-4 text-sm text-base-content/60">
+        {gettext("There are no templates to insert.")}
+      </p>
+
+      <div :if={@state.items != []} class="mt-3">
+        <label class="input input-sm w-full min-h-11">
+          <.icon name="hero-magnifying-glass" class="w-4 h-4 opacity-50" />
+          <input
+            id="insert-block-search"
+            type="search"
+            phx-hook="ListFilter"
+            data-filter-list="#insert-block-list"
+            placeholder={gettext("Search templates...")}
+            aria-label={gettext("Search templates...")}
+            autocomplete="off"
+            class="grow"
+          />
+        </label>
+
+        <ul id="insert-block-list" class="mt-2 flex flex-col divide-y divide-base-200">
+          <li
+            :for={item <- @state.items}
+            id={"insert-block-row-#{item.uuid}"}
+            data-filter-text={item.name}
+            class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 min-h-11"
+          >
+            <span class="min-w-0 flex-1 basis-40 text-sm font-medium [overflow-wrap:anywhere]">
+              {item.name}
+            </span>
+            <span
+              :if={not item.fits?}
+              id={"insert-block-reason-#{item.uuid}"}
+              class="basis-full text-xs text-warning sm:basis-auto"
+            >
+              {gettext("Too deep to fit here")}
+            </span>
+            <button
+              type="button"
+              id={"insert-block-pick-#{item.uuid}"}
+              phx-click="insert_block"
+              phx-value-template={item.uuid}
+              phx-disable-with={gettext("Inserting…")}
+              disabled={not item.fits?}
+              aria-describedby={not item.fits? && "insert-block-reason-#{item.uuid}"}
+              class="btn btn-primary btn-sm min-h-11 sm:min-h-8"
+            >
+              {gettext("Insert")}
+            </button>
+          </li>
+          <li
+            data-filter-empty
+            id="insert-block-empty"
+            class="hidden py-3 text-sm text-base-content/60"
+          >
+            {gettext("No templates match.")}
+          </li>
+        </ul>
+      </div>
+    </.modal>
+    """
+  end
+end
