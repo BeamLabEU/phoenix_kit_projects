@@ -418,6 +418,52 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       assert text(view, "#board-start-hint-#{inner.uuid}") == "waiting for: Ancestor row"
     end
 
+    test "the task window says the refusal in itself and asks the page nothing", ctx do
+      # The window's Start is run by the page under it, whose answer lands
+      # under the window (a dialog is on top of everything). So the window
+      # asks the rules first and says the refusal where the click was.
+      inner = task!(ctx.child, "Inner")
+
+      {:ok, user} =
+        Auth.register_user(%{
+          "email" => "hints-refuse-#{System.unique_integer([:positive])}@example.com",
+          "password" => "ValidPassword123!"
+        })
+
+      {:ok, _} = Members.add_member(ctx.child, user.uuid, role: "member")
+      topic = "hints-refuse-#{System.unique_integer([:positive])}"
+      PhoenixKitProjects.PubSub.subscribe(topic)
+
+      session = %{
+        "project_id" => ctx.child.uuid,
+        "id" => inner.uuid,
+        "current_user_uuid" => user.uuid,
+        "mode" => "emit",
+        "pubsub_topic" => topic,
+        "frame_ref" => 1,
+        "step_intents" => "1"
+      }
+
+      {:ok, view, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
+      refute has_element?(view, "#view-step-refusal-#{inner.uuid}")
+      refute has_element?(view, "#view-status-#{inner.uuid}-in_progress[disabled]")
+
+      render_click(view, "step", %{"step" => "start_task"})
+
+      assert text(view, "#view-step-refusal-#{inner.uuid}") == "Close these first: Ancestor row"
+      refute_receive {:projects, :intent, _}, 100
+      assert Projects.get_assignment(inner.uuid).status == "todo"
+
+      # Once nothing holds it, the click goes to the page as before.
+      {:ok, _} = Projects.update_assignment_status(ctx.gate, %{"status" => "done"})
+      {:ok, view, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
+      render_click(view, "step", %{"step" => "start_task"})
+
+      uuid = inner.uuid
+      assert_receive {:projects, :intent, %{event: "start_task", uuid: ^uuid}}
+      refute has_element?(view, "#view-step-refusal-#{inner.uuid}")
+    end
+
     test "an order of the row's own project as well as the ancestor's: it is off", ctx do
       before_it = task!(ctx.child, "Before it")
       inner = task!(ctx.child, "Inner")

@@ -37,6 +37,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     Checks,
     Extensions,
     Features,
+    Gate,
     L10n,
     Labels,
     Paths,
@@ -162,6 +163,26 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp reload(socket), do: socket
 
+  # Start is the one step the window stays open for, and the page under it
+  # runs it: a refusal the page says lands under this window (a dialog is on
+  # top of everything), unseen. So the rules are asked here first, of the
+  # task as stored now, and a refusal is said in the window itself. The
+  # menu's caption already says it where only this project holds the task
+  # back; this is the case it cannot (a step of a project above, which this
+  # window does not hear close). The page still judges the step it runs.
+  defp start_refusal(socket, "start_task") do
+    %{project: project, assignment: %Assignment{uuid: uuid}} = socket.assigns
+
+    with %Assignment{} = fresh <- Projects.get_assignment(uuid),
+         [_ | _] = reasons <- Gate.transition_refusals(project.uuid, fresh, "in_progress") do
+      Projects.refusal_text(reasons, socket.assigns[:phoenix_kit_current_scope])
+    else
+      _ -> nil
+    end
+  end
+
+  defp start_refusal(_socket, _step), do: nil
+
   # What holds the task's start and close back, said in advance in the status
   # menu: only this task's, and only where the menu is drawn (the host runs
   # the step and the viewer may move the task).
@@ -190,6 +211,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
     assign(socket,
       gate_hints: step_hints(socket, project, fx, rows, a, scope),
+      step_refusal: nil,
       checks: checks,
       check_names: Checks.names(checks),
       checks_closed?: Checks.closed?(a),
@@ -426,11 +448,18 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         %{assigns: %{can_step?: true, step_intents?: true}} = socket
       )
       when step in @steps do
-    WebHelpers.emit_intent(socket, step, socket.assigns.assignment.uuid)
+    case start_refusal(socket, step) do
+      nil ->
+        WebHelpers.emit_intent(socket, step, socket.assigns.assignment.uuid)
+        socket = assign(socket, step_refusal: nil)
 
-    if step in ~w(start_task reopen make_idle),
-      do: {:noreply, socket},
-      else: {:noreply, WebHelpers.close_or_navigate(socket, project_path(socket))}
+        if step in ~w(start_task reopen make_idle),
+          do: {:noreply, socket},
+          else: {:noreply, WebHelpers.close_or_navigate(socket, project_path(socket))}
+
+      text ->
+        {:noreply, assign(socket, step_refusal: text)}
+    end
   end
 
   # A condition ticked here (or taken back): for the task this window shows,
@@ -782,6 +811,14 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
                 <.icon name="hero-pause-circle" class="w-3.5 h-3.5" />
                 {AssignmentStatusBadge.on_hold_label(Assignment.subproject?(@assignment))}
               </span>
+              <p
+                :if={@step_refusal}
+                id={"view-step-refusal-#{@assignment.uuid}"}
+                role="alert"
+                class="basis-full text-xs text-error"
+              >
+                {@step_refusal}
+              </p>
             </dd>
 
             <dt :if={@fx.assignees} class="text-base-content/60">{gettext("Assignee")}</dt>
@@ -1064,7 +1101,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp view_status_menu(assigns) do
     ~H"""
-    <details class="dropdown" id={"view-status-pop-#{@assignment.uuid}"}>
+    <%!-- Opens leftwards: the status sits at the right edge of a wide
+         window, and the captions make the menu wider than the space there. --%>
+    <details class="dropdown dropdown-end" id={"view-status-pop-#{@assignment.uuid}"}>
       <summary
         class="list-none cursor-pointer [&::-webkit-details-marker]:hidden"
         title={pgettext("task action", "Change status")}
