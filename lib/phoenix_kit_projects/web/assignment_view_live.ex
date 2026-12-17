@@ -1117,7 +1117,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   defp view_status_menu(assigns) do
     ~H"""
     <%!-- Opens leftwards: the status sits at the right edge of a wide
-         window, and the captions make the menu wider than the space there. --%>
+         window, and the captions make the menu wider than the space there.
+         A pick closes it: left open it covered the refusal said under it. --%>
     <details class="dropdown dropdown-end" id={"view-status-pop-#{@assignment.uuid}"}>
       <summary
         class="list-none cursor-pointer [&::-webkit-details-marker]:hidden"
@@ -1135,7 +1136,10 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
             aria-checked={to_string(status == @assignment.status)}
             aria-describedby={hint && "view-status-hint-#{@assignment.uuid}-#{status}"}
             disabled={status == @assignment.status or (hint != nil and hint.disabled?)}
-            phx-click="step"
+            phx-click={
+              JS.push("step")
+              |> JS.remove_attribute("open", to: "#view-status-pop-#{@assignment.uuid}")
+            }
             phx-value-step={status_step(@assignment, status)}
             class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 disabled:cursor-default disabled:hover:bg-transparent"
           >

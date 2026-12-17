@@ -163,7 +163,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLiveTest do
 
       assert has_element?(
                view,
-               ~s(#view-status-#{ctx.measure.uuid}-todo[phx-click="step"][phx-value-step="ask_ready"])
+               ~s(#view-status-#{ctx.measure.uuid}-todo[phx-click*="step"][phx-value-step="ask_ready"])
              )
 
       render_click(view, "step", %{"step" => "ask_ready"})
@@ -177,7 +177,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLiveTest do
       {:ok, view, _html} =
         live_isolated(ctx.conn, AssignmentViewLive, session: emit_session(ctx, ctx.measure))
 
-      refute has_element?(view, ~s(button[phx-click="step"]))
+      refute has_element?(view, ~s(button[phx-value-step]))
       refute has_element?(view, "#view-status-pop-#{ctx.measure.uuid}")
 
       # A forged click asks nobody: no intent nobody would answer, and the
