@@ -418,9 +418,6 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       assert text(view, "#board-start-hint-#{inner.uuid}") == "waiting for: Ancestor row"
     end
 
-    # The window's Start is run by the page under it, whose answer lands
-    # under the window (a dialog is on top of everything). So the window
-    # asks the rules first and says the refusal where the click was.
     defp window_user!(n) do
       {:ok, user} =
         Auth.register_user(%{
@@ -458,6 +455,9 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       {view, session}
     end
 
+    # The window's Start is run by the page under it, whose answer lands
+    # under the window (a dialog is on top of everything). So the window
+    # asks the rules first and says the refusal where the click was.
     test "the task window says the refusal in itself and asks the page nothing", ctx do
       inner = task!(ctx.child, "Inner")
       {view, session} = open_window!(ctx, inner, [ctx.child, ctx.parent])
@@ -482,6 +482,31 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
 
       uuid = inner.uuid
       assert_receive {:projects, :intent, %{event: "start_task", uuid: ^uuid}}
+      refute has_element?(view, "#view-step-refusal-#{inner.uuid}")
+    end
+
+    test "the refusal goes when the task moves, and when a condition is ticked in the window",
+         ctx do
+      inner = task!(ctx.child, "Inner", [c("finish", "Photo")])
+      {view, _session} = open_window!(ctx, inner, [ctx.child, ctx.parent])
+
+      render_click(view, "step", %{"step" => "start_task"})
+      assert has_element?(view, "#view-step-refusal-#{inner.uuid}")
+
+      # Moved elsewhere (it is put on hold), the window hears it: the answer
+      # was about the status it had.
+      {:ok, _} =
+        Projects.update_assignment_status(Projects.get_assignment(inner.uuid), %{
+          "status" => "waiting"
+        })
+
+      refute has_element?(view, "#view-step-refusal-#{inner.uuid}")
+
+      render_click(view, "step", %{"step" => "start_task"})
+      assert has_element?(view, "#view-step-refusal-#{inner.uuid}")
+
+      [check] = Checks.list(inner.uuid)
+      render_click(view, "tick_check", %{"check_uuid" => check.uuid})
       refute has_element?(view, "#view-step-refusal-#{inner.uuid}")
     end
 
