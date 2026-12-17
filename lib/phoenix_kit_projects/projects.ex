@@ -2727,7 +2727,7 @@ defmodule PhoenixKitProjects.Projects do
 
   defp inherit_status_slug_in_tx(project, _template), do: project
 
-  defp create_project_in_tx(attrs, opts \\ []) do
+  defp create_project_in_tx(attrs, opts) do
     # `broadcast: false`: the project is created inside the clone transaction;
     # `clone_template/3` emits a single `:project_created` after commit.
     # `actor_uuid` rides through so the creator gets the owner seat (P2a).
@@ -2739,7 +2739,13 @@ defmodule PhoenixKitProjects.Projects do
 
   # Walked depth first, so a row's parent is cloned (and in the map) before
   # the row: a subtask of the source is a subtask of the copy.
-  defp clone_assignments_in_tx(source_assignments, project) do
+  #
+  # `clone_opts` goes down the whole recursion (the nested projects too);
+  # `[]` is what `clone_template/3` does: the nested projects' settings whole,
+  # nobody owning them. `insert_template_copy/3` passes `:actor_uuid` (an
+  # owner seat on every project that is not a template) and `settings:
+  # :block` (only what `block_settings/1` keeps).
+  defp clone_assignments_in_tx(source_assignments, project, clone_opts \\ []) do
     source_assignments
     |> PhoenixKitProjects.Outline.walk()
     |> Enum.reduce(%{}, fn {a, _depth}, acc ->
@@ -2749,7 +2755,7 @@ defmodule PhoenixKitProjects.Projects do
         if is_nil(a.child_project_uuid) do
           clone_task_assignment_in_tx(a, project, parent_uuid)
         else
-          clone_subproject_assignment_in_tx(a, project, parent_uuid)
+          clone_subproject_assignment_in_tx(a, project, parent_uuid, clone_opts)
         end
 
       Map.put(acc, a.uuid, new_uuid)
@@ -2828,14 +2834,18 @@ defmodule PhoenixKitProjects.Projects do
   # when cloning a template) is recursively cloned into a fresh project, and a
   # new linking assignment is created pointing at the clone. The single-parent
   # unique index forbids reusing the same child, so the deep copy is mandatory.
-  defp clone_subproject_assignment_in_tx(a, project, parent_uuid) do
+  defp clone_subproject_assignment_in_tx(a, project, parent_uuid, clone_opts) do
     cloned_child =
       case get_project(a.child_project_uuid) do
         nil ->
           repo().rollback(:missing_child_project)
 
         child ->
-          deep_clone_project_in_tx(child, %{"is_template" => to_string(project.is_template)})
+          deep_clone_project_in_tx(
+            child,
+            %{"is_template" => to_string(project.is_template)},
+            clone_opts
+          )
       end
 
     link_attrs =
@@ -2867,7 +2877,8 @@ defmodule PhoenixKitProjects.Projects do
   # copies its scalar fields, clones every assignment (tasks AND nested
   # sub-projects, via `clone_assignments_in_tx/2`) and re-wires dependencies.
   # `overrides` lets the caller flip `is_template` for the instantiated copy.
-  defp deep_clone_project_in_tx(%Project{} = src, overrides) do
+  # `clone_opts`: see `clone_assignments_in_tx/3`.
+  defp deep_clone_project_in_tx(%Project{} = src, overrides, clone_opts) do
     attrs =
       Map.merge(
         %{
@@ -2879,7 +2890,7 @@ defmodule PhoenixKitProjects.Projects do
           # `clone_template/2` (status source) and extends it to the fields only
           # a clone-from-source — not a form — can preserve.
           "translations" => src.translations,
-          "settings" => src.settings,
+          "settings" => cloned_settings(src.settings, clone_opts),
           "status_entity_uuid" => src.status_entity_uuid,
           # The whole set (V30), not the one-assignee mirror.
           "assignees" => AssigneeSet.keys(src),
@@ -2892,13 +2903,33 @@ defmodule PhoenixKitProjects.Projects do
 
     # `inherit_status_slug_in_tx/2` carries the server-owned `current_status_slug`
     # (not a regular changeset field), same as the root template clone.
-    new_project = attrs |> create_project_in_tx() |> inherit_status_slug_in_tx(src)
+    new_project = attrs |> create_project_in_tx(clone_opts) |> inherit_status_slug_in_tx(src)
     src_assignments = list_assignments(src.uuid)
     src_deps = list_all_dependencies(src.uuid)
-    uuid_map = clone_assignments_in_tx(src_assignments, new_project)
+    uuid_map = clone_assignments_in_tx(src_assignments, new_project, clone_opts)
     clone_dependencies_in_tx(src_deps, uuid_map)
     new_project
   end
+
+  # The settings a nested project is cloned with: all of them for a
+  # template's clone, the block's own for an inserted block.
+  defp cloned_settings(settings, clone_opts) do
+    if Keyword.get(clone_opts, :settings) == :block,
+      do: block_settings(settings),
+      else: settings
+  end
+
+  # What an inserted block keeps of a template's `settings`: how it works
+  # (the flags, how it ends, the task list, the status wording). Who may
+  # see or do what (`authz`, `visibility`, `agents`), how it looks
+  # (`header`, `cover_file_uuid`) and the clone's back-link are the new
+  # sub-project's defaults, as for `create_subproject/3`.
+  @block_settings_keys ~w(features completion outline use_status_translations)
+
+  defp block_settings(settings) when is_map(settings),
+    do: Map.take(settings, @block_settings_keys)
+
+  defp block_settings(_settings), do: %{}
 
   defp clone_dependencies_in_tx(template_deps, uuid_map) do
     for dep <- template_deps,
@@ -3710,7 +3741,7 @@ defmodule PhoenixKitProjects.Projects do
         repo().transaction(fn ->
           with {:ok, a} <- repo().insert(changeset),
                :ok <- Checks.insert_defaults(checks, a.uuid),
-               :ok <- check_new_row(a) do
+               :ok <- check_new_row(a, checks) do
             a
           else
             {:error, %Ecto.Changeset{} = cs} ->
@@ -3731,8 +3762,10 @@ defmodule PhoenixKitProjects.Projects do
 
   # A row made started or done with conditions still to tick: refused. Only
   # its conditions are judged — it has no place in the list yet, so the
-  # order is not (`hold_back_status/2` keeps it from being made started).
-  defp check_new_row(%Assignment{status: status} = a) when status in ["in_progress", "done"] do
+  # order is not (`hold_back_status/2` keeps it from being made started). A
+  # row made with none has nothing to judge, and the project is not read.
+  defp check_new_row(%Assignment{status: status} = a, checks)
+       when status in ["in_progress", "done"] and checks not in [nil, []] do
     ctx = Gate.context(a.project_uuid, order: false)
     row = %{uuid: a.uuid, status: "waiting", child_project_uuid: a.child_project_uuid}
 
@@ -3742,7 +3775,7 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
-  defp check_new_row(%Assignment{}), do: :ok
+  defp check_new_row(%Assignment{}, _checks), do: :ok
 
   # Where the strict order acts, a new row is at most `todo` and at 0%. Done
   # on the attrs, before the changeset: `stamp_started` runs on it. Only
@@ -3918,7 +3951,7 @@ defmodule PhoenixKitProjects.Projects do
     # Validated above, so this cannot refuse.
     :ok = Checks.insert_defaults(checks, assignment.uuid)
 
-    with {:error, refused} <- check_new_row(assignment),
+    with {:error, refused} <- check_new_row(assignment, checks),
          do: repo().rollback({:assignment, refused})
 
     %{task: task, assignment: assignment}
@@ -4378,6 +4411,62 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
+  @doc """
+  For each of `template_uuids`: would a block of it fit under `parent`
+  (`%{template_uuid => boolean}`, `true` = it fits)? The answer
+  `insert_template_copy/3` gives under its lock — `:too_deep` when `false` —
+  asked for a whole picker at once: the tree under every template is walked
+  one level at a time for all of them together, so the reads are as many as
+  the deepest template's levels, not as the templates. The final word is
+  still the one under the lock.
+  """
+  @spec depth_room(Project.t(), [uuid()]) :: %{uuid() => boolean()}
+  def depth_room(%Project{} = parent, template_uuids) when is_list(template_uuids) do
+    roots = Enum.uniq(template_uuids)
+
+    case roots do
+      [] ->
+        %{}
+
+      _ ->
+        above = length(project_ancestor_uuids(parent.uuid)) + 1
+        depths = levels_below_each(Enum.map(roots, &{&1, &1}), 0, %{})
+
+        Map.new(roots, fn root ->
+          {root, above + Map.fetch!(depths, root) <= @max_parent_depth}
+        end)
+    end
+  end
+
+  # `levels_below/2` for many roots at once. `frontier` is `{root, project}`:
+  # the projects of one level of each root's tree. A root whose level has
+  # nothing below ends at `depth`; past the limit every root left is as deep
+  # as it is already known to be.
+  defp levels_below_each([], _depth, found), do: found
+
+  defp levels_below_each(frontier, depth, found) when depth > @max_parent_depth,
+    do: frontier |> Enum.map(&elem(&1, 0)) |> Enum.reduce(found, &Map.put_new(&2, &1, depth))
+
+  defp levels_below_each(frontier, depth, found) do
+    projects = frontier |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+
+    children =
+      from(a in Assignment,
+        where: a.project_uuid in ^projects and not is_nil(a.child_project_uuid),
+        select: {a.project_uuid, a.child_project_uuid}
+      )
+      |> repo().all()
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    next =
+      for {root, project} <- frontier, child <- Map.get(children, project, []), do: {root, child}
+
+    ended =
+      frontier |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Kernel.--(Enum.map(next, &elem(&1, 0)))
+
+    levels_below_each(next, depth + 1, Enum.reduce(ended, found, &Map.put_new(&2, &1, depth)))
+  end
+
   defp do_link_subproject(parent, child) do
     link_attrs =
       child.uuid
@@ -4403,6 +4492,192 @@ defmodule PhoenixKitProjects.Projects do
           {:error, cs}
         end
     end
+  end
+
+  @doc """
+  Inserts a copy of the root template `template_uuid` into `parent_project_uuid`
+  as a block: the copy is a sub-project of the target (a sub-template in a
+  template, a project in a project) and its row is the last one of the
+  target's top level, with no dependencies. The template itself stays where
+  it is.
+
+  The copy is the clone's (`create_project_from_template/3`): the rows
+  waiting, their dependencies and their conditions without ticks, the nested
+  blocks too. What differs is the block's own: `settings` of every level are
+  cut down to how the block works (`features`, `completion`, `outline`,
+  `use_status_translations`) — who may see or do what, and how it looks, are
+  a new sub-project's defaults —; the target's manual completion is taken
+  when the template has none; the template's extensions stay with it; and
+  `actor_uuid:` becomes the owner of every project of the copy when it is in
+  a project (a template has no members).
+
+  Answers `{:ok, %{child_project: copy, assignment: link}}` or
+  `{:error, reason}`: `:parent_not_found`, `:parent_archived`,
+  `:template_not_found`, `:not_root_template` (not a template, or somebody's
+  sub-template), `:template_archived`, `:self` (a template into itself or
+  into its own tree), `:too_deep`, `:subprojects_off`,
+  `:missing_child_project` (the template changed meanwhile) or a changeset.
+  Nothing is written on an error. Rights are the caller's, as for
+  `create_subproject/3`.
+  """
+  @spec insert_template_copy(uuid() | String.t(), uuid() | String.t(), keyword()) ::
+          {:ok, %{child_project: Project.t(), assignment: Assignment.t()}}
+          | {:error,
+             :parent_not_found
+             | :parent_archived
+             | :template_not_found
+             | :not_root_template
+             | :template_archived
+             | :self
+             | :too_deep
+             | :subprojects_off
+             | :missing_child_project
+             | Ecto.Changeset.t()}
+  def insert_template_copy(parent_project_uuid, template_uuid, opts \\ []) do
+    # The link lock first, then the target's row (the order every taker
+    # keeps). The template is not locked: changed meanwhile, the copy ends
+    # in `:missing_child_project` or a changeset.
+    result =
+      with_subproject_links_lock(fn ->
+        case copy_block_in_lock(parent_project_uuid, template_uuid, opts) do
+          {:ok, done} -> done
+          {:error, reason} -> repo().rollback(reason)
+        end
+      end)
+
+    with {:ok, {copy, link, template}} <- result do
+      for uuid <- subtree_uuids(copy.uuid), do: admit_project_assignees(uuid, opts)
+
+      # Made inside the transaction, where an ongoing copy cannot be started
+      # (`start_ongoing/1`); the blocks nested in it are not, as in the clone.
+      {:ok, copy} = start_ongoing({:ok, copy})
+
+      ProjectsPubSub.broadcast_assignment(:assignment_created, %{
+        uuid: link.uuid,
+        project_uuid: link.project_uuid
+      })
+
+      recompute_project_completion(link.project_uuid)
+      log_block_inserted(link, copy, template, opts)
+
+      {:ok, %{child_project: copy, assignment: link}}
+    end
+  end
+
+  defp copy_block_in_lock(parent_project_uuid, template_uuid, opts) do
+    with {:ok, parent} <- lock_block_target(parent_project_uuid),
+         {:ok, template} <- fetch_block_source(template_uuid),
+         :ok <- block_not_into_itself(parent, template),
+         :ok <- block_has_room(parent, template),
+         :ok <- block_subprojects_on(parent) do
+      {:ok, copy_block(parent, template, opts)}
+    end
+  end
+
+  defp lock_block_target(project_uuid) do
+    with %Project{uuid: uuid} <- get_project(project_uuid),
+         %Project{} = parent <-
+           repo().one(from(p in Project, where: p.uuid == ^uuid, lock: "FOR NO KEY UPDATE")) do
+      if is_nil(parent.archived_at), do: {:ok, parent}, else: {:error, :parent_archived}
+    else
+      _ -> {:error, :parent_not_found}
+    end
+  end
+
+  # Somebody's sub-template is a block, not a template of the library: told
+  # first, an archived one too.
+  defp fetch_block_source(template_uuid) do
+    case get_project(template_uuid) do
+      nil ->
+        {:error, :template_not_found}
+
+      %Project{} = template ->
+        cond do
+          not template.is_template or sub_project?(template) -> {:error, :not_root_template}
+          template.archived_at -> {:error, :template_archived}
+          true -> {:ok, template}
+        end
+    end
+  end
+
+  defp sub_project?(%Project{uuid: uuid}),
+    do: repo().exists?(from(a in Assignment, where: a.child_project_uuid == ^uuid))
+
+  # Only a template can meet its own tree: a project's tree holds no templates.
+  defp block_not_into_itself(%Project{is_template: true} = parent, template) do
+    if template.uuid in [parent.uuid | project_ancestor_uuids(parent.uuid)],
+      do: {:error, :self},
+      else: :ok
+  end
+
+  defp block_not_into_itself(_parent, _template), do: :ok
+
+  defp block_has_room(parent, template),
+    do: if(too_deep?(parent, template), do: {:error, :too_deep}, else: :ok)
+
+  defp block_subprojects_on(parent) do
+    if PhoenixKitProjects.Features.on?(parent, "subprojects"),
+      do: :ok,
+      else: {:error, :subprojects_off}
+  end
+
+  defp copy_block(%Project{} = parent, %Project{} = template, opts) do
+    clone_opts = [actor_uuid: Keyword.get(opts, :actor_uuid), settings: :block]
+
+    overrides = %{
+      "is_template" => to_string(parent.is_template),
+      "start_mode" => "immediate",
+      "settings" => block_root_settings(parent, template)
+    }
+
+    copy = deep_clone_project_in_tx(template, overrides, clone_opts)
+
+    link_attrs =
+      copy.uuid
+      |> child_project_rollup()
+      |> Map.merge(%{
+        project_uuid: parent.uuid,
+        child_project_uuid: copy.uuid,
+        position: next_assignment_position(parent.uuid)
+      })
+
+    link =
+      case %Assignment{} |> Assignment.subproject_changeset(link_attrs) |> repo().insert() do
+        {:ok, link} -> link
+        {:error, cs} -> repo().rollback(cs)
+      end
+
+    {copy, link, template}
+  end
+
+  # The copy ends as its target does unless the template says how: ongoing
+  # work stays ongoing (as `do_create_subproject/3`'s child).
+  defp block_root_settings(parent, template) do
+    settings = block_settings(template.settings)
+
+    if Project.completion(parent) == "manual" and not Map.has_key?(settings, "completion"),
+      do: Map.put(settings, "completion", "manual"),
+      else: settings
+  end
+
+  # After the commit, so a rolled-back copy leaves no line. `tell: false`: a
+  # block tells nobody (as `log_link`).
+  defp log_block_inserted(link, copy, template, opts) do
+    PhoenixKitProjects.Activity.log("projects.block_inserted",
+      actor_uuid: Keyword.get(opts, :actor_uuid),
+      resource_type: "assignment",
+      resource_uuid: link.uuid,
+      tell: false,
+      metadata: %{
+        "task" => copy.name,
+        "project_uuid" => link.project_uuid,
+        "template_uuid" => template.uuid,
+        "template_name" => template.name,
+        "child_project_uuid" => copy.uuid
+      }
+    )
+
+    :ok
   end
 
   @doc """

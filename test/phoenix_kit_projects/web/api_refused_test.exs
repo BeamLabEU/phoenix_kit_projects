@@ -148,7 +148,7 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
       token = manager_token(ctx)
 
       %{"tasks" => [task]} = batch(ctx.conn, token, [%{"text" => "Ready", "done" => true}])
-      assert task["status"] != "done"
+      assert task["status"] == "waiting"
     end
 
     test "the twin: without the flag the same line is done", ctx do

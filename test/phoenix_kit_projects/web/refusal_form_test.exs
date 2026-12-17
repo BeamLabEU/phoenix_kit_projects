@@ -67,6 +67,24 @@ defmodule PhoenixKitProjects.Web.RefusalFormTest do
       assert failed_entries(a.uuid) == []
     end
 
+    test "the reason goes when the status is changed, not only when a save succeeds", ctx do
+      a = task!(ctx.project, "Measure", [c("start", "Keys")])
+      {:ok, view, _} = edit(ctx, a)
+
+      view |> form("#assignment-form", assignment: %{status: "in_progress"}) |> render_change()
+      view |> form("#assignment-form", assignment: %{status: "in_progress"}) |> render_submit()
+      assert has_element?(view, "#assignment-status-error")
+
+      # a change that leaves the status where it is keeps what was said ...
+      view |> form("#assignment-form", assignment: %{status: "in_progress"}) |> render_change()
+      assert has_element?(view, "#assignment-status-error", "Keys")
+
+      # ... a different status takes it away at once, before any save
+      view |> form("#assignment-form", assignment: %{status: "todo"}) |> render_change()
+      refute has_element?(view, "#assignment-status-error")
+      assert status(a) == "todo"
+    end
+
     test "the twin: with the condition ticked the same save goes through", ctx do
       a = task!(ctx.project, "Measure", [c("start", "Keys")])
       tick_all!(a)

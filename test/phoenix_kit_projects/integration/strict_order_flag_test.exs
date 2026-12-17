@@ -18,8 +18,15 @@ defmodule PhoenixKitProjects.Integration.StrictOrderFlagTest do
       refute Map.get(entry, :site_default, false)
     end
 
-    test "is a task gate and an opt-in one" do
-      assert :strict_order in Map.keys(Features.gates(fixture_project()))
+    test "is a task gate, and an opt-in one: off on a fresh project, not among Full's flags" do
+      gates = Features.gates(fixture_project())
+      assert Map.fetch!(gates, :strict_order) == false
+
+      full = Enum.find(Features.presets(), &(&1.key == "full"))
+      refute Map.has_key?(full.flags, "strict_order")
+      # its neighbours in the opt-in list are as absent, the others are all there
+      refute Map.has_key?(full.flags, "billable")
+      assert Map.fetch!(full.flags, "dependencies") == true
     end
   end
 
@@ -53,7 +60,14 @@ defmodule PhoenixKitProjects.Integration.StrictOrderFlagTest do
       refute Features.on?(p, "strict_order")
     end
 
-    test "a project that had it on keeps it through apply_preset(standard)" do
+    test "a project that had it on keeps it through the standard preset" do
+      p = fixture_project()
+      {:ok, p} = Features.set_flags(p, %{"strict_order" => true})
+      {:ok, p} = Features.apply_preset(p, "standard")
+      assert Features.on?(p, "strict_order")
+    end
+
+    test "the simple preset turns it off on a project that had it on" do
       p = fixture_project()
       {:ok, p} = Features.set_flags(p, %{"strict_order" => true})
       {:ok, p} = Features.apply_preset(p, "simple")

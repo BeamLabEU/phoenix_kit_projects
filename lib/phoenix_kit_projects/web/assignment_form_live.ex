@@ -2151,6 +2151,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       |> take_times_params(params)
       |> maybe_move(params)
       |> assign_title_suggestions(params)
+      |> forget_status_error(attrs)
 
     # The repeat choice as picked, so "Custom" keeps its number and unit
     # open while they are typed.
@@ -4296,6 +4297,22 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   end
 
   defp autosave_now(socket), do: socket
+
+  # What was said about a refused status is about THAT status: a different
+  # one picked takes it away at once, not only after a save succeeds.
+  defp forget_status_error(%{assigns: %{status_error: nil}} = socket, _attrs), do: socket
+
+  defp forget_status_error(socket, attrs) do
+    case Map.fetch(attrs, "status") do
+      {:ok, status} ->
+        if to_string(status) == to_string(socket.assigns.form[:status].value),
+          do: socket,
+          else: assign(socket, :status_error, nil)
+
+      :error ->
+        socket
+    end
+  end
 
   defp words_changed?(socket, attrs, task_words) do
     shown = socket.assigns.assignment

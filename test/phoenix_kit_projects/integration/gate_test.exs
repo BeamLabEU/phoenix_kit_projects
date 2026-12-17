@@ -375,13 +375,21 @@ defmodule PhoenixKitProjects.Integration.GateTest do
       p = plain()
       for n <- 1..4, do: row!(p, "T#{n}")
 
+      {_, few} = QueryCounter.count(fn -> Gate.context(p.uuid) end)
+      for n <- 5..12, do: row!(p, "T#{n}")
+      {_, many} = QueryCounter.count(fn -> Gate.context(p.uuid) end)
+
+      # the same few reads (is any condition left? the flag? a template?),
+      # whatever the length of the list, and none of the dependencies
+      assert few == many
       queries = QueryCounter.statements(fn -> Gate.context(p.uuid) end)
       refute Enum.any?(queries, &(&1 =~ "phoenix_kit_project_dependencies"))
-      # no row of the project is read (the one look at the conditions only asks "is any left?")
-      refute Enum.any?(queries, &(&1 =~ ~s|p0."status"|))
 
-      # the twin: with the flag on, the same call does read them
+      # the twin: with the flag on, the same call reads the rows and the dependencies
       {:ok, _} = Features.set_flags(p, %{"strict_order" => true})
+
+      {_, active} = QueryCounter.count(fn -> Gate.context(p.uuid) end)
+      assert active > many
 
       queries = QueryCounter.statements(fn -> Gate.context(p.uuid) end)
       assert Enum.any?(queries, &(&1 =~ "phoenix_kit_project_dependencies"))
@@ -536,6 +544,33 @@ defmodule PhoenixKitProjects.Integration.GateTest do
                  "task_uuid" => task.uuid,
                  "status" => "in_progress"
                })
+    end
+
+    test "a new row with no conditions of its own is not judged: the conditions table is not read" do
+      p = plain()
+      # a condition elsewhere in the project makes the project's context active
+      row!(p, "Other", %{}, checks: [c("start", "Keys")])
+
+      statements =
+        QueryCounter.statements(fn ->
+          assert {:ok, %{assignment: %{status: "done"}}} =
+                   Projects.create_task_with_assignment(
+                     p.uuid,
+                     %{"title" => "Plain", "ad_hoc" => true},
+                     %{"status" => "done"}
+                   )
+        end)
+
+      refute Enum.any?(statements, &(&1 =~ "phoenix_kit_project_assignment_checks"))
+
+      # the twin: with a condition of its own the new row is judged
+      assert {:error, :assignment, {:refused, [_]}} =
+               Projects.create_task_with_assignment(
+                 p.uuid,
+                 %{"title" => "Held", "ad_hoc" => true},
+                 %{"status" => "done"},
+                 checks: [c("start", "Own")]
+               )
     end
 
     test "under the strict order a new row is at most todo, progress 0" do
