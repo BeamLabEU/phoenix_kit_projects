@@ -210,7 +210,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
           type="button"
           id="insert-block-close"
           phx-click="insert_block_close"
-          class="btn btn-ghost"
+          class="btn btn-ghost max-sm:min-h-11"
         >
           {gettext("Close")}
         </button>

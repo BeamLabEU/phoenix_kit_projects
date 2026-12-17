@@ -418,19 +418,29 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       assert text(view, "#board-start-hint-#{inner.uuid}") == "waiting for: Ancestor row"
     end
 
-    test "the task window says the refusal in itself and asks the page nothing", ctx do
-      # The window's Start is run by the page under it, whose answer lands
-      # under the window (a dialog is on top of everything). So the window
-      # asks the rules first and says the refusal where the click was.
-      inner = task!(ctx.child, "Inner")
-
+    # The window's Start is run by the page under it, whose answer lands
+    # under the window (a dialog is on top of everything). So the window
+    # asks the rules first and says the refusal where the click was.
+    defp window_user!(n) do
       {:ok, user} =
         Auth.register_user(%{
-          "email" => "hints-refuse-#{System.unique_integer([:positive])}@example.com",
+          "email" => "hints-refuse-#{n}-#{System.unique_integer([:positive])}@example.com",
           "password" => "ValidPassword123!"
         })
 
-      {:ok, _} = Members.add_member(ctx.child, user.uuid, role: "member")
+      user
+    end
+
+    # The first account of a database is made Owner (core's
+    # `ensure_first_user_is_owner`) and may open every project: one goes
+    # first, so the viewer is a plain member.
+    defp open_window!(ctx, inner, member_of) do
+      _sacrificial_owner = window_user!("owner")
+      user = window_user!("member")
+
+      for project <- member_of,
+          do: {:ok, _} = Members.add_member(project, user.uuid, role: "member")
+
       topic = "hints-refuse-#{System.unique_integer([:positive])}"
       PhoenixKitProjects.PubSub.subscribe(topic)
 
@@ -445,6 +455,13 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       }
 
       {:ok, view, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
+      {view, session}
+    end
+
+    test "the task window says the refusal in itself and asks the page nothing", ctx do
+      inner = task!(ctx.child, "Inner")
+      {view, session} = open_window!(ctx, inner, [ctx.child, ctx.parent])
+
       refute has_element?(view, "#view-step-refusal-#{inner.uuid}")
       refute has_element?(view, "#view-status-#{inner.uuid}-in_progress[disabled]")
 
@@ -454,6 +471,10 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       refute_receive {:projects, :intent, _}, 100
       assert Projects.get_assignment(inner.uuid).status == "todo"
 
+      # Another event of the project reloads the window: the answer stays.
+      send(view.pid, {:projects, :project_updated, %{uuid: ctx.child.uuid}})
+      assert text(view, "#view-step-refusal-#{inner.uuid}") == "Close these first: Ancestor row"
+
       # Once nothing holds it, the click goes to the page as before.
       {:ok, _} = Projects.update_assignment_status(ctx.gate, %{"status" => "done"})
       {:ok, view, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
@@ -462,6 +483,18 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       uuid = inner.uuid
       assert_receive {:projects, :intent, %{event: "start_task", uuid: ^uuid}}
       refute has_element?(view, "#view-step-refusal-#{inner.uuid}")
+    end
+
+    test "the task window does not name a step of a project the viewer cannot open", ctx do
+      inner = task!(ctx.child, "Inner")
+      {view, _session} = open_window!(ctx, inner, [ctx.child])
+
+      render_click(view, "step", %{"step" => "start_task"})
+
+      refusal = text(view, "#view-step-refusal-#{inner.uuid}")
+      assert refusal == "Close the previous step outside this project first."
+      refute refusal =~ "Ancestor row"
+      refute_receive {:projects, :intent, _}, 100
     end
 
     test "an order of the row's own project as well as the ancestor's: it is off", ctx do

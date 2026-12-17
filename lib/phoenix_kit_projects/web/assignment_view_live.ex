@@ -169,19 +169,31 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   # task as stored now, and a refusal is said in the window itself. The
   # menu's caption already says it where only this project holds the task
   # back; this is the case it cannot (a step of a project above, which this
-  # window does not hear close). The page still judges the step it runs.
+  # window does not hear close). The page still judges the step it runs, and
+  # what it refuses for any other reason (the row changed meanwhile, a right
+  # taken away) is still said on the page.
+  #
+  # The answer belongs to the click, not to the task: it is kept while the
+  # task stays in the status it was judged in (other events of the project
+  # reload the window often) and dropped when the task moves.
   defp start_refusal(socket, "start_task") do
-    %{project: project, assignment: %Assignment{uuid: uuid}} = socket.assigns
+    %Assignment{uuid: uuid} = socket.assigns.assignment
 
     with %Assignment{} = fresh <- Projects.get_assignment(uuid),
-         [_ | _] = reasons <- Gate.transition_refusals(project.uuid, fresh, "in_progress") do
-      Projects.refusal_text(reasons, socket.assigns[:phoenix_kit_current_scope])
+         [_ | _] = reasons <- Gate.transition_refusals(fresh.project_uuid, fresh, "in_progress") do
+      %{
+        status: fresh.status,
+        text: Projects.refusal_text(reasons, socket.assigns[:phoenix_kit_current_scope])
+      }
     else
       _ -> nil
     end
   end
 
   defp start_refusal(_socket, _step), do: nil
+
+  defp kept_refusal(%{status: status} = refusal, %Assignment{status: status}), do: refusal
+  defp kept_refusal(_refusal, _assignment), do: nil
 
   # What holds the task's start and close back, said in advance in the status
   # menu: only this task's, and only where the menu is drawn (the host runs
@@ -211,7 +223,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
     assign(socket,
       gate_hints: step_hints(socket, project, fx, rows, a, scope),
-      step_refusal: nil,
+      step_refusal: kept_refusal(socket.assigns[:step_refusal], a),
       checks: checks,
       check_names: Checks.names(checks),
       checks_closed?: Checks.closed?(a),
@@ -440,12 +452,13 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   # The next step, run by the page under the drawer. Its dialogs take over,
   # so the view steps aside — except for Start, which has no dialog: the
-  # view stays and shows the new status. Only where a page runs it: anywhere
-  # else the button is a link and this event is never sent.
+  # view stays and shows the new status, or, when the rules say no, the
+  # reason (`start_refusal/2`). Only where a page runs it: anywhere else the
+  # button is a link and this event is never sent.
   def handle_event(
         "step",
         %{"step" => step},
-        %{assigns: %{can_step?: true, step_intents?: true}} = socket
+        %{assigns: %{can_step?: true, step_intents?: true, assignment: %Assignment{}}} = socket
       )
       when step in @steps do
     case start_refusal(socket, step) do
@@ -457,8 +470,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
           do: {:noreply, socket},
           else: {:noreply, WebHelpers.close_or_navigate(socket, project_path(socket))}
 
-      text ->
-        {:noreply, assign(socket, step_refusal: text)}
+      refusal ->
+        {:noreply, assign(socket, step_refusal: refusal)}
     end
   end
 
@@ -484,7 +497,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
       case result do
         {:ok, _check} ->
-          {:noreply, reload(socket)}
+          # A tick can be what the refusal asked for: it is judged anew on
+          # the next click.
+          {:noreply, socket |> assign(step_refusal: nil) |> reload()}
 
         {:error, reason} when is_atom(reason) ->
           {:noreply, put_flash(socket, :error, Checks.error_message(reason))}
@@ -817,7 +832,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
                 role="alert"
                 class="basis-full text-xs text-error"
               >
-                {@step_refusal}
+                {@step_refusal.text}
               </p>
             </dd>
 
