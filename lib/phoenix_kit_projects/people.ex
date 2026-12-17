@@ -338,6 +338,25 @@ defmodule PhoenixKitProjects.People do
 
   def assignee_keys(_), do: []
 
+  @doc """
+  The account of each person among `person_uuids`, in one read:
+  `%{person_uuid => user_uuid}`. A trashed person and one with no account
+  are not keys; a failed read is `%{}`.
+  """
+  @spec user_uuid_by_person([binary()]) :: %{binary() => binary()}
+  def user_uuid_by_person([]), do: %{}
+
+  def user_uuid_by_person(person_uuids) when is_list(person_uuids) do
+    from(p in Person,
+      where: p.uuid in ^person_uuids and p.status != @trashed and not is_nil(p.user_uuid),
+      select: {p.uuid, p.user_uuid}
+    )
+    |> RepoHelper.repo().all()
+    |> Map.new()
+  rescue
+    _ -> %{}
+  end
+
   defp key_user_uuids({"person", uuid}) do
     from(p in Person,
       where: p.uuid == ^uuid and p.status != @trashed and not is_nil(p.user_uuid),

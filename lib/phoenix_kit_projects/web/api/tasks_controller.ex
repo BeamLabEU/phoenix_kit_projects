@@ -30,6 +30,7 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
     ApiKeys,
     AssigneeSet,
     Authz,
+    Checks,
     Extensions,
     Features,
     Labels,
@@ -83,13 +84,21 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
       totals = Ledger.totals_for_assignments(uuids)
       labels = Labels.labels_for_assignments(uuids)
       links = Projects.interactions_for_assignments(uuids)
+      checks = Checks.list_many(uuids)
       Json.prefetch_images(tasks)
 
       json(conn, %{
         tasks:
           Enum.map(
             tasks,
-            &Json.task(&1, totals[&1.uuid], labels[&1.uuid] || [], links[&1.uuid] || [], outline)
+            &Json.task(
+              &1,
+              totals[&1.uuid],
+              labels[&1.uuid] || [],
+              links[&1.uuid] || [],
+              outline,
+              checks[&1.uuid] || []
+            )
           ),
         count: length(tasks),
         # whole seconds, like `updated_at`: a `now` with microseconds skipped
@@ -1049,7 +1058,8 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
         for uuid <- uuids, MapSet.member?(wanted, uuid), a = by_uuid[uuid], not is_nil(a), do: a
 
       Json.prefetch_images(rows)
-      tasks = Enum.map(rows, &Json.task(&1, totals[&1.uuid], [], [], outline))
+      # Lines are born with no conditions.
+      tasks = Enum.map(rows, &Json.task(&1, totals[&1.uuid], [], [], outline, []))
 
       {201, %{tasks: tasks, count: length(tasks)}}
     else
@@ -1160,10 +1170,14 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
           # The conditions or the strict order keep it where it is: said, with
           # what to do first; nothing was written, so nothing is logged.
           {:error, {:refused, reasons}} ->
+            # What a row of a project the key cannot reach is called is not
+            # told, in the words or in the list.
+            reasons = Projects.mask_refusals(reasons, &Json.within_reach?(key, &1))
+
             Json.error_body(
               409,
               "refused",
-              Projects.refusal_text(reasons),
+              Projects.refusal_text(reasons, :unrestricted),
               %{reasons: Json.refusal_reasons(reasons)}
             )
 

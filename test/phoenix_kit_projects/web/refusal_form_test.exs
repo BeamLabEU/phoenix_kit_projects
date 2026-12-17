@@ -121,6 +121,60 @@ defmodule PhoenixKitProjects.Web.RefusalFormTest do
     end
   end
 
+  describe "a blocker in a project the viewer cannot open" do
+    setup ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+      gate = task!(ctx.project, "Gate")
+
+      {:ok, %{child_project: child, assignment: link}} =
+        Projects.create_subproject(ctx.project.uuid, %{"name" => "Kid"})
+
+      {:ok, _} = Projects.start_project(child)
+      inner = task!(child, "Inner")
+      {:ok, _} = Projects.add_dependency(link.uuid, gate.uuid)
+
+      {:ok, user} =
+        Auth.register_user(%{
+          "email" => "form-kid-only-#{System.unique_integer([:positive])}@example.com",
+          "password" => "ValidPassword123!"
+        })
+
+      {:ok, _} = PhoenixKitProjects.Members.add_member(child, user.uuid, role: "member")
+
+      %{
+        child: child,
+        inner: inner,
+        member_scope: fake_scope(user_uuid: user.uuid, permissions: ["projects"])
+      }
+    end
+
+    defp start_from_form(conn, ctx) do
+      {:ok, view, _} =
+        live(conn, "/en/admin/projects/#{ctx.child.uuid}/assignments/#{ctx.inner.uuid}/edit")
+
+      view
+      |> form("#assignment-form", assignment: %{status: "in_progress"})
+      |> render_submit()
+
+      view
+    end
+
+    test "the sub-project's member is not told the title of the row above", ctx do
+      view = start_from_form(put_test_scope(ctx.conn, ctx.member_scope), ctx)
+
+      assert has_element?(view, "#assignment-status-error", "outside this project")
+      refute has_element?(view, "#assignment-status-error", "Gate")
+      assert status(ctx.inner) == "todo"
+    end
+
+    test "the twin: someone who runs the project above is told its title", ctx do
+      view = start_from_form(ctx.conn, ctx)
+
+      assert has_element?(view, "#assignment-status-error", "Gate")
+      assert status(ctx.inner) == "todo"
+    end
+  end
+
   describe "a library task that pulls in another one" do
     defp library_pair!(root_checks) do
       {:ok, pre} = Projects.create_task(%{"title" => "Pre #{System.unique_integer([:positive])}"})

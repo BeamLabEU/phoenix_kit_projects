@@ -19,6 +19,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
     ApiKeys,
     AssigneeSet,
     Authz,
+    Checks,
     Extensions,
     Features,
     InlineImages,
@@ -394,7 +395,9 @@ defmodule PhoenixKitProjects.Web.Api.Json do
   What stopped a move (`Gate.reason/0`) as JSON: a condition still to tick
   (`kind: "check"`, its `uuid`, `title`, `phase` and the task's
   `assignment_uuid`) or an open row to close first (`kind: "order"`, its
-  `uuid`, `label` and `project_uuid`).
+  `uuid`, `label` and `project_uuid`). An open row of a project the caller
+  cannot reach (`Projects.mask_refusals/2`) is only `kind` and
+  `project_uuid`: neither its title nor its uuid is told.
   """
   @spec refusal_reasons([map()]) :: [map()]
   def refusal_reasons(reasons) when is_list(reasons) do
@@ -407,6 +410,9 @@ defmodule PhoenixKitProjects.Web.Api.Json do
           phase: r.phase,
           assignment_uuid: r.assignment_uuid
         }
+
+      %{kind: :order, hidden: true} = r ->
+        %{kind: "order", project_uuid: r.project_uuid}
 
       %{kind: :order} = r ->
         %{kind: "order", uuid: r.uuid, label: r.label, project_uuid: r.project_uuid}
@@ -427,10 +433,26 @@ defmodule PhoenixKitProjects.Web.Api.Json do
   from `Ledger.totals_for_assignments/1`: pass the batch for a list, or
   nothing for one task. `outline` is the project's shape
   (`Outline.Api.info/1`), read once for a list; one task reads its own.
+  `checks` — the task's conditions (`Checks.list_many/1`'s list for it, `[]`
+  when it has none): pass it for every row of a list; one task reads its
+  own. A sub-project's row has none and reads nothing.
   """
-  @spec task(Assignment.t(), map() | nil, [map()] | nil, [String.t()] | nil, map() | nil) ::
-          map()
-  def task(%Assignment{} = a, totals \\ nil, labels \\ nil, interactions \\ nil, outline \\ nil) do
+  @spec task(
+          Assignment.t(),
+          map() | nil,
+          [map()] | nil,
+          [String.t()] | nil,
+          map() | nil,
+          [map()] | nil
+        ) :: map()
+  def task(
+        %Assignment{} = a,
+        totals \\ nil,
+        labels \\ nil,
+        interactions \\ nil,
+        outline \\ nil,
+        checks \\ nil
+      ) do
     totals =
       (totals || Map.get(Ledger.totals_for_assignments([a.uuid]), a.uuid))
       |> whole_totals()
@@ -488,11 +510,32 @@ defmodule PhoenixKitProjects.Web.Api.Json do
       interactions:
         if(may_read_interactions?(), do: interactions || interaction_uuids(a), else: []),
       library_task: library_task?(a),
+      checks: checks_json(a, checks),
       started_at: a.started_at,
       completed_at: a.completed_at,
       inserted_at: a.inserted_at,
       updated_at: a.updated_at
     }
+  end
+
+  # The conditions of a task as the API tells them: who ticked is a person's
+  # uuid or a key's, never both, and null while it is not ticked.
+  defp checks_json(%Assignment{child_project_uuid: uuid}, _checks) when is_binary(uuid), do: []
+
+  defp checks_json(%Assignment{uuid: uuid}, nil), do: checks_json(Checks.list(uuid))
+  defp checks_json(_a, checks), do: checks_json(checks)
+
+  defp checks_json(checks) do
+    for c <- checks do
+      %{
+        uuid: c.uuid,
+        phase: c.phase,
+        title: c.title,
+        checked_at: c.checked_at,
+        checked_by: c.checked_by_uuid,
+        checked_by_key: c.checked_by_key_uuid
+      }
+    end
   end
 
   @doc """
@@ -538,7 +581,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
 
   @doc """
   Reads the pictures of every description in `assignments` in one go, for
-  the `task/5` calls of a list that follow (a read per row otherwise).
+  the `task/6` calls of a list that follow (a read per row otherwise).
   """
   @spec prefetch_images([Assignment.t()]) :: :ok
   def prefetch_images(assignments) when is_list(assignments) do

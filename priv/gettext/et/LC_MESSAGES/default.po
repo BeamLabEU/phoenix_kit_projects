@@ -11411,3 +11411,113 @@ msgstr "Märgi kõigepealt tingimused tehtuks: %{list}"
 #, elixir-autogen, elixir-format
 msgid "Close these first: %{list}"
 msgstr "Lõpeta kõigepealt need: %{list}"
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "Close the previous step outside this project first."
+msgstr "Sulge kõigepealt eelmine samm, mis on väljaspool seda projekti."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Before it is closed"
+msgstr "Enne sulgemist"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Before it starts"
+msgstr "Enne algust"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Condition"
+msgstr "Tingimus"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions"
+msgstr "Tingimused"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions: %{done} of %{all} ticked"
+msgstr "Tingimused: %{done} / %{all} tehtud"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "conditions %{done}/%{all}"
+msgstr "tingimused %{done}/%{all}"
+
+#: lib/phoenix_kit_projects/web/task_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Copied, unticked, into every task made from this one."
+msgstr "Kopeeritakse märkimata kujul igasse sellest tehtud ülesandesse."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Could not save the tick."
+msgstr "Märget ei õnnestunud salvestada."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move down"
+msgstr "Liiguta alla"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move up"
+msgstr "Liiguta üles"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move to “before it is closed”"
+msgstr "Teisalda lahtrisse „Enne sulgemist“"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move to “before it starts”"
+msgstr "Teisalda lahtrisse „Enne algust“"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "New condition"
+msgstr "Uus tingimus"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The conditions of a template are not ticked: they are ticked in a project."
+msgstr "Malli tingimusi ei märgita tehtuks: need märgitakse projektis."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The task has changed since this page was opened. Reload it and try again."
+msgstr "Ülesanne on pärast selle lehe avamist muutunud. Laadi leht uuesti ja proovi uuesti."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The task is done: its conditions can no longer be changed. Reopen it first."
+msgstr "Ülesanne on tehtud: selle tingimusi enam muuta ei saa. Ava see kõigepealt uuesti."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "What must be ticked before the task starts and before it is closed."
+msgstr "Mis peab olema tehtuks märgitud enne ülesande algust ja enne selle sulgemist."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "%{who}, %{when}"
+msgstr "%{who}, %{when}"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "A sub-project has no conditions of its own."
+msgstr "Alamprojektil pole oma tingimusi."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Save the changed conditions first, then close the task."
+msgstr "Salvesta kõigepealt muudetud tingimused ja sulge ülesanne alles seejärel."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Save to tick"
+msgstr "Märkimiseks salvesta"

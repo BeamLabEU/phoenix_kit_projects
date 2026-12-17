@@ -53,6 +53,54 @@ defmodule PhoenixKitProjects.Web.RefusalLiveTest do
   defp failed_entries(uuid),
     do: Enum.filter(list_activities(), &(&1.resource_uuid == uuid and &1.mode == "failed"))
 
+  describe "a blocker in a project the viewer cannot open" do
+    setup ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+      gate = task!(ctx.project, "Gate")
+
+      {:ok, %{child_project: child, assignment: link}} =
+        Projects.create_subproject(ctx.project.uuid, %{"name" => "Kid"})
+
+      {:ok, _} = Projects.start_project(child)
+      inner = task!(child, "Inner")
+      {:ok, _} = Projects.add_dependency(link.uuid, gate.uuid)
+
+      {:ok, user} =
+        Auth.register_user(%{
+          "email" => "kid-only-#{System.unique_integer([:positive])}@example.com",
+          "password" => "ValidPassword123!"
+        })
+
+      {:ok, _} = PhoenixKitProjects.Members.add_member(child, user.uuid, role: "member")
+
+      %{
+        child: child,
+        inner: inner,
+        member_scope: fake_scope(user_uuid: user.uuid, permissions: ["projects"])
+      }
+    end
+
+    test "the member of the sub-project alone is not told the title of the row above", ctx do
+      conn = put_test_scope(ctx.conn, ctx.member_scope)
+      {:ok, view, _} = live(conn, "/en/admin/projects/#{ctx.child.uuid}")
+
+      html = render_click(view, "start_task", %{"uuid" => ctx.inner.uuid})
+
+      assert html =~ "outside this project"
+      refute html =~ "Gate"
+      assert status(ctx.inner) == "todo"
+    end
+
+    test "the twin: someone who runs the project above is told its title", ctx do
+      {:ok, view, _} = live(ctx.conn, "/en/admin/projects/#{ctx.child.uuid}")
+
+      html = render_click(view, "start_task", %{"uuid" => ctx.inner.uuid})
+
+      assert html =~ "Close these first"
+      assert html =~ "Gate"
+    end
+  end
+
   describe "start" do
     test "start_task: the reason is said, the task stays, no failed line", ctx do
       a = task!(ctx.project, "Measure", [c("start", "Keys")])

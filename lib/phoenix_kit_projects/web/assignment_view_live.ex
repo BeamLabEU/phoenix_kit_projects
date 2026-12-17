@@ -34,6 +34,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     Assignees,
     Attachments,
     Authz,
+    Checks,
     Extensions,
     Features,
     L10n,
@@ -171,7 +172,12 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     files =
       if project.is_template, do: [], else: Attachments.list_task_files(a.uuid, inline: false)
 
+    checks = Checks.list(a.uuid)
+
     assign(socket,
+      checks: checks,
+      check_names: Checks.names(checks),
+      checks_closed?: Checks.closed?(a),
       files: files,
       file_urls: Attachments.download_urls(Enum.map(files, & &1.file)),
       fx: fx,
@@ -292,6 +298,20 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp may_edit_now?(_socket), do: false
 
+  # `may_step?/4` against the project and the task as stored now.
+  defp may_step_now?(
+         %{assigns: %{project: %Project{uuid: uuid}, assignment: %{uuid: a_uuid}}} = socket
+       ) do
+    with %Project{} = project <- Projects.get_project(uuid),
+         %Assignment{} = a <- Projects.get_assignment(a_uuid) do
+      may_step?(Features.gates(project), project, socket.assigns[:phoenix_kit_current_scope], a)
+    else
+      _ -> false
+    end
+  end
+
+  defp may_step_now?(_socket), do: false
+
   defp requested_tab(params, session) do
     tab = (is_map(params) && params["tab"]) || Map.get(session, "tab")
     if tab in ~w(comments history notes), do: tab
@@ -394,6 +414,41 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     if step in ~w(start_task reopen make_idle),
       do: {:noreply, socket},
       else: {:noreply, WebHelpers.close_or_navigate(socket, project_path(socket))}
+  end
+
+  # A condition ticked here (or taken back): for the task this window shows,
+  # by someone who may move it: `:update_status` on this task, asked again
+  # here of the task and project as stored now (what the window showed may
+  # be old). No page runs it, so this works with or without one under the
+  # drawer; a condition of another task answers `:stale` and nothing is
+  # written.
+  def handle_event(
+        event,
+        %{"check_uuid" => check_uuid},
+        %{assigns: %{assignment: %{uuid: uuid}}} = socket
+      )
+      when event in ~w(tick_check untick_check) do
+    if may_step_now?(socket) do
+      opts = [assignment_uuid: uuid, actor_uuid: Activity.actor_uuid(socket)]
+
+      result =
+        if event == "tick_check",
+          do: Checks.tick(check_uuid, opts),
+          else: Checks.untick(check_uuid, opts)
+
+      case result do
+        {:ok, _check} ->
+          {:noreply, reload(socket)}
+
+        {:error, reason} when is_atom(reason) ->
+          {:noreply, put_flash(socket, :error, Checks.error_message(reason))}
+
+        {:error, _changeset} ->
+          {:noreply, put_flash(socket, :error, gettext("Could not save the tick."))}
+      end
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_event("activity_tab", %{"tab" => tab}, socket)
@@ -784,6 +839,24 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
             >
               {if @desc_open?, do: gettext("Show less"), else: gettext("Show more")}
             </button>
+          </section>
+
+          <%!-- The conditions: ticked here by whoever may move the task. --%>
+          <section
+            :if={@checks != []}
+            id={"task-view-checks-#{@assignment.uuid}"}
+            class="flex flex-col gap-2"
+          >
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+              {gettext("Conditions")}
+            </h3>
+            <.check_blocks
+              id={"task-view-check-lists-#{@assignment.uuid}"}
+              row_uuid={@assignment.uuid}
+              checks={@checks}
+              names={@check_names}
+              can_tick?={@can_step? and not @checks_closed?}
+            />
           </section>
 
           <%!-- The files added to the task, to look at or download. Only

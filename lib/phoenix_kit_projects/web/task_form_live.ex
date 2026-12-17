@@ -28,6 +28,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   import PhoenixKitProjects.Web.Components.DescriptionEditor,
     only: [description_editor: 1, description_value: 4]
 
+  alias PhoenixKitProjects.Web.CheckDraft
   alias PhoenixKitProjects.Web.Crumbs
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
 
@@ -59,6 +60,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       |> WebHelpers.assign_embed_user(session)
       |> WebHelpers.attach_open_embed_hook()
       |> apply_action_if_allowed(live_action, resolved_params)
+      |> assign_checks()
       |> assign_assignee_picker()
       |> assign_ai_translate()
       |> assign(dirty?: false)
@@ -98,6 +100,18 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       |> put_flash(:error, no_permission())
       |> WebHelpers.close_or_navigate(Paths.tasks())
     end
+  end
+
+  # The task's default conditions, held in the form until Save
+  # (`Web.CheckDraft`): the section edits the list, the save sends it whole.
+  defp assign_checks(socket) do
+    draft =
+      case socket.assigns do
+        %{live_action: :edit, task: %Task{checks: checks}} -> CheckDraft.from_defaults(checks)
+        _ -> []
+      end
+
+    assign(socket, check_draft: draft, check_seq: 0)
   end
 
   defp can_manage?(socket), do: Authz.manage_library?(socket.assigns[:phoenix_kit_current_scope])
@@ -300,6 +314,26 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
     end
   end
 
+  # The conditions' boxes (outside the form, `checks_forms/1`): the held list.
+  def handle_event(event, params, socket)
+      when event in ~w(check_add check_titles check_remove check_move) do
+    case CheckDraft.handle(event, params, socket.assigns.check_draft) do
+      {:ok, draft} ->
+        added? = length(draft) > length(socket.assigns.check_draft)
+
+        {:noreply,
+         socket
+         |> assign(
+           check_draft: draft,
+           check_seq: socket.assigns.check_seq + if(added?, do: 1, else: 0)
+         )
+         |> WebHelpers.mark_dirty()}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   def handle_event("cancel", _params, socket) do
     {:noreply, WebHelpers.close_or_navigate(socket, Paths.tasks())}
   end
@@ -317,6 +351,9 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
         attrs
         |> merge_attrs(socket)
         |> AssigneeField.vet_posted(socket.assigns.task)
+        # The list as held, whole: the form posts no field of it, and one
+        # emptied would post nothing at all.
+        |> Map.put("checks", CheckDraft.items(socket.assigns.check_draft))
 
       save(socket, socket.assigns.live_action, attrs)
     else
@@ -669,6 +706,15 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
               source={@assignee_source}
               viewer_uuid={@assignee_viewer_uuid}
             />
+
+            <%!-- What must be ticked before a task made from this one starts
+                 and before it is closed: copied, unticked, into each row. --%>
+            <.checks_editor
+              dom="task"
+              draft={@check_draft}
+              seq={@check_seq}
+              hint={gettext("Copied, unticked, into every task made from this one.")}
+            />
           </div>
         </div>
 
@@ -739,6 +785,9 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
           </:cancel>
         </.form_actions>
       </.form>
+
+      <%!-- Owns the conditions' boxes drawn inside the form above. --%>
+      <.checks_forms dom="task" />
 
       <%!-- Modal lives outside the form — see project_form_live.ex. --%>
       <.ai_translate_modal ai_translate={FormGlue.ai_translate_config(assigns)} />

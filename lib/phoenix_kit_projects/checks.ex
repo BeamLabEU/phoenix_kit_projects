@@ -41,6 +41,8 @@ defmodule PhoenixKitProjects.Checks do
   import Ecto.Query
 
   alias PhoenixKit.RepoHelper
+  alias PhoenixKit.Users.Auth
+  alias PhoenixKit.Users.Auth.User
   alias PhoenixKitProjects.Activity
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, AssignmentCheck, Project, Task}
@@ -57,8 +59,15 @@ defmodule PhoenixKitProjects.Checks do
   @spec limit() :: pos_integer()
   def limit, do: @limit
 
-  @doc "What a person is told when a list of conditions is refused (`:limit`, `:invalid`)."
-  @spec error_message(:limit | :invalid) :: String.t()
+  @typedoc "What `replace/3`, `tick/2` and `untick/2` refuse a person with."
+  @type refusal :: :limit | :invalid | :closed | :template | :not_a_task | :stale | :not_found
+
+  @doc """
+  What a person is told when a write of conditions is refused: a list
+  (`:limit`, `:invalid`), the task's state (`:closed`, `:template`,
+  `:not_a_task`) or a screen that is old (`:stale`, `:not_found`).
+  """
+  @spec error_message(refusal()) :: String.t()
   def error_message(:limit),
     do: gettext("at most %{count} conditions are allowed", count: @limit)
 
@@ -67,6 +76,18 @@ defmodule PhoenixKitProjects.Checks do
       gettext("every condition needs a phase and a text of 1 to %{count} characters",
         count: AssignmentCheck.title_max()
       )
+
+  def error_message(:closed),
+    do: gettext("The task is done: its conditions can no longer be changed. Reopen it first.")
+
+  def error_message(:template),
+    do: gettext("The conditions of a template are not ticked: they are ticked in a project.")
+
+  def error_message(:not_a_task),
+    do: gettext("A sub-project has no conditions of its own.")
+
+  def error_message(reason) when reason in [:stale, :not_found],
+    do: gettext("The task has changed since this page was opened. Reload it and try again.")
 
   # ── Reads ───────────────────────────────────────────────────────────
 
@@ -129,6 +150,24 @@ defmodule PhoenixKitProjects.Checks do
     |> ordered()
     |> repo().all()
     |> Enum.group_by(& &1.assignment_uuid)
+  end
+
+  @doc """
+  Who ticked, as a person's name: `%{user_uuid => name}` for the people
+  behind the ticks of `checks`, in one read. A person who is gone, and an
+  API key, are not keys: the caller says "someone".
+  """
+  @spec names([AssignmentCheck.t()]) :: %{binary() => String.t()}
+  def names(checks) when is_list(checks) do
+    case for(c <- checks, is_binary(c.checked_by_uuid), uniq: true, do: c.checked_by_uuid) do
+      [] ->
+        %{}
+
+      uuids ->
+        uuids
+        |> Auth.get_users_by_uuids()
+        |> Map.new(&{&1.uuid, User.display_name(&1)})
+    end
   end
 
   defp ordered(query),
@@ -675,10 +714,40 @@ defmodule PhoenixKitProjects.Checks do
 
   # ── States ──────────────────────────────────────────────────────────
 
-  # The row is done, or a task above it is.
-  defp closed?(%Assignment{status: "done"}), do: true
-  defp closed?(%Assignment{parent_uuid: nil}), do: false
-  defp closed?(%Assignment{parent_uuid: parent}), do: ancestor_done?(parent, @max_ancestor_hops)
+  @doc """
+  Whether the task is closed to its conditions: it is done, or a task above
+  it is (`{:error, :closed}`). Read as it is stored now.
+  """
+  @spec closed?(Assignment.t()) :: boolean()
+  def closed?(%Assignment{status: "done"}), do: true
+  def closed?(%Assignment{parent_uuid: nil}), do: false
+  def closed?(%Assignment{parent_uuid: parent}), do: ancestor_done?(parent, @max_ancestor_hops)
+
+  @doc """
+  The uuids of the rows that are closed to their conditions among `rows`
+  (done, or under a done row of the same list), for a page that draws many
+  rows without a read for each.
+  """
+  @spec closed_uuids([Assignment.t()]) :: MapSet.t(binary())
+  def closed_uuids(rows) when is_list(rows) do
+    by_uuid = Map.new(rows, &{&1.uuid, &1})
+
+    for row <- rows,
+        closed_in?(row, by_uuid, @max_ancestor_hops),
+        into: MapSet.new(),
+        do: row.uuid
+  end
+
+  defp closed_in?(_row, _by_uuid, 0), do: false
+  defp closed_in?(%{status: "done"}, _by_uuid, _hops), do: true
+  defp closed_in?(%{parent_uuid: nil}, _by_uuid, _hops), do: false
+
+  defp closed_in?(%{parent_uuid: parent}, by_uuid, hops) do
+    case Map.fetch(by_uuid, parent) do
+      {:ok, above} -> closed_in?(above, by_uuid, hops - 1)
+      :error -> false
+    end
+  end
 
   defp ancestor_done?(_uuid, 0), do: false
 

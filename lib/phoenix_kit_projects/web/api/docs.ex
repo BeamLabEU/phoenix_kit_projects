@@ -1418,7 +1418,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     {409, "invalid_transition",
      "The task cannot move from its current status to the one asked; `details.allowed_transitions` lists what it can do. Reload the task, then pick one of those."},
     {409, "refused",
-     "The task is kept where it is: a condition of it is not ticked yet, or — in a project that keeps a strict order — something it waits on is still open. `details.reasons` lists each as `{kind: \"check\", uuid, title, phase, assignment_uuid}` or `{kind: \"order\", uuid, label, project_uuid}`. Nothing was changed; do not retry until a person has ticked the conditions and the open tasks are closed."},
+     "The task is kept where it is: a condition of it is not ticked yet, or — in a project that keeps a strict order — something it waits on is still open. `details.reasons` lists each as `{kind: \"check\", uuid, title, phase, assignment_uuid}` or `{kind: \"order\", uuid, label, project_uuid}`; an open task of a project the key cannot reach is only `{kind: \"order\", project_uuid}` (its title and uuid are not told, and `message` says \"the previous step outside this project\"). Nothing was changed; do not retry until a person has ticked the conditions and the open tasks are closed."},
     {409, "library_task",
      "Title and description of a shared library task are edited in the library, not here."},
     {409, "in_progress",
@@ -1810,7 +1810,10 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     Plus `waiting_on`, `origin`, `start_date`, `end_date`, `overdue`, `labels` (names), `parent_task` (the ref of the task it sits under, or null), `depth` (0 at the top level), `subtasks` (`{done, total}` over the tasks at the bottom of its branch; zeros when nothing is under it), `created_by` and
     `started_by` (`{person, key}` uuids - null for a person's own doing), `words_by` (`{key}` when
     an API key wrote the title and description last, `{person: true}` otherwise), `interactions`
-    (the client interactions it links), `updated_at`; on a `subproject` row, `subproject`
+    (the client interactions it links), `checks` (the task's conditions, "before it starts" first, each in its order:
+    `{uuid, phase: start | finish, title, checked_at, checked_by, checked_by_key}` — `checked_*` are null until it is
+    ticked; `checked_by` is the person who ticked it, `checked_by_key` the API key the tick came through; conditions
+    are read-only over this API; always `[]` on a `subproject` row), `updated_at`; on a `subproject` row, `subproject`
     (`{completion, caught_up, caught_up_since, completed_at}` of the nested project - an ongoing
     child reads in_progress at 100% when caught up, this says so).
     `GET /tasks/{id}` adds `subtask_refs` (the tasks directly under it, in order), `direction` (the latest redirect, or null), `last_outcome`,
@@ -1916,6 +1919,20 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
               task_uuid: %{type: ["string", "null"], format: "uuid"},
               child_project_uuid: %{type: ["string", "null"], format: "uuid"},
               library_task: %{type: "boolean"},
+              checks: %{
+                type: "array",
+                items: %{
+                  type: "object",
+                  properties: %{
+                    uuid: %{type: "string", format: "uuid"},
+                    phase: %{type: "string", enum: ["start", "finish"]},
+                    title: %{type: "string"},
+                    checked_at: %{type: ["string", "null"], format: "date-time"},
+                    checked_by: %{type: ["string", "null"], format: "uuid"},
+                    checked_by_key: %{type: ["string", "null"], format: "uuid"}
+                  }
+                }
+              },
               completed_at: %{type: ["string", "null"], format: "date-time"},
               inserted_at: %{type: "string", format: "date-time"},
               updated_at: %{type: "string", format: "date-time"}

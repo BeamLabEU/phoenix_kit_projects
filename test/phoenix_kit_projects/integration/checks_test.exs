@@ -758,4 +758,51 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
                Checks.list(a.uuid)
     end
   end
+
+  describe "what a screen asks of the list" do
+    test "names: who ticked, in one read; a key's tick and nobody are not names", ctx do
+      a = row!(ctx.project, [c("start", "A"), c("start", "B"), c("finish", "C")])
+      [one, two, three] = Checks.list(a.uuid)
+      {:ok, _} = Checks.tick(one.uuid, assignment_uuid: a.uuid, actor_uuid: ctx.user.uuid)
+      {:ok, _} = Checks.tick(two.uuid, assignment_uuid: a.uuid, key_uuid: Ecto.UUID.generate())
+
+      {names, reads} =
+        PhoenixKitProjects.QueryCounter.count(fn -> Checks.names(Checks.list(a.uuid)) end)
+
+      assert Map.keys(names) == [ctx.user.uuid]
+      assert is_binary(names[ctx.user.uuid])
+      assert three.checked_at == nil
+      # The list, then the people: not one read per tick.
+      assert reads == 2
+      assert Checks.names([]) == %{}
+    end
+
+    test "closed?: a done task, and a task under one, are closed; an open one is not", ctx do
+      parent = row!(ctx.project, [])
+      child = row!(ctx.project, [])
+      {:ok, _} = Outline.move(Projects.get_assignment(child.uuid), parent.uuid, :last)
+
+      refute Checks.closed?(Projects.get_assignment(child.uuid))
+
+      {:ok, _} = Projects.update_assignment_status(parent, %{"status" => "done"})
+      assert Checks.closed?(Projects.get_assignment(parent.uuid))
+      assert Checks.closed?(Projects.get_assignment(child.uuid))
+    end
+
+    test "closed_uuids: the same answer for a whole page, with no read", ctx do
+      parent = row!(ctx.project, [])
+      child = row!(ctx.project, [])
+      other = row!(ctx.project, [])
+      {:ok, _} = Outline.move(Projects.get_assignment(child.uuid), parent.uuid, :last)
+      {:ok, _} = Projects.update_assignment_status(parent, %{"status" => "done"})
+      rows = Projects.list_assignments(ctx.project.uuid)
+
+      {closed, reads} =
+        PhoenixKitProjects.QueryCounter.count(fn -> Checks.closed_uuids(rows) end)
+
+      assert closed == MapSet.new([parent.uuid, child.uuid])
+      refute MapSet.member?(closed, other.uuid)
+      assert reads == 0
+    end
+  end
 end

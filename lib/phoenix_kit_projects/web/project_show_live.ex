@@ -65,6 +65,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     Activity,
     Assignees,
     Authz,
+    Checks,
     Extensions,
     Features,
     Gate,
@@ -435,6 +436,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               review_selected: nil,
               subproject_summaries: %{},
               subproject_child_tasks: %{},
+              # The rows' conditions (`load_checks/4`) and the rows whose list is open.
+              check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
+              checks_open: MapSet.new(),
               move_locks: %{},
               # Work-ledger state (Step 10): totals strip + per-task logged
               # chips, filled by load_ledger/1 below (nil/empty when the
@@ -615,6 +619,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       expanded_subprojects: MapSet.new(),
       subproject_summaries: %{},
       subproject_child_tasks: %{},
+      check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
+      checks_open: MapSet.new(),
       move_locks: %{},
       ledger_totals: nil,
       ledger_minutes: %{},
@@ -1070,6 +1076,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         below_counts(assignments ++ Enum.flat_map(Map.values(subproject_child_tasks), & &1)),
       move_locks: load_move_locks(socket.assigns.project, assignments)
     )
+    |> load_checks()
     |> assign_pending_reviews(project_uuid)
     |> apply_list_lens()
     |> OutlineList.assign_outline()
@@ -1526,10 +1533,15 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # `:refusal` assign: the typed list's tick (`outline_tick`) answers its
   # browser with it, so the box goes back.
   defp refuse(socket, reasons) when is_list(reasons),
-    do: refuse(socket, Projects.refusal_text(reasons))
+    do: refuse(socket, refusal_text(socket, reasons))
 
   defp refuse(socket, message) when is_binary(message),
     do: {:error, assign(socket, refusal: message), message}
+
+  # What a refusal says to this viewer: a row of a project they cannot open
+  # is not named.
+  defp refusal_text(socket, reasons),
+    do: Projects.refusal_text(reasons, socket.assigns[:phoenix_kit_current_scope])
 
   # A step the person may not take, or the page does not offer: the same
   # answer for the typed list.
@@ -2690,6 +2702,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # a task with subtasks, folded or not, and whether its title takes the
   # cursor (a row just added). Nil on rows drawn outside the list.
   attr(:ol, :map, default: nil)
+  # The rows' conditions (`load_checks/4`) and the rows whose list is open;
+  # nil where a caller draws no conditions.
+  attr(:ck, :map, default: nil)
+  attr(:ck_open, :any, default: MapSet.new())
 
   defp task_body(assigns) do
     ~H"""
@@ -2943,6 +2959,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                feature-gated via @fx (Step 4 enforcement threading). --%>
           <div class="flex flex-wrap items-center gap-2 text-xs">
               <.row_status a={@a} fx={@fx} is_template={@is_template} />
+              <.check_counter
+                :if={@ck}
+                id={"check-counter-#{@a.uuid}"}
+                row_uuid={@a.uuid}
+                checks={Map.get(@ck.rows, @a.uuid, [])}
+                open?={MapSet.member?(@ck_open, @a.uuid)}
+              />
               <%!-- Work that started and then had something before it
                    reopened is ON HOLD — derived, never stored: it clears
                    itself when what it waits on is done again. Beside the
@@ -3135,6 +3158,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               </span>
             <% end %>
           </div>
+
+          <%!-- The conditions, when the row's counter is open: who ticked and
+               when, a big tick to press. --%>
+          <.check_blocks
+            :if={@ck && MapSet.member?(@ck_open, @a.uuid)}
+            id={"checks-#{@a.uuid}"}
+            row_uuid={@a.uuid}
+            checks={Map.get(@ck.rows, @a.uuid, [])}
+            names={@ck.names}
+            can_tick?={
+              @fx[:tasks] != false and MapSet.member?(@ck.tickable, @a.uuid) and
+                not MapSet.member?(@ck.closed, @a.uuid)
+            }
+            class="mt-1"
+          />
       </div>
         </div>
     """
@@ -3550,6 +3588,85 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> MapSet.new()
   end
 
+  # The conditions of every row the page draws (its own and the expanded
+  # sub-projects' tasks), in one read, with who ticked them, which rows are
+  # closed to them and which the viewer may tick (`:update_status`: the
+  # project's floor, else the row's own grant to its assignee).
+  defp load_checks(socket) do
+    %{assignments: assignments, subproject_child_tasks: child_tasks} = socket.assigns
+    child_rows = Enum.flat_map(Map.values(child_tasks), & &1)
+    rows = Enum.reject(assignments ++ child_rows, &Assignment.subproject?/1)
+
+    if rows == [],
+      do: assign(socket, check_view: no_checks()),
+      else: assign_checks(socket, rows)
+  end
+
+  defp no_checks, do: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()}
+
+  defp assign_checks(socket, rows) do
+    %{assignments: assignments, subproject_child_tasks: child_tasks} = socket.assigns
+    expanded = socket.assigns[:expanded_subprojects] || MapSet.new()
+
+    by_row = rows |> Enum.map(& &1.uuid) |> Checks.list_many()
+    with_checks = Enum.filter(rows, &Map.has_key?(by_row, &1.uuid))
+
+    projects =
+      Map.new(
+        [{socket.assigns.project.uuid, socket.assigns.project}] ++
+          for(
+            %{child_project: %Project{} = child, uuid: uuid} <- assignments,
+            MapSet.member?(expanded, uuid),
+            do: {child.uuid, child}
+          )
+      )
+
+    assign(socket,
+      check_view: %{
+        rows: by_row,
+        names: by_row |> Map.values() |> List.flatten() |> Checks.names(),
+        closed:
+          Enum.reduce(
+            [assignments | Map.values(child_tasks)],
+            MapSet.new(),
+            &MapSet.union(&2, Checks.closed_uuids(&1))
+          ),
+        tickable: tickable_rows(socket, with_checks, projects)
+      }
+    )
+  end
+
+  # What the event interceptor will answer, asked in advance: a row of this
+  # project by the page project's floor and the row's own assignee; a task of
+  # an expanded sub-project by BOTH this project's floor (no record) and the
+  # sub-project's own rules. The project's answer is read once per project,
+  # the assignees of all its rows together (`Authz.can_each/4`).
+  defp tickable_rows(_socket, [], _projects), do: MapSet.new()
+
+  defp tickable_rows(socket, rows, projects) do
+    scope = socket.assigns[:phoenix_kit_current_scope]
+    page = socket.assigns.project
+
+    page_ok? =
+      Enum.any?(rows, &(&1.project_uuid != page.uuid)) and
+        Authz.can?(scope, page, :update_status)
+
+    rows
+    |> Enum.group_by(& &1.project_uuid)
+    |> Enum.flat_map(fn {project_uuid, group} ->
+      case Map.get(projects, project_uuid) do
+        %Project{} = project when project.is_template in [false, nil] ->
+          if project_uuid == page.uuid or page_ok?,
+            do: Authz.can_each(scope, project, :update_status, group),
+            else: []
+
+        _ ->
+          []
+      end
+    end)
+    |> MapSet.new()
+  end
+
   defp open_deps_up(nil, _parents, _deps, _depth), do: []
   defp open_deps_up(_uuid, _parents, _deps, depth) when depth > 100, do: []
 
@@ -3626,6 +3743,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # otherwise refuse every Cancel, Escape and backdrop click.
   @gated_events %{
     "set_status" => :tasks,
+    # A condition's tick: a step of the task, under the tasks extension.
+    "tick_check" => :tasks,
+    "untick_check" => :tasks,
     "complete" => :tasks,
     "next_up_confirm" => :tasks,
     "make_ready" => :tasks,
@@ -3679,6 +3799,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # or already guard themselves with a record — see :log_time below.
   @event_actions %{
     "set_status" => :update_status,
+    "tick_check" => :update_status,
+    "untick_check" => :update_status,
     "complete" => :update_status,
     "next_up_confirm" => :update_status,
     "make_ready" => :update_status,
@@ -3727,13 +3849,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # their own task even when the floor is higher. Resolving the record
   # here (rather than passing nil) is what keeps "assignees can update
   # their own status" true through the interceptor.
-  @record_param_events ~w(set_status complete next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
+  @record_param_events ~w(set_status tick_check untick_check complete next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
                           update_progress toggle_tracking remove_assignment save_duration save_deadline
                           detach_subproject)
 
   @doc false
   # For the tests: the events checked against a record's own project.
   def __record_param_events__, do: @record_param_events
+
+  @doc false
+  # For the tests: the events that belong to a feature gate.
+  def __gated_events__, do: @gated_events
+
+  @doc false
+  # For the tests: the events checked against a project-level action.
+  def __event_actions__, do: @event_actions
 
   # The × on a "depends on" chip: it asks first (the boss, 2026-11-18 — a
   # silent removal left him not knowing what had happened), saying what
@@ -4029,6 +4159,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     else
       _ -> false
     end
+  end
+
+  defp tick_check(event, check_uuid, %Assignment{uuid: uuid}, socket) do
+    opts = [assignment_uuid: uuid, actor_uuid: Activity.actor_uuid(socket)]
+
+    if event == "tick_check",
+      do: Checks.tick(check_uuid, opts),
+      else: Checks.untick(check_uuid, opts)
   end
 
   defp record_param("board_move", %{"moved_id" => uuid}), do: uuid
@@ -4754,6 +4892,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                  held_by(child_tasks, Map.merge(socket.assigns.deps_by_assignment, child_deps))
                )
            )
+           |> load_checks()
            |> load_ledger()}
         end
 
@@ -4823,6 +4962,43 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       a ->
         do_update_progress(socket, a, parse_pct(pct_str))
     end
+  end
+
+  # A condition ticked (or the tick taken back). The row comes through
+  # `scoped_assignment/2` and the tick is written for THAT row: a condition of
+  # another task answers `:stale` and nothing is written (`Checks.tick/2`).
+  # Who may is `:update_status`, asked before this runs.
+  defp gated_handle_event(event, %{"uuid" => uuid, "check_uuid" => check_uuid}, socket)
+       when event in ~w(tick_check untick_check) do
+    with %Assignment{} = a <- scoped_assignment(socket, uuid),
+         {:ok, _check} <- tick_check(event, check_uuid, a, socket) do
+      {:noreply, load_assignments(socket)}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, Checks.error_message(:stale))}
+
+      {:error, reason} when is_atom(reason) ->
+        {:noreply, put_flash(socket, :error, Checks.error_message(reason))}
+
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, gettext("Could not save the tick."))}
+    end
+  end
+
+  defp gated_handle_event(event, _params, socket) when event in ~w(tick_check untick_check),
+    do: {:noreply, socket}
+
+  defp gated_handle_event("toggle_checks", %{"uuid" => uuid}, socket) do
+    open = socket.assigns.checks_open
+
+    open =
+      cond do
+        MapSet.member?(open, uuid) -> MapSet.delete(open, uuid)
+        Map.has_key?(socket.assigns.check_view.rows, uuid) -> MapSet.put(open, uuid)
+        true -> open
+      end
+
+    {:noreply, assign(socket, checks_open: open)}
   end
 
   defp gated_handle_event("toggle_tracking", %{"uuid" => uuid}, socket) do
@@ -5935,7 +6111,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       # drawn again at the value it had.
       {:error, {:refused, reasons}} ->
         {:noreply,
-         socket |> put_flash(:error, Projects.refusal_text(reasons)) |> load_assignments()}
+         socket |> put_flash(:error, refusal_text(socket, reasons)) |> load_assignments()}
 
       {:error, cs} ->
         Activity.log_failed(progress_action(attrs, a.status),
@@ -7850,6 +8026,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                       deps_by_assignment={@deps_by_assignment}
                                       held_by={@held_by}
                                       linked={@linked_uuids}
+                                      ck={@check_view}
+                                      ck_open={@checks_open}
                                     />
                                   </div>
                                 </div>
@@ -7893,6 +8071,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       deps_by_assignment={@deps_by_assignment}
                       held_by={@held_by}
                       linked={@linked_uuids}
+                      ck={@check_view}
+                      ck_open={@checks_open}
                     />
                   <% end %>
                 </div>

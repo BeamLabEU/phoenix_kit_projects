@@ -38,7 +38,7 @@ defmodule PhoenixKitProjects.Outline.Api do
 
   @doc """
   A project's accepted rows in outline order, read once, with the lookups a
-  list of task JSON needs. Pass it to `Json.task/5` for every row of a list;
+  list of task JSON needs. Pass it to `Json.task/6` for every row of a list;
   a single task builds its own.
   """
   @spec info(binary()) :: info()

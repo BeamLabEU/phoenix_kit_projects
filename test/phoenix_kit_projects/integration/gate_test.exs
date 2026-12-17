@@ -661,15 +661,103 @@ defmodule PhoenixKitProjects.Integration.GateTest do
         for t <- ~w(a b c d e f g),
             do: %{kind: :check, uuid: t, title: t, phase: "start", assignment_uuid: "x"}
 
-      text = Projects.refusal_text(checks)
+      text = Projects.refusal_text(checks, :unrestricted)
       assert text =~ "a, b, c, d, e"
       assert text =~ "+2"
       refute text =~ "f,"
 
       order = [%{kind: :order, uuid: "u", label: "Walls", project_uuid: "p"}]
-      assert Projects.refusal_text(order) =~ "Walls"
-      assert Projects.refusal_text(checks ++ order) =~ "Walls"
-      assert Projects.refusal_text([]) == ""
+      assert Projects.refusal_text(order, :unrestricted) =~ "Walls"
+      assert Projects.refusal_text(checks ++ order, :unrestricted) =~ "Walls"
+      assert Projects.refusal_text([], :unrestricted) == ""
+    end
+  end
+
+  describe "a blocker in a project the viewer cannot open" do
+    import PhoenixKitProjects.LiveCase, only: [fake_scope: 1]
+
+    alias PhoenixKit.Users.Auth
+    alias PhoenixKitProjects.Members
+
+    # `Inner`, in a sub-project, waits through its row in the parent for
+    # `Gate`, a row of the parent. The page of the sub-project is the one
+    # that says so.
+    setup do
+      parent = strict()
+      gate = row!(parent, "Gate")
+
+      {:ok, %{child_project: child, assignment: link}} =
+        Projects.create_subproject(parent.uuid, %{"name" => "Kid"})
+
+      {:ok, _} = Projects.start_project(child)
+      inner = row!(child, "Inner")
+      wait_on!(link, gate)
+
+      {:error, {:refused, reasons}} = start(inner)
+
+      {:ok, user} =
+        Auth.register_user(%{
+          "email" => "blocker-#{System.unique_integer([:positive])}@example.com",
+          "password" => "ValidPassword123!"
+        })
+
+      {:ok, _} = Members.add_member(child, user.uuid, role: "member")
+
+      %{
+        reasons: reasons,
+        gate: gate,
+        parent: parent,
+        in_kid: fake_scope(user_uuid: user.uuid, permissions: ["projects"]),
+        everywhere: fake_scope([])
+      }
+    end
+
+    test "named when the viewer may open that project, kept as it was", ctx do
+      assert [%{label: "Gate", uuid: uuid}] = Projects.mask_refusals(ctx.reasons, ctx.everywhere)
+      assert uuid == ctx.gate.uuid
+
+      assert Projects.refusal_text(ctx.reasons, ctx.everywhere) =~ "Gate"
+    end
+
+    test "not named when the viewer has no part in it: the words and the data say only where",
+         ctx do
+      assert [%{kind: :order, hidden: true, project_uuid: project} = masked] =
+               Projects.mask_refusals(ctx.reasons, ctx.in_kid)
+
+      assert project == ctx.parent.uuid
+      refute Map.has_key?(masked, :label)
+      refute Map.has_key?(masked, :uuid)
+
+      text = Projects.refusal_text(ctx.reasons, ctx.in_kid)
+      assert text =~ "outside this project"
+      refute text =~ "Gate"
+    end
+
+    test "with no viewer nobody is named; :unrestricted names everyone", ctx do
+      assert [%{hidden: true}] = Projects.mask_refusals(ctx.reasons, nil)
+      refute Projects.refusal_text(ctx.reasons, nil) =~ "Gate"
+      assert Projects.refusal_text(ctx.reasons, nil) =~ "outside this project"
+
+      assert Projects.mask_refusals(ctx.reasons, :unrestricted) == ctx.reasons
+      assert Projects.refusal_text(ctx.reasons, :unrestricted) =~ "Gate"
+    end
+
+    test "a function answers for what an API key reaches", ctx do
+      parent = ctx.parent.uuid
+
+      assert [%{hidden: true}] = Projects.mask_refusals(ctx.reasons, &(&1 != parent))
+      assert [%{label: "Gate"}] = Projects.mask_refusals(ctx.reasons, &(&1 == parent))
+    end
+
+    test "a condition and a blocker of the viewer's own project stay named", ctx do
+      check = %{kind: :check, uuid: "k", title: "Keys", phase: "start", assignment_uuid: "x"}
+      reasons = [check | ctx.reasons]
+      masked = Projects.mask_refusals(reasons, ctx.in_kid)
+
+      assert hd(masked) == check
+      text = Projects.refusal_text(reasons, ctx.in_kid)
+      assert text =~ "Keys"
+      assert text =~ "outside this project"
     end
   end
 end

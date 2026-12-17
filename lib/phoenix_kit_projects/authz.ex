@@ -471,6 +471,63 @@ defmodule PhoenixKitProjects.Authz do
   end
 
   @doc """
+  The rows among `rows` the subject may do `action` on, as a set of uuids —
+  what `can?/4` answers for each, without a read per row. The project's own
+  answer (admin override, role floor) is asked once; only when it is "no" do
+  the rows' own assignees decide (`:update_status` and `:log_time`: a task's
+  person may act on it), their accounts read for all rows together.
+  """
+  @spec can_each(term(), map() | nil, atom(), [map()]) :: MapSet.t(binary())
+  def can_each(_subject, _project, _action, []), do: MapSet.new()
+
+  def can_each(subject, project, action, rows) when is_atom(action) and is_list(rows) do
+    cond do
+      can?(subject, project, action) -> MapSet.new(rows, & &1.uuid)
+      action in [:update_status, :log_time] -> assigned_to_subject(subject, rows)
+      true -> MapSet.new()
+    end
+  end
+
+  defp assigned_to_subject(subject, rows) do
+    case subject_user_uuid(subject) do
+      user_uuid when is_binary(user_uuid) -> assigned_to(user_uuid, rows)
+      _ -> MapSet.new()
+    end
+  end
+
+  defp assigned_to(user_uuid, rows) do
+    persons_by_row =
+      rows
+      |> with_assignees()
+      |> Map.new(fn row ->
+        {row.uuid, for({"person", uuid} <- PhoenixKitProjects.AssigneeSet.keys(row), do: uuid)}
+      end)
+
+    accounts =
+      persons_by_row
+      |> Map.values()
+      |> List.flatten()
+      |> Enum.uniq()
+      |> PhoenixKitProjects.People.user_uuid_by_person()
+
+    for {row_uuid, persons} <- persons_by_row,
+        Enum.any?(persons, &(Map.get(accounts, &1) == user_uuid)),
+        into: MapSet.new(),
+        do: row_uuid
+  end
+
+  # The rows' assignee sets, read together for the rows that do not carry
+  # them (a row without them would read its own, one by one).
+  defp with_assignees(rows) do
+    {loaded, bare} =
+      Enum.split_with(rows, fn row ->
+        is_list(Map.get(row, :assignee_links)) or is_list(Map.get(row, :assignee_keys))
+      end)
+
+    loaded ++ PhoenixKitProjects.AssigneeSet.preload(bare)
+  end
+
+  @doc """
   May a principal holding `role` on `project` perform `action`? The floor
   check alone — no membership lookup, no relationship grant, no admin
   override — for a principal that IS its role: a project API key

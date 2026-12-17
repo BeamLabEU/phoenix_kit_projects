@@ -2875,7 +2875,7 @@ defmodule PhoenixKitProjects.Projects do
 
   # Recursively clones `src` (template or project) into a brand-new project:
   # copies its scalar fields, clones every assignment (tasks AND nested
-  # sub-projects, via `clone_assignments_in_tx/2`) and re-wires dependencies.
+  # sub-projects, via `clone_assignments_in_tx/3`) and re-wires dependencies.
   # `overrides` lets the caller flip `is_template` for the instantiated copy.
   # `clone_opts`: see `clone_assignments_in_tx/3`.
   defp deep_clone_project_in_tx(%Project{} = src, overrides, clone_opts) do
@@ -4552,6 +4552,10 @@ defmodule PhoenixKitProjects.Projects do
       # (`start_ongoing/1`); the blocks nested in it are not, as in the clone.
       {:ok, copy} = start_ongoing({:ok, copy})
 
+      # The copy's root is a new project, as `create_subproject/3`'s child is;
+      # the levels inside it are told by it, as a clone's are.
+      ProjectsPubSub.broadcast_project(:project_created, project_payload(copy))
+
       ProjectsPubSub.broadcast_assignment(:assignment_created, %{
         uuid: link.uuid,
         project_uuid: link.project_uuid
@@ -5882,7 +5886,7 @@ defmodule PhoenixKitProjects.Projects do
   is refused while the task's conditions are not ticked (those "before it
   starts"; both kinds for `done`) or, where the strict order acts, something
   it waits on is open: `{:error, {:refused, reasons}}` (`Gate`), nothing
-  written, and `refusal_text/1` says it. Closing a task judges the open
+  written, and `refusal_text/2` says it. Closing a task judges the open
   tasks under it too: they close with it.
   """
   @spec update_assignment_status(Assignment.t(), map(), keyword()) ::
@@ -6466,10 +6470,16 @@ defmodule PhoenixKitProjects.Projects do
   What a refusal (`{:refused, reasons}`, `Gate`) says to a person: the
   conditions still to tick, and the tasks still to close, each named (the
   first few). Not for the history: a refusal writes no line.
+
+  `viewer` (see `mask_refusals/2`) leaves out the name of an open task of a
+  project the viewer cannot open: "the previous step outside this project"
+  is said instead. `:unrestricted` says every name (reasons already masked,
+  or a caller with no viewer); no viewer (`nil`) names nobody.
   """
-  @spec refusal_text([Gate.reason()]) :: String.t()
-  def refusal_text(reasons) when is_list(reasons) do
-    {checks, order} = Enum.split_with(reasons, &(&1.kind == :check))
+  @spec refusal_text([Gate.reason()], term()) :: String.t()
+  def refusal_text(reasons, viewer) when is_list(reasons) do
+    {checks, order} = reasons |> mask_refusals(viewer) |> Enum.split_with(&(&1.kind == :check))
+    {hidden, order} = Enum.split_with(order, &Map.get(&1, :hidden, false))
 
     [
       refusal_part(checks, & &1.title, fn list ->
@@ -6477,10 +6487,54 @@ defmodule PhoenixKitProjects.Projects do
       end),
       refusal_part(order, &(&1.label || "?"), fn list ->
         gettext("Close these first: %{list}", list: list)
-      end)
+      end),
+      if(hidden != [], do: gettext("Close the previous step outside this project first."))
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" ")
+  end
+
+  @doc """
+  The reasons of a refusal as a viewer may be told them: an open task of a
+  project the viewer cannot open is not named — its reason keeps only its
+  `kind` and `project_uuid` and says `hidden: true`. What the viewer cannot
+  open is a parent's row above the project they work in: strict order
+  follows the links upwards, and the title of a row in a project they have
+  no part in is not theirs to read.
+
+  `viewer` is a scope (a person: may it `:view` that project) or a function
+  `project_uuid -> boolean` (an API key's reach); `nil` is no viewer and
+  names nobody. `:unrestricted` keeps every name — for a caller that has
+  masked the reasons already, or that has no viewer to protect. Each project
+  is asked once.
+  """
+  @spec mask_refusals([Gate.reason()], term()) :: [Gate.reason() | map()]
+  def mask_refusals(reasons, :unrestricted), do: reasons
+
+  def mask_refusals(reasons, viewer) when is_list(reasons) do
+    open =
+      for %{kind: :order, project_uuid: uuid} <- reasons, uniq: true, into: %{} do
+        {uuid, viewer_opens?(viewer, uuid)}
+      end
+
+    Enum.map(reasons, fn
+      %{kind: :order, project_uuid: uuid} = reason ->
+        if Map.fetch!(open, uuid),
+          do: reason,
+          else: %{kind: :order, project_uuid: uuid, hidden: true}
+
+      reason ->
+        reason
+    end)
+  end
+
+  defp viewer_opens?(fun, uuid) when is_function(fun, 1), do: fun.(uuid) == true
+
+  defp viewer_opens?(scope, uuid) do
+    case get_project(uuid) do
+      %Project{} = project -> PhoenixKitProjects.Authz.can?(scope, project, :view)
+      _ -> false
+    end
   end
 
   defp refusal_part([], _name, _text), do: nil

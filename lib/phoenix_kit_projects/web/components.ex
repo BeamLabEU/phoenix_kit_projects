@@ -31,6 +31,10 @@ defmodule PhoenixKitProjects.Web.Components do
       import PhoenixKitProjects.Web.Components.QuickAddComposer
       import PhoenixKitProjects.Web.Components.ApiTokenModal
       import PhoenixKitProjects.Web.Components.RefChip
+      # A task's conditions: the row's counter, the two ticked lists, the form's section.
+      import PhoenixKitProjects.Web.Components.CheckList,
+        only: [check_counter: 1, check_blocks: 1, checks_editor: 1, checks_forms: 1]
+
       # Who has a task, as profile pictures (a stack for a team).
       import PhoenixKitProjects.Web.Components.AssigneeFaces
       # A destructive action that asks through core's confirm modal.

@@ -11,8 +11,10 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
   # one for the whole site.
   use PhoenixKitProjects.DataCase, async: false
 
+  import PhoenixKitProjects.LiveCase, only: [fake_scope: 1]
+
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.{Checks, Extensions, Features, History, Members, Projects}
+  alias PhoenixKitProjects.{Authz, Checks, Extensions, Features, History, Members, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.QueryCounter
   alias PhoenixKitProjects.Schemas.{AssignmentCheck, Project, ProjectMember}
@@ -277,6 +279,24 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
       assert members_of(projects) |> Enum.map(& &1.user_uuid) |> Enum.uniq() == [actor.uuid]
     end
 
+    test "the inserter may start a row in the copy; someone who is not in it may not", %{
+      actor: actor
+    } do
+      stranger = user!("stranger")
+      template = fixture_template()
+      row!(template, "Plain")
+      target = fixture_project()
+      {:ok, _} = Projects.start_project(target)
+
+      {copy, _} = copy!(target, template, actor_uuid: actor.uuid)
+
+      [m] = rows_of(copy)
+      scope = fn user -> fake_scope(user_uuid: user.uuid, permissions: ["projects"]) end
+
+      assert Authz.can?(scope.(actor), copy, :update_status, m)
+      refute Authz.can?(scope.(stranger), copy, :update_status, m)
+    end
+
     test "no actor, no seat" do
       %{template: src} = build_template()
       target = fixture_project()
@@ -424,7 +444,7 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
       for n <- nested, do: assert(is_nil(n.started_at))
     end
 
-    test "a copy under a manual template-made target does not start in a template" do
+    test "an ongoing block copied into a template is not started there" do
       %{template: src} =
         build_template(%{"settings" => Map.put(full_settings(), "completion", "manual")})
 
@@ -518,7 +538,7 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
              ) == 5
     end
 
-    test "no one's conditions are read as a refusal by the copy's own rows" do
+    test "the copy's rows are held back by their conditions, which come unticked" do
       %{template: src} = build_template()
       target = fixture_project()
       {:ok, _} = Projects.start_project(target)
@@ -529,6 +549,23 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
 
       assert {:error, {:refused, [_ | _]}} =
                Projects.update_assignment_status(m, %{status: "in_progress"})
+    end
+
+    test "the twin: with the copy's conditions ticked the same row starts" do
+      %{template: src} = build_template()
+      target = fixture_project()
+      {:ok, _} = Projects.start_project(target)
+
+      {copy, _} = copy!(target, src)
+
+      [m | _] = rows_of(copy)
+
+      for k <- Checks.list(m.uuid), k.phase == "start" do
+        assert {:ok, _} = Checks.tick(k.uuid, assignment_uuid: m.uuid)
+      end
+
+      assert {:ok, started} = Projects.update_assignment_status(m, %{status: "in_progress"})
+      assert started.status == "in_progress"
     end
   end
 
@@ -604,6 +641,18 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
                       %{uuid: ^link_uuid, project_uuid: ^target_uuid}}
 
       refute_receive {:projects, :assignment_created, _}, 50
+    end
+
+    test "the copy is a new project: :project_created for its root, once, and the nested levels are not told" do
+      %{template: src} = build_template()
+      target = fixture_project()
+      ProjectsPubSub.subscribe(ProjectsPubSub.topic_all())
+
+      {copy, _link} = copy!(target, src)
+
+      copy_uuid = copy.uuid
+      assert_receive {:projects, :project_created, %{uuid: ^copy_uuid, is_template: false}}
+      refute_receive {:projects, :project_created, _}, 50
     end
 
     test "a refusal writes no history and no row" do
@@ -684,7 +733,7 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
       assert {:ok, _} = Projects.insert_template_copy(ctx.target.uuid, ctx.src.uuid, [])
     end
 
-    test ":too_deep, judged under the lock, and nothing is made" do
+    test ":too_deep: a block three levels deep does not fit under level 7, a flat one does" do
       %{template: src} = build_template()
       root = fixture_project()
 

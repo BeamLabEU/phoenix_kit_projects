@@ -112,6 +112,59 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
              ctx.conn |> post_to(ctx.token, "/tasks/#{b.uuid}/start") |> json_response(200)
   end
 
+  describe "a blocker in a project above" do
+    setup ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+      gate = task!(ctx.project, "Gate")
+
+      {:ok, %{child_project: child, assignment: link}} =
+        Projects.create_subproject(ctx.project.uuid, %{"name" => "Kid"})
+
+      {:ok, _} = Projects.start_project(child)
+      inner = task!(child, "Inner")
+      {:ok, _} = Projects.add_dependency(link.uuid, gate.uuid)
+
+      {:ok, _key, kid_token} =
+        ApiKeys.create(
+          child,
+          %{
+            "name" => "Kid runner",
+            "role" => "member",
+            "scopes" => ["tasks:read", "status:write"]
+          },
+          actor_uuid: ctx.user.uuid
+        )
+
+      {:ok, gate: gate, inner: inner, kid_token: kid_token}
+    end
+
+    test "a key that reaches the project above is told which task to close", ctx do
+      body =
+        ctx.conn |> post_to(ctx.token, "/tasks/#{ctx.inner.uuid}/start") |> json_response(409)
+
+      assert [%{"kind" => "order", "uuid" => uuid, "label" => "Gate", "project_uuid" => project}] =
+               body["error"]["details"]["reasons"]
+
+      assert uuid == ctx.gate.uuid
+      assert project == ctx.project.uuid
+      assert body["error"]["message"] =~ "Gate"
+    end
+
+    test "a key that does not reach it is told where, and neither the title nor the uuid", ctx do
+      body =
+        ctx.conn |> post_to(ctx.kid_token, "/tasks/#{ctx.inner.uuid}/start") |> json_response(409)
+
+      assert [reason] = body["error"]["details"]["reasons"]
+      assert reason == %{"kind" => "order", "project_uuid" => ctx.project.uuid}
+
+      message = body["error"]["message"]
+      assert message =~ "outside this project"
+      refute message =~ "Gate"
+      refute inspect(body) =~ ctx.gate.uuid
+      assert Projects.get_assignment(ctx.inner.uuid).status == "todo"
+    end
+  end
+
   test "a reopen is never refused", ctx do
     a = task!(ctx.project, "Measure", [%{"phase" => "finish", "title" => "Paid"}])
 

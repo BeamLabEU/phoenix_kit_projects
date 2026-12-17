@@ -11411,3 +11411,113 @@ msgstr "Haken Sie zuerst die Bedingungen ab: %{list}"
 #, elixir-autogen, elixir-format
 msgid "Close these first: %{list}"
 msgstr "Schließen Sie zuerst diese ab: %{list}"
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "Close the previous step outside this project first."
+msgstr "Schließen Sie zuerst den vorherigen Schritt außerhalb dieses Projekts ab."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Before it is closed"
+msgstr "Vor dem Abschluss"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Before it starts"
+msgstr "Vor dem Start"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Condition"
+msgstr "Bedingung"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions"
+msgstr "Bedingungen"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions: %{done} of %{all} ticked"
+msgstr "Bedingungen: %{done} von %{all} abgehakt"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "conditions %{done}/%{all}"
+msgstr "Bedingungen %{done}/%{all}"
+
+#: lib/phoenix_kit_projects/web/task_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Copied, unticked, into every task made from this one."
+msgstr "Wird ohne Haken in jede Aufgabe übernommen, die daraus entsteht."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Could not save the tick."
+msgstr "Der Haken konnte nicht gespeichert werden."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move down"
+msgstr "Nach unten"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move up"
+msgstr "Nach oben"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move to “before it is closed”"
+msgstr "In „Vor dem Abschluss“ verschieben"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move to “before it starts”"
+msgstr "In „Vor dem Start“ verschieben"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "New condition"
+msgstr "Neue Bedingung"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The conditions of a template are not ticked: they are ticked in a project."
+msgstr "Die Bedingungen einer Vorlage werden nicht abgehakt, das geschieht in einem Projekt."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The task has changed since this page was opened. Reload it and try again."
+msgstr "Die Aufgabe hat sich geändert, seit diese Seite geöffnet wurde. Laden Sie sie neu und versuchen Sie es erneut."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The task is done: its conditions can no longer be changed. Reopen it first."
+msgstr "Die Aufgabe ist erledigt: ihre Bedingungen lassen sich nicht mehr ändern. Öffnen Sie sie zuerst wieder."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "What must be ticked before the task starts and before it is closed."
+msgstr "Was abgehakt sein muss, bevor die Aufgabe beginnt und bevor sie abgeschlossen wird."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "%{who}, %{when}"
+msgstr "%{who}, %{when}"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "A sub-project has no conditions of its own."
+msgstr "Ein Teilprojekt hat keine eigenen Bedingungen."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Save the changed conditions first, then close the task."
+msgstr "Speichern Sie zuerst die geänderten Bedingungen und schließen Sie die Aufgabe danach ab."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Save to tick"
+msgstr "Zum Abhaken speichern"
