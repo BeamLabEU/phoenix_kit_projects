@@ -67,6 +67,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     Authz,
     Extensions,
     Features,
+    Gate,
     Handoffs,
     Health,
     Invoicing,
@@ -1502,6 +1503,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       {:error, :stale} ->
         {:error, socket, :stale}
 
+      # The conditions or the strict order keep it where it is: said, and
+      # nothing was tried, so no failed entry.
+      {:error, {:refused, reasons}} ->
+        refuse(socket, reasons)
+
       {:error, cs} ->
         log_activity(:failed, fn ->
           Activity.log_failed(action_name,
@@ -1516,9 +1522,32 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
+  # A refusal said as the step's own error. The text is also left in the
+  # `:refusal` assign: the typed list's tick (`outline_tick`) answers its
+  # browser with it, so the box goes back.
+  defp refuse(socket, reasons) when is_list(reasons),
+    do: refuse(socket, Projects.refusal_text(reasons))
+
+  defp refuse(socket, message) when is_binary(message),
+    do: {:error, assign(socket, refusal: message), message}
+
+  # A step the person may not take, or the page does not offer: the same
+  # answer for the typed list.
+  defp deny(socket, message),
+    do: {:noreply, socket |> assign(refusal: message) |> put_flash(:error, message)}
+
   # Ticking a task ticks everything under it. When some of that is another
-  # person's work, the list asks first and names the count.
+  # person's work, the list asks first and names the count. What would keep
+  # it open (a condition not ticked, something it waits on — with the tasks
+  # under it, which close with it) is said BEFORE either question is asked.
   defp complete_or_ask(socket, a, params) do
+    case Gate.transition_refusals(a.project_uuid, a, "done") do
+      [] -> ask_or_complete(socket, a, params)
+      reasons -> socket |> refuse(reasons) |> maybe_sync_and_reload()
+    end
+  end
+
+  defp ask_or_complete(socket, a, params) do
     below = Outline.open_below(a, current_person_uuid(socket))
 
     if below.others > 0 and params["force"] != "1" do
@@ -3808,14 +3837,23 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     params =
       if params["force"] == true, do: %{"uuid" => uuid, "force" => "1"}, else: %{"uuid" => uuid}
 
-    # A question left open by an earlier tick is not this one's.
-    {:noreply, socket} = handle_event(event, params, ConfirmAction.clear(socket))
+    # A question left open by an earlier tick is not this one's, nor is a
+    # refusal.
+    {:noreply, socket} =
+      handle_event(event, params, socket |> ConfirmAction.clear() |> assign(refusal: nil))
 
     asked =
       socket.assigns[:confirm_action] != nil or
         match?(%{mode: mode} when mode != :subproject, socket.assigns[:next_up])
 
-    {:reply, %{asked: asked}, socket}
+    case socket.assigns[:refusal] do
+      # Said by the list itself (the box goes back), not by a flash too.
+      message when is_binary(message) ->
+        {:reply, %{error: message}, socket |> assign(refusal: nil) |> clear_flash(:error)}
+
+      _ ->
+        {:reply, %{asked: asked}, socket}
+    end
   end
 
   def handle_event("outline_" <> _ = event, params, socket) do
@@ -3837,8 +3875,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         if socket.assigns.fx[gate] do
           authorized_handle_event(event, params, socket)
         else
-          {:noreply,
-           put_flash(socket, :error, gettext("This feature is turned off for this project."))}
+          deny(socket, gettext("This feature is turned off for this project."))
         end
     end
   end
@@ -3857,8 +3894,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              child_task_allowed?(scope, action, event, params, socket) do
           run_step(event, params, socket)
         else
-          {:noreply,
-           put_flash(socket, :error, gettext("You don't have permission to do that here."))}
+          deny(socket, gettext("You don't have permission to do that here."))
         end
     end
   end
@@ -5894,6 +5930,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       {:error, :stale} ->
         # Someone moved it since the page drew it: show what is there now.
         {:noreply, load_assignments(socket)}
+
+      # Kept where it is (a condition, the order): said, and the slider is
+      # drawn again at the value it had.
+      {:error, {:refused, reasons}} ->
+        {:noreply,
+         socket |> put_flash(:error, Projects.refusal_text(reasons)) |> load_assignments()}
 
       {:error, cs} ->
         Activity.log_failed(progress_action(attrs, a.status),

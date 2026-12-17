@@ -1157,6 +1157,16 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
             also = OutlineApi.changed_besides(before, OutlineApi.statuses(a.project_uuid), a.uuid)
             {200, %{task: Json.task(Projects.get_assignment(a.uuid)), also_changed: also}}
 
+          # The conditions or the strict order keep it where it is: said, with
+          # what to do first; nothing was written, so nothing is logged.
+          {:error, {:refused, reasons}} ->
+            Json.error_body(
+              409,
+              "refused",
+              Projects.refusal_text(reasons),
+              %{reasons: Json.refusal_reasons(reasons)}
+            )
+
           {:error, %Ecto.Changeset{} = cs} ->
             Json.changeset_error(cs)
         end

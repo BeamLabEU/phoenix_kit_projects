@@ -496,6 +496,8 @@ defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
       a = row!(p, [c("start", "Measured")])
       PhoenixKitProjects.PubSub.subscribe(PhoenixKitProjects.PubSub.topic_project(p.uuid))
       [check] = Checks.list(a.uuid)
+      # Starting a task asks its "before it starts" conditions ticked.
+      {:ok, _} = Checks.tick(check.uuid, assignment_uuid: a.uuid)
 
       assert {:ok, _} =
                Projects.update_assignment_form(
@@ -585,6 +587,18 @@ defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
                )
 
       assert %{checks: [_]} = errors_on(cs)
+    end
+
+    test "the closure's root with a non-list is a changeset error, and nothing is left behind",
+         %{project: p} do
+      root = library_task([c("start", "Root default")])
+      before = length(Projects.list_assignments(p.uuid))
+
+      assert {:error, %Ecto.Changeset{} = cs} =
+               Projects.create_assignments_with_closure(root.uuid, p.uuid, %{}, checks: "nope")
+
+      assert %{checks: [_]} = errors_on(cs)
+      assert length(Projects.list_assignments(p.uuid)) == before
     end
 
     test "create_task_with_assignment: nil is none, a non-list is refused", %{project: p} do

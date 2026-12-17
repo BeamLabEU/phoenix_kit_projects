@@ -12,6 +12,7 @@ defmodule PhoenixKitProjects.Outline.Api do
   import Ecto.Query
 
   alias PhoenixKit.RepoHelper
+  alias PhoenixKitProjects.Gate
   alias PhoenixKitProjects.Outline
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Refs
@@ -188,7 +189,7 @@ defmodule PhoenixKitProjects.Outline.Api do
         if parent_uuid && not Enum.any?(rows, &(&1.uuid == parent_uuid)),
           do: repo().rollback(:not_found)
 
-        created = insert_lines(project_uuid, lines, opts)
+        created = insert_lines(project_uuid, hold_back(project_uuid, lines), opts)
         block = nest(created, parent_uuid)
 
         # After the last row under the parent; with no parent, at the end.
@@ -213,6 +214,16 @@ defmodule PhoenixKitProjects.Outline.Api do
       ProjectsPubSub.broadcast_assignment(:assignment_reordered, %{project_uuid: project_uuid})
       {:ok, uuids}
     end
+  end
+
+  # Where the strict order acts a row is made `waiting`, never done: it is
+  # placed after it is written, so it cannot be judged against what it
+  # waits on. Before anything is written, so the parent is reopened by the
+  # open row it now holds.
+  defp hold_back(project_uuid, lines) do
+    if Enum.any?(lines, & &1.done) and Gate.hold_back?(project_uuid),
+      do: Enum.map(lines, &%{&1 | done: false}),
+      else: lines
   end
 
   defp created_open?(created, uuid),

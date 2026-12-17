@@ -103,6 +103,34 @@ defmodule PhoenixKitProjects.Checks do
     repo().exists?(from(c in AssignmentCheck, where: c.assignment_uuid == ^assignment_uuid))
   end
 
+  @doc "Whether any task of the project has a condition that is not ticked."
+  @spec pending?(binary()) :: boolean()
+  def pending?(project_uuid) when is_binary(project_uuid) do
+    repo().exists?(
+      from(c in AssignmentCheck,
+        join: a in Assignment,
+        on: a.uuid == c.assignment_uuid,
+        where: a.project_uuid == ^project_uuid and is_nil(c.checked_at)
+      )
+    )
+  end
+
+  @doc """
+  The conditions not ticked yet of every task of the project, in one read:
+  `%{assignment_uuid => [condition]}`, each list in `list/1`'s order.
+  """
+  @spec pending(binary()) :: %{binary() => [AssignmentCheck.t()]}
+  def pending(project_uuid) when is_binary(project_uuid) do
+    from(c in AssignmentCheck,
+      join: a in Assignment,
+      on: a.uuid == c.assignment_uuid,
+      where: a.project_uuid == ^project_uuid and is_nil(c.checked_at)
+    )
+    |> ordered()
+    |> repo().all()
+    |> Enum.group_by(& &1.assignment_uuid)
+  end
+
   defp ordered(query),
     do: order_by(query, [c], desc: c.phase, asc: c.position, asc: c.inserted_at, asc: c.uuid)
 
@@ -209,21 +237,56 @@ defmodule PhoenixKitProjects.Checks do
   end
 
   # What the list is to become: the one sent, and — when the form says what
-  # it saw (`known`) — the conditions it did not see, which stay, at the end
-  # of their phase. Without `known` the list sent is the whole list.
+  # it saw (`known`) — the conditions it did not see, which stay where they
+  # are: each keeps its place after the nearest condition above it in its
+  # phase that the list still holds, so the order of the ones the form saw
+  # and sent is all that is compared. Without `known` the list sent is the
+  # whole list.
   defp target(_current, wanted, nil), do: wanted
 
   defp target(current, wanted, known) do
     seen = known |> List.wrap() |> Enum.flat_map(&uuid_list/1) |> MapSet.new()
     listed = for e <- wanted, e.uuid, into: MapSet.new(), do: e.uuid
 
-    kept =
+    unseen =
       for c <- current,
           not MapSet.member?(seen, c.uuid),
           not MapSet.member?(listed, c.uuid),
-          do: %{uuid: c.uuid, phase: c.phase, title: c.title}
+          into: MapSet.new(),
+          do: c.uuid
 
-    wanted ++ kept
+    if MapSet.size(unseen) == 0 do
+      wanted
+    else
+      Enum.flat_map(AssignmentCheck.phases(), &weave_phase(&1, current, wanted, unseen))
+    end
+  end
+
+  # One phase: the unseen conditions are tied to the nearest condition above
+  # them that the list sent keeps in this phase (`nil`: the head), and
+  # follow it wherever the list puts it.
+  defp weave_phase(phase, current, wanted, unseen) do
+    sent = Enum.filter(wanted, &(&1.phase == phase))
+    kept = for e <- sent, e.uuid, into: MapSet.new(), do: e.uuid
+
+    {_anchor, tied} =
+      current
+      |> Enum.filter(&(&1.phase == phase))
+      |> Enum.reduce({nil, []}, fn c, {anchor, tied} ->
+        cond do
+          MapSet.member?(unseen, c.uuid) ->
+            {anchor, [{anchor, %{uuid: c.uuid, phase: c.phase, title: c.title}} | tied]}
+
+          MapSet.member?(kept, c.uuid) ->
+            {c.uuid, tied}
+
+          true ->
+            {anchor, tied}
+        end
+      end)
+
+    by_anchor = tied |> Enum.reverse() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    Map.get(by_anchor, nil, []) ++ Enum.flat_map(sent, &[&1 | Map.get(by_anchor, &1.uuid, [])])
   end
 
   defp uuid_list(value) do
@@ -264,13 +327,14 @@ defmodule PhoenixKitProjects.Checks do
   `:not_found` (the row is gone). The caller rolls back on an error.
 
   A condition moved to the other phase loses its tick: "before it starts"
-  and "before it is closed" are different confirmations. A rename inside the
-  phase keeps it.
+  and "before it is closed" are different confirmations. A rename or a move
+  inside the phase keeps it.
 
   `opts`: `:known` — the uuids of the conditions the form saw. With it only
   a condition in `known` and missing from `items` is deleted; one it did not
-  see (added since) stays, at the end of its phase. Without it `items` is the
-  whole list.
+  see (added since) stays where it is — after the condition above it that
+  the list keeps — and does not count when the order is compared. Without it
+  `items` is the whole list.
   """
   @spec replace(Assignment.t(), term(), keyword()) ::
           {:ok, [change()]}
@@ -638,8 +702,6 @@ defmodule PhoenixKitProjects.Checks do
   """
   @spec copy_rows(binary(), binary()) :: :ok
   def copy_rows(from_uuid, to_uuid) when is_binary(from_uuid) and is_binary(to_uuid) do
-    now = now()
-
     repo().insert_all(
       AssignmentCheck,
       from(c in AssignmentCheck,
@@ -648,9 +710,7 @@ defmodule PhoenixKitProjects.Checks do
           assignment_uuid: type(^to_uuid, UUIDv7),
           phase: c.phase,
           title: c.title,
-          position: c.position,
-          inserted_at: type(^now, :utc_datetime),
-          updated_at: type(^now, :utc_datetime)
+          position: c.position
         }
       )
     )

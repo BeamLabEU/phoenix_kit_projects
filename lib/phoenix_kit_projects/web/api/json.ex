@@ -390,6 +390,29 @@ defmodule PhoenixKitProjects.Web.Api.Json do
      %{error: %{code: "validation_failed", message: "Some fields are invalid.", details: details}}}
   end
 
+  @doc """
+  What stopped a move (`Gate.reason/0`) as JSON: a condition still to tick
+  (`kind: "check"`, its `uuid`, `title`, `phase` and the task's
+  `assignment_uuid`) or an open row to close first (`kind: "order"`, its
+  `uuid`, `label` and `project_uuid`).
+  """
+  @spec refusal_reasons([map()]) :: [map()]
+  def refusal_reasons(reasons) when is_list(reasons) do
+    Enum.map(reasons, fn
+      %{kind: :check} = r ->
+        %{
+          kind: "check",
+          uuid: r.uuid,
+          title: r.title,
+          phase: r.phase,
+          assignment_uuid: r.assignment_uuid
+        }
+
+      %{kind: :order} = r ->
+        %{kind: "order", uuid: r.uuid, label: r.label, project_uuid: r.project_uuid}
+    end)
+  end
+
   @doc "A `{status, body}` error pair for `idempotent/3`."
   @spec error_body(integer(), String.t(), String.t(), map() | nil) :: {integer(), map()}
   def error_body(status, code, message, details \\ nil) do

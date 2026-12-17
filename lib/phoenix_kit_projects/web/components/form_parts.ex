@@ -427,6 +427,8 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   attr(:value, :string, required: true)
   attr(:options, :list, required: true)
   attr(:label, :string, default: nil)
+  # Why the status asked for was not taken (a condition not ticked, a task to close first).
+  attr(:error, :string, default: nil)
 
   def status_choices(assigns) do
     ~H"""
@@ -442,6 +444,7 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
           {label}
         </label>
       </div>
+      <p :if={@error} id={"#{@id}-error"} role="alert" class="mt-1.5 text-sm text-error">{@error}</p>
     </fieldset>
     """
   end

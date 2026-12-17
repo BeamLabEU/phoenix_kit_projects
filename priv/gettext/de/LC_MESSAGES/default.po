@@ -11396,3 +11396,18 @@ msgstr "hat den Haken bei „%{what}“ entfernt"
 #, elixir-autogen, elixir-format
 msgid "unticked “%{what}” on"
 msgstr "hat den Haken bei „%{what}“ entfernt in"
+
+#: lib/phoenix_kit_projects.ex:738
+#, elixir-autogen, elixir-format
+msgid "Strict order"
+msgstr "Strenge Reihenfolge"
+
+#: lib/phoenix_kit_projects/projects.ex:6200
+#, elixir-autogen, elixir-format
+msgid "Tick the conditions first: %{list}"
+msgstr "Haken Sie zuerst die Bedingungen ab: %{list}"
+
+#: lib/phoenix_kit_projects/projects.ex:6203
+#, elixir-autogen, elixir-format
+msgid "Close these first: %{list}"
+msgstr "Schließen Sie zuerst diese ab: %{list}"

@@ -12,6 +12,7 @@ defmodule PhoenixKitProjects.Projects do
   alias PhoenixKit.Utils.Reorder
   alias PhoenixKitProjects.AssigneeSet
   alias PhoenixKitProjects.Checks
+  alias PhoenixKitProjects.Gate
   alias PhoenixKitProjects.Members
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Refs
@@ -3645,9 +3646,16 @@ defmodule PhoenixKitProjects.Projects do
   with `create_assignment_from_template/3`. `nil` or no option is the same
   as `[]` here; a value that is not a list is a changeset error
   (`Checks.error_message(:invalid)`).
+
+  A row made `in_progress` or `done` with conditions that are not ticked is
+  refused (`{:error, {:refused, reasons}}`, nothing written). Where the
+  strict order acts (`Gate.hold_back?/1`) a new row is made at most `todo`
+  (`progress_pct` 0): it is placed in the list after it is written, so what
+  it waits on cannot be judged yet — starting it is an ordinary move.
   """
   @spec create_assignment(map(), keyword()) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
+          {:ok, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | {:refused, [Gate.reason()]}}
   def create_assignment(attrs, opts \\ []) do
     # Auto-assign the next position so a fresh add lands at the
     # bottom of the project's manually-reordered timeline. Caller-
@@ -3657,7 +3665,9 @@ defmodule PhoenixKitProjects.Projects do
     project_uuid = Map.get(attrs, "project_uuid") || Map.get(attrs, :project_uuid)
 
     attrs =
-      put_default_position(attrs, fn -> next_assignment_position(project_uuid) end)
+      attrs
+      |> put_default_position(fn -> next_assignment_position(project_uuid) end)
+      |> hold_back_status(project_uuid)
 
     # Sorted on creation by default: somebody sitting in the admin who adds
     # a task has, by the act of adding it, decided it belongs here. Callers
@@ -3699,11 +3709,15 @@ defmodule PhoenixKitProjects.Projects do
       {:ok, _} ->
         repo().transaction(fn ->
           with {:ok, a} <- repo().insert(changeset),
-               :ok <- Checks.insert_defaults(checks, a.uuid) do
+               :ok <- Checks.insert_defaults(checks, a.uuid),
+               :ok <- check_new_row(a) do
             a
           else
             {:error, %Ecto.Changeset{} = cs} ->
               repo().rollback(cs)
+
+            {:error, {:refused, _} = refused} ->
+              repo().rollback(refused)
 
             {:error, reason} when is_atom(reason) ->
               repo().rollback(checks_error(changeset, reason))
@@ -3713,6 +3727,44 @@ defmodule PhoenixKitProjects.Projects do
       {:error, reason} ->
         {:error, checks_error(changeset, reason)}
     end
+  end
+
+  # A row made started or done with conditions still to tick: refused. Only
+  # its conditions are judged — it has no place in the list yet, so the
+  # order is not (`hold_back_status/2` keeps it from being made started).
+  defp check_new_row(%Assignment{status: status} = a) when status in ["in_progress", "done"] do
+    ctx = Gate.context(a.project_uuid, order: false)
+    row = %{uuid: a.uuid, status: "waiting", child_project_uuid: a.child_project_uuid}
+
+    case Gate.refusals(ctx, [row], status) do
+      refused when map_size(refused) == 0 -> :ok
+      refused -> {:error, {:refused, refused |> Map.values() |> List.flatten()}}
+    end
+  end
+
+  defp check_new_row(%Assignment{}), do: :ok
+
+  # Where the strict order acts, a new row is at most `todo` and at 0%. Done
+  # on the attrs, before the changeset: `stamp_started` runs on it. Only
+  # when the row asks for more (the project is not read otherwise).
+  defp hold_back_status(attrs, project_uuid) do
+    with {:ok, status} <- fetch_attr(attrs, :status),
+         true <- status in ["in_progress", "done"],
+         true <- is_binary(project_uuid) and Gate.hold_back?(project_uuid) do
+      attrs
+      |> put_attr(:status, "todo")
+      |> put_attr(:progress_pct, 0)
+    else
+      _ -> attrs
+    end
+  end
+
+  # Writes under the key the map already uses (a changeset cast takes atoms
+  # or strings, never both).
+  defp put_attr(attrs, field, value) do
+    if Map.has_key?(attrs, field),
+      do: Map.put(attrs, field, value),
+      else: Map.put(attrs, Atom.to_string(field), value)
   end
 
   # `checks:` in a caller's options. `nil` or no option is "not sent": the
@@ -3760,12 +3812,18 @@ defmodule PhoenixKitProjects.Projects do
 
   `checks: [%{"phase", "title"}]` (V31) gives the new row its conditions, none
   ticked, in the same transaction; a library task (not `ad_hoc`) keeps the
-  same list as its defaults. A list that is not valid is an `:assignment`
+  same list as its defaults. `nil` or no option is "no conditions", a value
+  that is not a list is refused: a list that is not valid is an `:assignment`
   changeset error and nothing is written.
+
+  A row made `in_progress` or `done` with conditions not ticked is refused
+  too — `{:error, :assignment, {:refused, reasons}}`, nothing written — and
+  where the strict order acts the row is made at most `todo`, as for
+  `create_assignment/2`.
   """
   @spec create_task_with_assignment(uuid(), map(), map(), keyword()) ::
           {:ok, %{task: Task.t(), assignment: Assignment.t()}}
-          | {:error, :task | :assignment, Ecto.Changeset.t()}
+          | {:error, :task | :assignment, Ecto.Changeset.t() | {:refused, [Gate.reason()]}}
           | {:error, :project, :not_found}
   def create_task_with_assignment(
         project_uuid,
@@ -3852,12 +3910,16 @@ defmodule PhoenixKitProjects.Projects do
       |> Map.put("project_uuid", project_uuid)
       |> Map.put("task_uuid", task.uuid)
       |> put_default_position(fn -> next_assignment_position(project_uuid) end)
+      |> hold_back_status(project_uuid)
 
     {:ok, assignment} =
       insert_or_rollback(:assignment, Assignment.changeset(%Assignment{}, assignment_attrs))
 
     # Validated above, so this cannot refuse.
     :ok = Checks.insert_defaults(checks, assignment.uuid)
+
+    with {:error, refused} <- check_new_row(assignment),
+         do: repo().rollback({:assignment, refused})
 
     %{task: task, assignment: assignment}
   end
@@ -4931,6 +4993,11 @@ defmodule PhoenixKitProjects.Projects do
   refused whole), `:not_a_task` — writes nothing at all. The history line of
   the change is written once the transaction has committed.
 
+  A status the form moves forward (to `in_progress`, or to `done`) is
+  refused while the task's conditions are not ticked or, where the strict
+  order acts, something it waits on is open: `{:error, {:refused, reasons}}`
+  (`Gate`), nothing written — the checks list included.
+
   `checks: nil` (or no option) is "the form did not send them": the conditions
   are left alone. `checks: []` is "none": the list is emptied. Anything else
   that is not a list is `{:error, :invalid}`, nothing written.
@@ -4942,7 +5009,14 @@ defmodule PhoenixKitProjects.Projects do
   """
   @spec update_assignment_form(Assignment.t(), map(), keyword()) ::
           {:ok, Assignment.t()}
-          | {:error, Ecto.Changeset.t() | :limit | :invalid | :closed | :not_a_task | :not_found}
+          | {:error,
+             Ecto.Changeset.t()
+             | :limit
+             | :invalid
+             | :closed
+             | :not_a_task
+             | :not_found
+             | {:refused, [Gate.reason()]}}
   def update_assignment_form(%Assignment{} = a, attrs, opts \\ []) do
     # One hand-off pass for the row and whatever the tick rules move with it.
     PhoenixKitProjects.Handoffs.batch(fn -> do_update_assignment_form(a, attrs, opts) end)
@@ -5027,22 +5101,27 @@ defmodule PhoenixKitProjects.Projects do
     else
       repo().transaction(fn ->
         # Project, then row, as a status change takes them; the list last.
-        {updated, locked_status} = locked_update(cs, a, nil, nil)
-
-        # The status the row HAD matters only when this write changed it: the
-        # caller's struct can be stale, and a ghost change would settle the
-        # outline and tell the pages of a transition that never happened.
-        was = if Map.has_key?(cs.changes, :status), do: locked_status, else: a.status
-
-        case Checks.replace(updated, checks, known: known) do
-          {:ok, changes} -> {updated, was, changes}
-          {:error, reason} -> repo().rollback(reason)
+        case locked_update(cs, a, nil, nil) do
+          {:refused, reasons} -> repo().rollback({:refused, reasons})
+          {updated, locked_status} -> replace_checks(a, cs, updated, locked_status, checks, known)
         end
       end)
     end
   end
 
   defp write_form(_a, _cs, _checks, _known), do: {:error, :invalid}
+
+  # The status the row HAD matters only when this write changed it: the
+  # caller's struct can be stale, and a ghost change would settle the outline
+  # and tell the pages of a transition that never happened.
+  defp replace_checks(a, cs, updated, locked_status, checks, known) do
+    was = if Map.has_key?(cs.changes, :status), do: locked_status, else: a.status
+
+    case Checks.replace(updated, checks, known: known) do
+      {:ok, changes} -> {updated, was, changes}
+      {:error, reason} -> repo().rollback(reason)
+    end
+  end
 
   defp write_row(a, cs) do
     with {:ok, {updated, was}} <- update_tracking_status(cs, a), do: {:ok, {updated, was, []}}
@@ -5056,7 +5135,9 @@ defmodule PhoenixKitProjects.Projects do
   # With `expect` (the status the caller saw) the locked status must still
   # be that one, or nothing is written: `{:error, :stale}`. Answered without
   # a rollback — nothing was written — so a caller's own transaction around
-  # it (the next-up confirm) is not poisoned and may go on.
+  # it (the next-up confirm) is not poisoned and may go on. A move the
+  # conditions or the strict order stop (`Gate`) is answered the same way:
+  # `{:error, {:refused, reasons}}`, nothing written.
   defp update_tracking_status(
          %Ecto.Changeset{} = cs,
          %Assignment{} = a,
@@ -5066,6 +5147,7 @@ defmodule PhoenixKitProjects.Projects do
     if Map.has_key?(cs.changes, :status) or is_binary(expect) or names_status?(attrs) do
       case repo().transaction(fn -> locked_update(cs, a, expect, attrs) end) do
         {:ok, :stale} -> {:error, :stale}
+        {:ok, {:refused, reasons}} -> {:error, {:refused, reasons}}
         other -> other
       end
     else
@@ -5090,19 +5172,45 @@ defmodule PhoenixKitProjects.Projects do
       )
     )
 
-    was =
+    {was, child_project_uuid} =
       repo().one(
         from(x in Assignment,
           where: x.uuid == ^a.uuid,
-          select: x.status,
+          select: {x.status, x.child_project_uuid},
           lock: "FOR NO KEY UPDATE"
         )
-      ) || a.status
+      ) || {a.status, a.child_project_uuid}
 
-    if is_binary(expect) and was != expect,
-      do: :stale,
-      else: update_or_rollback(against_row(cs, was, attrs), was)
+    if is_binary(expect) and was != expect do
+      :stale
+    else
+      row = %{uuid: a.uuid, status: was, child_project_uuid: child_project_uuid}
+
+      # Refused before anything is written (`stamp_started` and the rest of
+      # the changeset's work never run), without a rollback: like `:stale`.
+      case refused(a.project_uuid, row, written_status(cs, was, attrs)) do
+        [] -> update_or_rollback(against_row(cs, was, attrs), was)
+        reasons -> {:refused, reasons}
+      end
+    end
   end
+
+  # The status this write leaves the row in: the one the caller names (judged
+  # against the row as locked, as `against_row/3` does), else the changeset's
+  # own change, else the row's.
+  defp written_status(cs, was, attrs) do
+    if names_status?(attrs),
+      do: Ecto.Changeset.get_field(cs, :status),
+      else: Map.get(cs.changes, :status, was)
+  end
+
+  # Only a move forward is judged (`Gate`); a write that changes nothing is
+  # not.
+  defp refused(project_uuid, %{status: was} = row, to)
+       when to in ["in_progress", "done"] and was != to,
+       do: Gate.transition_refusals(project_uuid, row, to)
+
+  defp refused(_project_uuid, _row, _to), do: []
 
   # Judged against the row as locked, not the caller's struct: when the
   # status the caller names differs from the row's, the status and the
@@ -5494,9 +5602,17 @@ defmodule PhoenixKitProjects.Projects do
       is no longer that one — somebody started it meanwhile — nothing is
       written and the answer is `{:error, :stale}`, so a stale screen
       never overwrites a newer status.
+
+  A move forward — to `in_progress` from `waiting` / `todo`, or to `done` —
+  is refused while the task's conditions are not ticked (those "before it
+  starts"; both kinds for `done`) or, where the strict order acts, something
+  it waits on is open: `{:error, {:refused, reasons}}` (`Gate`), nothing
+  written, and `refusal_text/1` says it. Closing a task judges the open
+  tasks under it too: they close with it.
   """
   @spec update_assignment_status(Assignment.t(), map(), keyword()) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | :stale}
+          {:ok, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | :stale | {:refused, [Gate.reason()]}}
   def update_assignment_status(%Assignment{} = a, attrs, opts \\ []) do
     PhoenixKitProjects.Handoffs.batch(fn -> do_update_assignment_status(a, attrs, opts) end)
   end
@@ -6044,9 +6160,13 @@ defmodule PhoenixKitProjects.Projects do
     :ok
   end
 
-  @doc "Marks an assignment done, stamping `completed_by_uuid` and `completed_at`."
+  @doc """
+  Marks an assignment done, stamping `completed_by_uuid` and `completed_at`.
+  Refused (`{:error, {:refused, reasons}}`) as `update_assignment_status/3`
+  refuses a move to `done`.
+  """
   @spec complete_assignment(Assignment.t(), uuid() | nil) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
+          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | {:refused, [Gate.reason()]}}
   def complete_assignment(%Assignment{} = a, completed_by_uuid) do
     update_assignment_status(a, %{
       status: "done",
@@ -6063,6 +6183,39 @@ defmodule PhoenixKitProjects.Projects do
       completed_by_uuid: nil,
       completed_at: nil
     })
+  end
+
+  @refusal_names 5
+
+  @doc """
+  What a refusal (`{:refused, reasons}`, `Gate`) says to a person: the
+  conditions still to tick, and the tasks still to close, each named (the
+  first few). Not for the history: a refusal writes no line.
+  """
+  @spec refusal_text([Gate.reason()]) :: String.t()
+  def refusal_text(reasons) when is_list(reasons) do
+    {checks, order} = Enum.split_with(reasons, &(&1.kind == :check))
+
+    [
+      refusal_part(checks, & &1.title, fn list ->
+        gettext("Tick the conditions first: %{list}", list: list)
+      end),
+      refusal_part(order, &(&1.label || "?"), fn list ->
+        gettext("Close these first: %{list}", list: list)
+      end)
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  defp refusal_part([], _name, _text), do: nil
+
+  defp refusal_part(reasons, name, text) do
+    names = reasons |> Enum.map(name) |> Enum.uniq()
+    shown = names |> Enum.take(@refusal_names) |> Enum.join(", ")
+    more = length(names) - @refusal_names
+
+    text.(if more > 0, do: "#{shown} +#{more}", else: shown)
   end
 
   # ── Dependencies ───────────────────────────────────────────────────

@@ -727,6 +727,17 @@ defmodule PhoenixKitProjects do
             default: true,
             requires: ["subprojects"],
             site_default: true
+          },
+          # A task cannot be started or closed while what it waits on is
+          # open (its dependencies, and those of the tasks above it and of
+          # the block it sits in). Off by default, and not in "Full": a
+          # project opts in; it acts on everything below a project that
+          # turns it on.
+          %{
+            key: "strict_order",
+            label: gettext_noop("Strict order"),
+            default: false,
+            requires: ["dependencies"]
           }
         ],
         # Hours: the work ledger read back — who worked, on what, when —

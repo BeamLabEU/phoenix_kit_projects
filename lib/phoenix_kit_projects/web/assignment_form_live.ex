@@ -44,6 +44,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     Attachments,
     Authz,
     Features,
+    Gate,
     L10n,
     Labels,
     LibrarySearch,
@@ -138,6 +139,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       |> assign(
         save_state: :idle,
         save_error: nil,
+        status_error: nil,
         pending_params: nil,
         autosave_timer: nil,
         pending_file_removals: []
@@ -511,12 +513,32 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   defp assign_fx(socket) do
     case socket.assigns[:project] do
       %Project{uuid: uuid} = project when is_binary(uuid) ->
-        assign(socket, fx: Features.gates(project))
+        assign(socket, fx: Features.gates(project), strict_new?: strict_new?(socket, uuid))
 
       _ ->
-        assign(socket, fx: Features.default_gates())
+        assign(socket, fx: Features.default_gates(), strict_new?: false)
     end
   end
+
+  # Where the strict order acts (the project's own flag or one above it), a
+  # NEW task is not made started or done: it is placed in the list after it
+  # is written, so what it waits on cannot be judged yet. Starting or closing
+  # it is an ordinary move once it exists.
+  defp strict_new?(socket, project_uuid),
+    do: socket.assigns[:live_action] == :new and Gate.hold_back?(project_uuid)
+
+  # The statuses the radios offer: the choices of the row, and of a new row
+  # no further than "can be started" where the strict order acts.
+  defp status_options(assigns) do
+    held_back = held_back_statuses(assigns)
+
+    assigns.assignment
+    |> AssignmentStatusBadge.options(assigns.fx)
+    |> Enum.reject(fn {_label, status} -> status in held_back end)
+  end
+
+  defp held_back_statuses(%{strict_new?: true}), do: ["in_progress", "done"]
+  defp held_back_statuses(_assigns), do: []
 
   # ── Whose the task is ─────────────────────────────────────────────
   #
@@ -2958,12 +2980,19 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       Enum.each(titles, fn {_key, title} -> create_subtask(socket, parent, title) end)
     end
 
-    if map_size(ticks) > 0 and may?(socket, :update_status) do
-      Enum.each(ticks, fn {uuid, done?} -> tick_subtask(socket, parent, uuid, done?) end)
-    end
+    refused =
+      if map_size(ticks) > 0 and may?(socket, :update_status),
+        do:
+          Enum.flat_map(ticks, fn {uuid, done?} -> tick_subtask(socket, parent, uuid, done?) end),
+        else: []
 
     Projects.recompute_project_completion(socket.assigns.project.uuid)
-    assign(socket, held_subtasks: [], held_ticks: %{})
+    socket = assign(socket, held_subtasks: [], held_ticks: %{})
+
+    # A tick the conditions or the order kept back: said, with what to do first.
+    if refused == [],
+      do: socket,
+      else: put_flash(socket, :error, Projects.refusal_text(refused))
   end
 
   defp apply_held_subtasks(socket), do: assign(socket, held_subtasks: [], held_ticks: %{})
@@ -2992,29 +3021,41 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
   # A tick as it was asked, against the row as stored now: a subtask
   # already in that state (someone else ticked it meanwhile) is left alone.
+  # The reasons a tick was kept back for (`[]`: it was not, or failed otherwise).
   defp tick_subtask(socket, parent, uuid, done?) do
     case Projects.get_assignment(uuid) do
       %Assignment{parent_uuid: p, child_project_uuid: nil} = sub when p == parent.uuid ->
         write_tick(socket, sub, done?)
 
       _ ->
-        :ok
+        []
     end
   end
 
   defp write_tick(socket, %Assignment{status: status} = sub, true) when status != "done" do
-    result = Projects.complete_assignment(sub, Activity.actor_uuid(socket))
-    outcome = if match?({:ok, _}, result), do: :ok, else: :failed
-    log_subtask_act(socket, "projects.assignment_completed", sub.uuid, %{}, outcome)
+    case Projects.complete_assignment(sub, Activity.actor_uuid(socket)) do
+      {:ok, _} ->
+        log_subtask_act(socket, "projects.assignment_completed", sub.uuid, %{}, :ok)
+        []
+
+      # Kept back, not failed: nothing was tried, so no failed entry.
+      {:error, {:refused, reasons}} ->
+        reasons
+
+      {:error, _} ->
+        log_subtask_act(socket, "projects.assignment_completed", sub.uuid, %{}, :failed)
+        []
+    end
   end
 
   defp write_tick(socket, %Assignment{status: "done"} = sub, false) do
     result = Projects.reopen_assignment(sub)
     outcome = if match?({:ok, _}, result), do: :ok, else: :failed
     log_subtask_act(socket, "projects.assignment_reopened", sub.uuid, %{}, outcome)
+    []
   end
 
-  defp write_tick(_socket, _sub, _done?), do: :ok
+  defp write_tick(_socket, _sub, _done?), do: []
 
   # Closed some other way than the form's own Close / Cancel — the drawer's
   # ✕, the browser's Back, navigating away: a file uploaded in this sitting
@@ -3633,6 +3674,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
         {:noreply, put_flash(socket, :error, gettext("Could not create task."))}
 
+      # Made started or done with conditions still to tick: said; the form
+      # stays open and nothing was written.
+      {:error, :assignment, {:refused, reasons}} ->
+        {:noreply, put_flash(socket, :error, Projects.refusal_text(reasons))}
+
       {:error, :assignment, cs} ->
         {:noreply, on_save_error(socket, cs)}
 
@@ -3814,6 +3860,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
         {:noreply, socket |> put_flash(:info, msg) |> after_create(root)}
 
+      # The conditions of the root keep it from being made started or done:
+      # said, nothing was written and nothing failed.
+      {:error, {:refused, reasons}} ->
+        {:noreply, put_flash(socket, :error, Projects.refusal_text(reasons))}
+
       {:error, %Ecto.Changeset{} = cs} ->
         Activity.log_failed("projects.assignment_created",
           actor_uuid: Activity.actor_uuid(socket),
@@ -3873,6 +3924,9 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         flush_pending_deps(socket, assignment)
 
         {:noreply, socket |> put_flash(flash_kind, flash_msg) |> after_create(assignment)}
+
+      {:error, {:refused, reasons}} ->
+        {:noreply, put_flash(socket, :error, Projects.refusal_text(reasons))}
 
       {:error, cs} ->
         Activity.log_failed("projects.assignment_created",
@@ -4213,6 +4267,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         |> hold_saved_times(times)
         |> assign(
           pending_params: nil,
+          status_error: nil,
           save_state: if(words_saved == :ok, do: :saved, else: :error),
           save_error:
             if(words_saved == :ok, do: nil, else: gettext("The description could not be saved.")),
@@ -4221,6 +4276,12 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         |> part_error(title_saved)
         |> part_error(times)
         |> WebHelpers.notify_dirty(title_saved != :ok)
+
+      # Not a failed write (nothing was tried, so no failed line): the form
+      # stays open, and the reason is said at the status as well as in the bar.
+      {:error, {:refused, reasons}} ->
+        message = Projects.refusal_text(reasons)
+        assign(socket, save_state: :error, save_error: message, status_error: message)
 
       {:error, %Ecto.Changeset{} = cs} ->
         socket
@@ -4484,6 +4545,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
              )}
         end
 
+      # The status asked for is kept back (a condition, the order): said, the
+      # form stays open and nothing was written — nothing failed, so no entry.
+      {:error, {:refused, reasons}} ->
+        {:noreply, put_flash(socket, :error, Projects.refusal_text(reasons))}
+
       {:error, cs} ->
         Activity.log_failed("projects.assignment_updated",
           actor_uuid: Activity.actor_uuid(socket),
@@ -4618,11 +4684,13 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     record = socket.assigns[:assignment]
     from = record && Map.get(record, :status)
 
-    if to == from or
-         (to in AssignmentStatusBadge.choices(record, socket.assigns.fx) and
-            can_set_status?(socket)),
-       do: attrs,
-       else: Map.delete(attrs, "status")
+    choices =
+      AssignmentStatusBadge.choices(record, socket.assigns.fx) --
+        held_back_statuses(socket.assigns)
+
+    if to == from or (to in choices and can_set_status?(socket)),
+      do: attrs,
+      else: Map.delete(attrs, "status")
   end
 
   defp settable_status(attrs, _socket), do: attrs
@@ -5534,7 +5602,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
             id="assignment-status"
             name={@form[:status].name}
             value={to_string(@form[:status].value)}
-            options={AssignmentStatusBadge.options(@assignment, @fx)}
+            options={status_options(assigns)}
+            error={@status_error}
           />
 
           <%!-- Whose it is (V29: any number of people, teams and

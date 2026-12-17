@@ -1,0 +1,160 @@
+defmodule PhoenixKitProjects.Web.ApiRefusedTest do
+  @moduledoc """
+  A move the conditions or the strict order stop is a 409 `refused` over the
+  API, with the reasons as data and the written words in `message`; the
+  agent ticks nothing by itself. A refusal is not a failed write: the
+  history gets no line for it. Each refusal has its twin that goes through.
+  """
+
+  use PhoenixKitProjects.LiveCase, async: false
+
+  import Ecto.Query, only: [from: 2]
+
+  alias PhoenixKit.Users.Auth
+  alias PhoenixKitProjects.{ApiKeys, Checks, Features, Projects}
+  alias PhoenixKitProjects.Test.Repo
+
+  @base "/api/projects/v1"
+
+  setup do
+    project = fixture_project()
+    {:ok, _} = Projects.start_project(project)
+
+    {:ok, user} =
+      Auth.register_user(%{
+        email: "refused-#{System.unique_integer([:positive])}@example.com",
+        password: "ValidPassword123!"
+      })
+
+    user = PhoenixKitProjects.Test.Access.grant_projects!(user)
+
+    {:ok, _key, token} =
+      ApiKeys.create(
+        project,
+        %{"name" => "Runner", "role" => "member", "scopes" => ["tasks:read", "status:write"]},
+        actor_uuid: user.uuid
+      )
+
+    {:ok, project: project, token: token, user: user}
+  end
+
+  defp task!(project, title, checks \\ []) do
+    {:ok, %{assignment: a}} =
+      Projects.create_task_with_assignment(
+        project.uuid,
+        %{"title" => title, "ad_hoc" => true},
+        %{"status" => "todo"},
+        checks: checks
+      )
+
+    a
+  end
+
+  defp post_to(conn, token, path) do
+    conn
+    |> put_req_header("authorization", "Bearer #{token}")
+    |> put_req_header("content-type", "application/json")
+    |> post("#{@base}#{path}", "{}")
+  end
+
+  defp failed_entries(uuid),
+    do: Enum.filter(list_activities(), &(&1.resource_uuid == uuid and &1.mode == "failed"))
+
+  test "start: 409 refused with the conditions as data, then 200 once they are ticked", ctx do
+    a = task!(ctx.project, "Measure", [%{"phase" => "start", "title" => "Keys"}])
+
+    body = ctx.conn |> post_to(ctx.token, "/tasks/#{a.uuid}/start") |> json_response(409)
+    assert %{"error" => %{"code" => "refused", "message" => message, "details" => details}} = body
+    assert message =~ "Keys"
+
+    assert [%{"kind" => "check", "title" => "Keys", "phase" => "start", "uuid" => check}] =
+             details["reasons"]
+
+    assert is_binary(check)
+    assert Projects.get_assignment(a.uuid).status == "todo"
+    assert failed_entries(a.uuid) == []
+
+    for c <- Checks.list(a.uuid), do: {:ok, _} = Checks.tick(c.uuid, assignment_uuid: a.uuid)
+
+    assert %{"task" => %{"status" => "in_progress"}} =
+             ctx.conn |> post_to(ctx.token, "/tasks/#{a.uuid}/start") |> json_response(200)
+  end
+
+  test "complete: both kinds are named, and a jump from todo is judged", ctx do
+    a =
+      task!(ctx.project, "Measure", [
+        %{"phase" => "start", "title" => "Keys"},
+        %{"phase" => "finish", "title" => "Paid"}
+      ])
+
+    body = ctx.conn |> post_to(ctx.token, "/tasks/#{a.uuid}/complete") |> json_response(409)
+    titles = for %{"title" => t} <- body["error"]["details"]["reasons"], do: t
+    assert Enum.sort(titles) == ["Keys", "Paid"]
+  end
+
+  test "under the strict order: an order reason names the task to close first", ctx do
+    {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+    a = task!(ctx.project, "First")
+    b = task!(ctx.project, "Second")
+    {:ok, _} = Projects.add_dependency(b.uuid, a.uuid)
+
+    body = ctx.conn |> post_to(ctx.token, "/tasks/#{b.uuid}/start") |> json_response(409)
+
+    assert [%{"kind" => "order", "uuid" => uuid, "label" => "First"}] =
+             body["error"]["details"]["reasons"]
+
+    assert uuid == a.uuid
+
+    assert %{"task" => %{"status" => "done"}} =
+             ctx.conn |> post_to(ctx.token, "/tasks/#{a.uuid}/complete") |> json_response(200)
+
+    assert %{"task" => %{"status" => "in_progress"}} =
+             ctx.conn |> post_to(ctx.token, "/tasks/#{b.uuid}/start") |> json_response(200)
+  end
+
+  test "a reopen is never refused", ctx do
+    a = task!(ctx.project, "Measure", [%{"phase" => "finish", "title" => "Paid"}])
+
+    {1, _} =
+      Repo.update_all(
+        from(x in PhoenixKitProjects.Schemas.Assignment, where: x.uuid == ^a.uuid),
+        set: [status: "done"]
+      )
+
+    assert %{"task" => %{"status" => "todo"}} =
+             ctx.conn |> post_to(ctx.token, "/tasks/#{a.uuid}/reopen") |> json_response(200)
+  end
+
+  describe "many lines at once" do
+    defp batch(conn, token, lines) do
+      conn
+      |> put_req_header("authorization", "Bearer #{token}")
+      |> put_req_header("content-type", "application/json")
+      |> post("#{@base}/tasks/batch", Jason.encode!(%{"lines" => lines}))
+      |> json_response(201)
+    end
+
+    defp manager_token(ctx) do
+      {:ok, _key, token} =
+        ApiKeys.create(ctx.project, %{"name" => "Boss", "role" => "manager"},
+          actor_uuid: ctx.user.uuid
+        )
+
+      token
+    end
+
+    test "a line sent done is made waiting under the strict order", ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+      token = manager_token(ctx)
+
+      %{"tasks" => [task]} = batch(ctx.conn, token, [%{"text" => "Ready", "done" => true}])
+      assert task["status"] != "done"
+    end
+
+    test "the twin: without the flag the same line is done", ctx do
+      token = manager_token(ctx)
+      %{"tasks" => [task]} = batch(ctx.conn, token, [%{"text" => "Ready", "done" => true}])
+      assert task["status"] == "done"
+    end
+  end
+end

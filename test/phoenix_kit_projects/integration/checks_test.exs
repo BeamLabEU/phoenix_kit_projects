@@ -45,15 +45,22 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
     do:
       for(x <- Checks.list(uuid), do: %{"uuid" => x.uuid, "phase" => x.phase, "title" => x.title})
 
+  # A done task whose conditions were not ticked — a state the data can hold
+  # (the conditions were added, or the order switched on, after it closed)
+  # but no longer a move `update_assignment_status/3` allows: written as it
+  # stands.
   defp done!(a) do
-    {:ok, done} =
-      Projects.update_assignment_status(Projects.get_assignment(a.uuid), %{
-        status: "done",
-        progress_pct: 100,
-        completed_at: DateTime.utc_now() |> DateTime.truncate(:second)
-      })
+    {1, _} =
+      Repo.update_all(
+        from(x in Assignment, where: x.uuid == ^a.uuid),
+        set: [
+          status: "done",
+          progress_pct: 100,
+          completed_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        ]
+      )
 
-    done
+    Projects.get_assignment(a.uuid)
   end
 
   describe "list/1 and list_many/1" do
@@ -98,6 +105,37 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
     test "any?/1", %{project: p} do
       assert Checks.any?(row!(p, [c("start", "x")]).uuid)
       refute Checks.any?(row!(p, []).uuid)
+    end
+  end
+
+  describe "pending?/1 and pending/1" do
+    test "the unticked conditions of a project's tasks, by task, in their order", %{project: p} do
+      a = row!(p, [c("finish", "Paid"), c("start", "Measured")])
+      b = row!(p, [c("start", "Keys")])
+      none = row!(p, [])
+
+      assert Checks.pending?(p.uuid)
+      pending = Checks.pending(p.uuid)
+      assert Map.keys(pending) |> Enum.sort() == Enum.sort([a.uuid, b.uuid])
+      refute Map.has_key?(pending, none.uuid)
+      assert Enum.map(pending[a.uuid], & &1.title) == ["Measured", "Paid"]
+    end
+
+    test "a ticked one drops out, and with none left there is nothing pending", %{project: p} do
+      a = row!(p, [c("start", "Keys")])
+      [keys] = Checks.list(a.uuid)
+      {:ok, _} = Checks.tick(keys.uuid, assignment_uuid: a.uuid)
+
+      refute Checks.pending?(p.uuid)
+      assert Checks.pending(p.uuid) == %{}
+    end
+
+    test "another project's conditions are not this one's", %{project: p} do
+      other = fixture_project()
+      row!(other, [c("start", "Elsewhere")])
+
+      refute Checks.pending?(p.uuid)
+      assert Checks.pending(p.uuid) == %{}
     end
   end
 
@@ -358,6 +396,48 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
       wanted = for k <- [z, x, y], do: %{"uuid" => k.uuid, "phase" => "start", "title" => k.title}
       assert {:ok, [%{"op" => "reordered"}]} = Checks.replace(a, wanted)
       assert titles(a.uuid) == [{"start", "C"}, {"start", "A"}, {"start", "B"}]
+    end
+
+    test "a form that did not see one condition leaves it in its slot: no false reorder", %{
+      project: p
+    } do
+      a = row!(p, [c("start", "A"), c("start", "C"), c("start", "D")])
+      [ka, kc, kd] = Checks.list(a.uuid)
+
+      # The form was drawn as [A, D]; C came after, from someone else.
+      sent = for k <- [ka, kd], do: %{"uuid" => k.uuid, "phase" => "start", "title" => k.title}
+      known = [ka.uuid, kd.uuid]
+
+      assert Checks.unchanged?(a.uuid, sent, known: known)
+      assert {:ok, []} = Checks.replace(a, sent, known: known)
+      assert titles(a.uuid) == [{"start", "A"}, {"start", "C"}, {"start", "D"}]
+      assert Enum.map(Checks.list(a.uuid), & &1.uuid) == [ka.uuid, kc.uuid, kd.uuid]
+    end
+
+    test "the same on a done task is not :closed", %{project: p} do
+      a = row!(p, [c("start", "A"), c("start", "C"), c("start", "D")])
+      [ka, _kc, kd] = Checks.list(a.uuid)
+      done!(a)
+
+      sent = for k <- [ka, kd], do: %{"uuid" => k.uuid, "phase" => "start", "title" => k.title}
+
+      assert {:ok, []} =
+               Checks.replace(Projects.get_assignment(a.uuid), sent, known: [ka.uuid, kd.uuid])
+
+      # Without `known` the same list is a removal of C, and a done task keeps its list.
+      assert {:error, :closed} = Checks.replace(Projects.get_assignment(a.uuid), sent)
+    end
+
+    test "a real reorder of what the form saw is still one, the unseen condition keeps its place",
+         %{project: p} do
+      a = row!(p, [c("start", "A"), c("start", "C"), c("start", "D")])
+      [ka, kc, kd] = Checks.list(a.uuid)
+
+      sent = for k <- [kd, ka], do: %{"uuid" => k.uuid, "phase" => "start", "title" => k.title}
+      assert {:ok, [%{"op" => "reordered"}]} = Checks.replace(a, sent, known: [ka.uuid, kd.uuid])
+
+      # C followed A (the one before it that the form kept), and A now follows D.
+      assert Enum.map(Checks.list(a.uuid), & &1.uuid) == [kd.uuid, ka.uuid, kc.uuid]
     end
 
     test "taking one out is not a reorder of the rest", %{project: p} do

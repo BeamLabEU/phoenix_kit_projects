@@ -11396,3 +11396,18 @@ msgstr "ha deselezionato «%{what}»"
 #, elixir-autogen, elixir-format
 msgid "unticked “%{what}” on"
 msgstr "ha deselezionato «%{what}» su"
+
+#: lib/phoenix_kit_projects.ex:738
+#, elixir-autogen, elixir-format
+msgid "Strict order"
+msgstr "Ordine rigoroso"
+
+#: lib/phoenix_kit_projects/projects.ex:6200
+#, elixir-autogen, elixir-format
+msgid "Tick the conditions first: %{list}"
+msgstr "Spunta prima le condizioni: %{list}"
+
+#: lib/phoenix_kit_projects/projects.ex:6203
+#, elixir-autogen, elixir-format
+msgid "Close these first: %{list}"
+msgstr "Chiudi prima queste: %{list}"

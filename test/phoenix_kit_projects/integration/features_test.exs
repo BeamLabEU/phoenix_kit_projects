@@ -118,10 +118,12 @@ defmodule PhoenixKitProjects.Integration.FeaturesTest do
       off = gates |> Enum.reject(fn {_k, v} -> v end) |> Enum.map(&elem(&1, 0))
       # A hand-kept map once missed lifecycle, ledger and view_board. Time
       # on the project and billable time stay a site's or a project's own
-      # choice (the boss, 2026-10-30).
+      # choice (the boss, 2026-10-30); so does the strict order, which stops
+      # work rather than offering it.
       # The two comment tabs belong to Discussions, which needs the comments
       # module this test site does not register.
-      assert Enum.sort(off -- [:project_comments, :all_comments]) == [:billable, :project_time]
+      assert Enum.sort(off -- [:project_comments, :all_comments]) ==
+               [:billable, :project_time, :strict_order]
     end
   end
 

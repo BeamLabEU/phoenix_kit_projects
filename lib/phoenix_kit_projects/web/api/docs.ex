@@ -551,7 +551,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "POST",
         path: "/tasks/{id}/transition",
         summary:
-          "Move a task through its lifecycle: waiting → todo, in_progress or done; todo → waiting, in_progress or done; in_progress → done or todo; done → todo. `waiting` is idle (the default for a new task); `todo` is released — shown as \"can be started\" — and moving a waiting task there tells its people it is their turn. Any other move answers 409 invalid_transition with `allowed_transitions` — reload the task and pick one of those. Completing a task completes every open task under it; when the last task under a parent is done, the parent completes too (unless the project turned that off); reopening a task reopens the done tasks above it; reopening a parent leaves the tasks under it as they are. `also_changed` says how many other tasks moved. Completing a task may complete the project; reopening one may reopen it.",
+          "Move a task through its lifecycle: waiting → todo, in_progress or done; todo → waiting, in_progress or done; in_progress → done or todo; done → todo. `waiting` is idle (the default for a new task); `todo` is released — shown as \"can be started\" — and moving a waiting task there tells its people it is their turn. Any other move answers 409 invalid_transition with `allowed_transitions` — reload the task and pick one of those. Completing a task completes every open task under it; when the last task under a parent is done, the parent completes too (unless the project turned that off); reopening a task reopens the done tasks above it; reopening a parent leaves the tasks under it as they are. `also_changed` says how many other tasks moved. Completing a task may complete the project; reopening one may reopen it. Starting or completing a task is refused with 409 `refused` while a condition of the task is not ticked or — in a project that keeps a strict order — something it waits on is still open; `details.reasons` lists what to do first (a condition to tick, or a task to close), and nothing was changed. Conditions are ticked by a person, not over the API.",
         auth: true,
         scope: "status:write",
         action: "update_status",
@@ -699,7 +699,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
             type: "array",
             required: true,
             doc:
-              "at most 500; each a string (the title) or `{text, depth?, done?}` - `depth` 0 sits under `parent` (or at the top level), 1 under the line above it, and so on; `done: true` creates it done"
+              "at most 500; each a string (the title) or `{text, depth?, done?}` - `depth` 0 sits under `parent` (or at the top level), 1 under the line above it, and so on; `done: true` creates it done - except in a project that keeps a strict order, where a new task is never created done: `done` is ignored there (the task is created waiting)"
           },
           %{
             name: "parent",
@@ -1417,6 +1417,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
      "Someone else started this task and the project does not let an agent take it over (agent_policy.take_started_task): you may not start, finish or reopen it; `details.started_by` says who. Pick another task."},
     {409, "invalid_transition",
      "The task cannot move from its current status to the one asked; `details.allowed_transitions` lists what it can do. Reload the task, then pick one of those."},
+    {409, "refused",
+     "The task is kept where it is: a condition of it is not ticked yet, or — in a project that keeps a strict order — something it waits on is still open. `details.reasons` lists each as `{kind: \"check\", uuid, title, phase, assignment_uuid}` or `{kind: \"order\", uuid, label, project_uuid}`. Nothing was changed; do not retry until a person has ticked the conditions and the open tasks are closed."},
     {409, "library_task",
      "Title and description of a shared library task are edited in the library, not here."},
     {409, "in_progress",

@@ -30,6 +30,7 @@ defmodule PhoenixKitProjects.Outline do
 
   alias PhoenixKit.RepoHelper
   alias PhoenixKitProjects.AssigneeSet
+  alias PhoenixKitProjects.Gate
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
 
@@ -264,8 +265,16 @@ defmodule PhoenixKitProjects.Outline do
   defp do_settle(%Assignment{} = a, was, actor_uuid) do
     cond do
       a.status == "done" and was != "done" ->
-        down = tick_below(a, actor_uuid)
-        down ++ settle_above(a, actor_uuid)
+        # One look at what the strict order and the conditions allow, for the
+        # tasks under it and then for the ones above.
+        ctx = Gate.context(a.project_uuid)
+
+        case tick_below(a, actor_uuid, ctx) do
+          # What is under it cannot all be closed: nothing under it is, and
+          # nothing above is climbed to from a row whose subtree is open.
+          :refused -> []
+          {down, ctx2} -> down ++ settle_above(a, actor_uuid, ctx2)
+        end
 
       a.status != "done" and was == "done" ->
         reopen_above(a)
@@ -296,59 +305,127 @@ defmodule PhoenixKitProjects.Outline do
   """
   @spec settle_tree(binary(), binary() | nil) :: [binary()]
   def settle_tree(project_uuid, actor_uuid \\ nil) do
-    rows = shape(project_uuid)
     auto? = parent_auto?(project_uuid)
-    tasks = Enum.filter(rows, &is_nil(&1.child_project_uuid))
-    by_parent = Enum.group_by(tasks, & &1.parent_uuid)
-    depths = depths(rows)
-
-    {_status, changed} =
-      tasks
-      |> Enum.filter(&Map.has_key?(by_parent, &1.uuid))
-      |> Enum.sort_by(&(-Map.get(depths, &1.uuid, 0)))
-      |> Enum.reduce({Map.new(tasks, &{&1.uuid, &1.status}), []}, fn parent, {status, changed} ->
-        kids = Enum.map(Map.fetch!(by_parent, parent.uuid), &Map.fetch!(status, &1.uuid))
-        all_done? = Enum.all?(kids, &(&1 == "done"))
-
-        cond do
-          status[parent.uuid] == "done" and not all_done? ->
-            reopen(project_uuid, [parent])
-            {Map.put(status, parent.uuid, "in_progress"), [parent.uuid | changed]}
-
-          status[parent.uuid] != "done" and all_done? and auto? ->
-            mark_done(project_uuid, [parent], actor_uuid)
-            {Map.put(status, parent.uuid, "done"), [parent.uuid | changed]}
-
-          true ->
-            {status, changed}
-        end
-      end)
-
+    ctx = Gate.context(project_uuid)
+    {changed, _ctx} = settle_passes(project_uuid, actor_uuid, auto?, ctx, [], nil)
     changed
   end
 
-  defp tick_below(%Assignment{} = a, actor_uuid) do
-    open =
-      a.project_uuid
-      |> shape()
-      |> descendants(a.uuid)
-      |> Enum.filter(&(&1.status != "done" and is_nil(&1.child_project_uuid)))
+  # A parent the conditions or the order keep open is passed over — and so
+  # is whatever would have climbed from it. Closing another parent can free
+  # it (the walk is by depth, not by what waits on what), so the pass is
+  # repeated while one closed and one was passed over: at most once for each
+  # parent. The context goes through every pass; the shape is read afresh.
+  defp settle_passes(project_uuid, actor_uuid, auto?, ctx, changed, passes_left) do
+    rows = shape(project_uuid)
+    tasks = Enum.filter(rows, &is_nil(&1.child_project_uuid))
+    by_parent = Enum.group_by(tasks, & &1.parent_uuid)
+    parents = Enum.filter(tasks, &Map.has_key?(by_parent, &1.uuid))
+    passes_left = passes_left || length(parents)
 
-    mark_done(a.project_uuid, open, actor_uuid)
+    %{changed: changed, ctx: ctx, closed?: closed?, held?: held?} =
+      settle_pass(project_uuid, actor_uuid, auto?, ctx, changed, rows, tasks, by_parent)
+
+    if closed? and held? and passes_left > 1,
+      do: settle_passes(project_uuid, actor_uuid, auto?, ctx, changed, passes_left - 1),
+      else: {changed, ctx}
   end
 
-  defp settle_above(%Assignment{} = a, actor_uuid) do
+  defp settle_pass(project_uuid, actor_uuid, auto?, ctx, changed, rows, tasks, by_parent) do
+    depths = depths(rows)
+
+    initial = %{
+      status: Map.new(tasks, &{&1.uuid, &1.status}),
+      changed: changed,
+      ctx: ctx,
+      closed?: false,
+      held?: false
+    }
+
+    tasks
+    |> Enum.filter(&Map.has_key?(by_parent, &1.uuid))
+    |> Enum.sort_by(&(-Map.get(depths, &1.uuid, 0)))
+    |> Enum.reduce(initial, fn parent, state ->
+      kids = Enum.map(Map.fetch!(by_parent, parent.uuid), &Map.fetch!(state.status, &1.uuid))
+      all_done? = Enum.all?(kids, &(&1 == "done"))
+      current = Map.fetch!(state.status, parent.uuid)
+
+      cond do
+        current == "done" and not all_done? ->
+          reopen(project_uuid, [parent])
+
+          %{
+            state
+            | status: Map.put(state.status, parent.uuid, "in_progress"),
+              changed: [parent.uuid | state.changed],
+              ctx: Gate.mark_reopened(state.ctx, [parent.uuid])
+          }
+
+        current != "done" and all_done? and auto? ->
+          close_parent(project_uuid, actor_uuid, parent, state)
+
+        true ->
+          state
+      end
+    end)
+  end
+
+  defp close_parent(project_uuid, actor_uuid, parent, state) do
+    case mark_done(project_uuid, [parent], actor_uuid, {state.ctx, [parent.uuid]}) do
+      {[], ctx} ->
+        %{state | ctx: ctx, held?: true}
+
+      {_closed, ctx} ->
+        %{
+          state
+          | status: Map.put(state.status, parent.uuid, "done"),
+            changed: [parent.uuid | state.changed],
+            ctx: ctx,
+            closed?: true
+        }
+    end
+  end
+
+  @doc """
+  The tasks that closing `a` closes with it: those under it that are
+  accepted, not done and not a sub-project's row — exactly what the tick
+  rules (`settle/3`) close. `a` needs only its `uuid` and `project_uuid`.
+  """
+  @spec would_tick_below(%{uuid: binary(), project_uuid: binary()}) :: [map()]
+  def would_tick_below(%{uuid: uuid, project_uuid: project_uuid}) do
+    project_uuid
+    |> shape()
+    |> descendants(uuid)
+    |> Enum.filter(&(&1.status != "done" and is_nil(&1.child_project_uuid)))
+  end
+
+  # All or nothing: when anything under the task is kept open by the
+  # conditions or the order, nothing under it is closed — and the task
+  # itself, already closed by the write that brought us here (which judged
+  # the same group under the lock), is not reopened: what changed in the
+  # gap since is the other writer's `settle_tree`'s to put right.
+  defp tick_below(%Assignment{} = a, actor_uuid, ctx) do
+    open = would_tick_below(a)
+    together = [a.uuid | Enum.map(open, & &1.uuid)]
+
+    if map_size(Gate.refusals(ctx, open, "done", closing_together: together)) == 0,
+      do: mark_done(a.project_uuid, open, actor_uuid, {ctx, together}),
+      else: :refused
+  end
+
+  defp settle_above(%Assignment{} = a, actor_uuid, ctx) do
     if parent_auto?(a.project_uuid) do
       rows = shape(a.project_uuid)
-      climb(a.project_uuid, rows, a.uuid, actor_uuid, [])
+      climb(a.project_uuid, rows, a.uuid, actor_uuid, [], ctx)
     else
       []
     end
   end
 
   # One level at a time: a parent whose rows are all done is ticked, and
-  # then stands as a done row for the level above it.
-  defp climb(project_uuid, rows, uuid, actor_uuid, acc) do
+  # then stands as a done row for the level above it. A parent kept open
+  # stops the climb: what is above it is not looked at.
+  defp climb(project_uuid, rows, uuid, actor_uuid, acc, ctx) do
     by_uuid = Map.new(rows, &{&1.uuid, &1})
 
     with %{parent_uuid: parent_uuid} when is_binary(parent_uuid) <- Map.get(by_uuid, uuid),
@@ -357,16 +434,15 @@ defmodule PhoenixKitProjects.Outline do
          true <-
            rows
            |> Enum.filter(&(&1.parent_uuid == parent_uuid))
-           |> Enum.all?(&(&1.status == "done")) do
-      mark_done(project_uuid, [parent], actor_uuid)
-
+           |> Enum.all?(&(&1.status == "done")),
+         {[_ | _], ctx2} <- mark_done(project_uuid, [parent], actor_uuid, {ctx, [parent_uuid]}) do
       rows =
         Enum.map(rows, fn
           %{uuid: ^parent_uuid} = row -> %{row | status: "done"}
           row -> row
         end)
 
-      climb(project_uuid, rows, parent_uuid, actor_uuid, [parent_uuid | acc])
+      climb(project_uuid, rows, parent_uuid, actor_uuid, [parent_uuid | acc], ctx2)
     else
       _ -> acc
     end
@@ -407,25 +483,33 @@ defmodule PhoenixKitProjects.Outline do
     :ok
   end
 
-  defp mark_done(_project_uuid, [], _actor_uuid), do: []
+  # Closes the rows the conditions and the order let go (`gate`: the
+  # context and the rows closed by the same write, which count as done for
+  # the order). Answers the uuids it closed and the context with them done.
+  defp mark_done(_project_uuid, [], _actor_uuid, {ctx, _together}), do: {[], ctx}
 
-  defp mark_done(project_uuid, rows, actor_uuid) do
+  defp mark_done(project_uuid, rows, actor_uuid, {ctx, together}) do
+    held = Gate.refusals(ctx, rows, "done", closing_together: together)
+    rows = Enum.reject(rows, &Map.has_key?(held, &1.uuid))
     uuids = Enum.map(rows, & &1.uuid)
 
-    from(x in Assignment, where: x.uuid in ^uuids and x.status != "done")
-    |> repo().update_all(
-      set: [
-        status: "done",
-        progress_pct: 100,
-        completed_at: now(),
-        completed_by_uuid: actor_uuid,
-        waiting_on: nil,
-        updated_at: now()
-      ]
-    )
+    if uuids != [] do
+      from(x in Assignment, where: x.uuid in ^uuids and x.status != "done")
+      |> repo().update_all(
+        set: [
+          status: "done",
+          progress_pct: 100,
+          completed_at: now(),
+          completed_by_uuid: actor_uuid,
+          waiting_on: nil,
+          updated_at: now()
+        ]
+      )
 
-    note_status_changes(project_uuid, rows, "done")
-    uuids
+      note_status_changes(project_uuid, rows, "done")
+    end
+
+    {uuids, Gate.mark_closed(ctx, uuids)}
   end
 
   defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
@@ -801,8 +885,8 @@ defmodule PhoenixKitProjects.Outline do
 
     by_uuid = Map.new(rows, &{&1.uuid, &1})
 
-    lines =
-      lines |> normalize_lines(by_uuid) |> maybe_untick(Keyword.get(opts, :allow_done, true))
+    lines = lines |> normalize_lines(by_uuid)
+    lines = maybe_untick(lines, done_allowed?(project, lines, opts))
 
     # 1. New lines become tasks.
     created_count = Enum.count(lines, &is_nil(&1.id))
@@ -848,7 +932,16 @@ defmodule PhoenixKitProjects.Outline do
     }
   end
 
-  # A new line arrives ticked only when this person may tick.
+  # A new line arrives ticked only when this person may tick — and not into
+  # a project the strict order acts on: a row made there is placed after it
+  # is written, so it cannot be judged against what it waits on, and starts
+  # as `waiting` like any other (`Gate.hold_back?/1`, asked only when a new
+  # line comes ticked).
+  defp done_allowed?(project, lines, opts) do
+    Keyword.get(opts, :allow_done, true) and
+      not (Enum.any?(lines, &(is_nil(&1.id) and &1.done)) and Gate.hold_back?(project.uuid))
+  end
+
   defp maybe_untick(lines, true), do: lines
   defp maybe_untick(lines, _), do: Enum.map(lines, &%{&1 | done: false})
 
