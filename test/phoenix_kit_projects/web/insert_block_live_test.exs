@@ -238,6 +238,17 @@ defmodule PhoenixKitProjects.Web.InsertBlockLiveTest do
       refute has_element?(view, "#insert-block-modal")
       assert :sys.get_state(view.pid).socket.assigns.insert_block == nil
     end
+
+    test "its Close button leaves without inserting (a phone has no backdrop or Esc)", ctx do
+      template!("Anything")
+      {:ok, view, _} = show(ctx.conn, ctx.project)
+      view |> element("#insert-block-button") |> render_click()
+
+      view |> element("#insert-block-close") |> render_click()
+
+      refute has_element?(view, "#insert-block-modal")
+      assert children(ctx.project) == []
+    end
   end
 
   describe "on a template" do

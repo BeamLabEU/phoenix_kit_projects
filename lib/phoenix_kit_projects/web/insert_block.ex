@@ -203,6 +203,18 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
           </li>
         </ul>
       </div>
+      <%!-- On a phone the window covers the screen: there is no backdrop to
+           tap and no Esc, so it needs a button to leave without inserting. --%>
+      <:actions>
+        <button
+          type="button"
+          id="insert-block-close"
+          phx-click="insert_block_close"
+          class="btn btn-ghost"
+        >
+          {gettext("Close")}
+        </button>
+      </:actions>
     </.modal>
     """
   end
