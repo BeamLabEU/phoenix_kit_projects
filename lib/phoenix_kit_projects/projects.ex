@@ -11,6 +11,7 @@ defmodule PhoenixKitProjects.Projects do
   alias PhoenixKit.Mentions.Token
   alias PhoenixKit.Utils.Reorder
   alias PhoenixKitProjects.AssigneeSet
+  alias PhoenixKitProjects.Checks
   alias PhoenixKitProjects.Members
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Refs
@@ -2773,6 +2774,9 @@ defmodule PhoenixKitProjects.Projects do
            admit: false
          ) do
       {:ok, new_a} ->
+        # The source row's conditions (V31), unticked — a copy starts afresh.
+        :ok = Checks.copy_rows(a.uuid, new_a.uuid)
+
         # Never cast (a place is the outline's to write): set here, the
         # parent being already cloned — the walk is depth first.
         if parent_uuid do
@@ -3633,6 +3637,14 @@ defmodule PhoenixKitProjects.Projects do
   too and call `Members.admit_assignees/3` after the commit: admission
   writes, logs and notifies, none of which belongs inside their
   transaction. `:actor_uuid` names who the admission is logged for.
+
+  `checks: [%{"phase", "title"}]` gives the new row its conditions (V31),
+  none of them ticked, in one transaction with the row: a list that is not
+  valid (`Checks.limit/0`, a phase, a text) is a changeset error and nothing
+  is written. Without it the row has none — a library task's defaults come
+  with `create_assignment_from_template/3`. `nil` or no option is the same
+  as `[]` here; a value that is not a list is a changeset error
+  (`Checks.error_message(:invalid)`).
   """
   @spec create_assignment(map(), keyword()) ::
           {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
@@ -3659,7 +3671,7 @@ defmodule PhoenixKitProjects.Projects do
            %Assignment{}
            |> Assignment.changeset(attrs)
            |> maybe_pending_review(Keyword.get(opts, :review, :accepted))
-           |> repo().insert() do
+           |> insert_with_checks(Keyword.get(opts, :checks)) do
       # Whoever it is assigned to can open the project (Max, 2026-11-19).
       # A caller inside a transaction passes `admit: false` and admits after
       # its commit (`Members.admit_users/3`).
@@ -3674,6 +3686,54 @@ defmodule PhoenixKitProjects.Projects do
 
       {:ok, a}
     end
+  end
+
+  # The row and its conditions in one write. With none, the plain insert in
+  # no transaction of its own: a caller already inside one (the clone, the
+  # closure) rolls back on the error as it always did.
+  defp insert_with_checks(changeset, checks) when checks in [nil, []],
+    do: repo().insert(changeset)
+
+  defp insert_with_checks(changeset, checks) do
+    case Checks.normalize(checks) do
+      {:ok, _} ->
+        repo().transaction(fn ->
+          with {:ok, a} <- repo().insert(changeset),
+               :ok <- Checks.insert_defaults(checks, a.uuid) do
+            a
+          else
+            {:error, %Ecto.Changeset{} = cs} ->
+              repo().rollback(cs)
+
+            {:error, reason} when is_atom(reason) ->
+              repo().rollback(checks_error(changeset, reason))
+          end
+        end)
+
+      {:error, reason} ->
+        {:error, checks_error(changeset, reason)}
+    end
+  end
+
+  # `checks:` in a caller's options. `nil` or no option is "not sent": the
+  # caller's default (the library task's conditions where there is one).
+  # `[]` is "none". Anything else that is not a list is refused by
+  # `Checks.normalize/1` (`:invalid`).
+  defp checks_or(opts, default) do
+    case Keyword.get(opts, :checks) do
+      nil -> default
+      checks -> checks
+    end
+  end
+
+  defp given_checks(opts), do: checks_or(opts, [])
+
+  # The changeset the form shows for a list of conditions that was refused:
+  # the text is about the conditions, and it stays an insert's.
+  defp checks_error(%Ecto.Changeset{} = changeset, reason) do
+    changeset
+    |> Ecto.Changeset.add_error(:checks, Checks.error_message(reason))
+    |> Map.put(:action, :insert)
   end
 
   @doc """
@@ -3697,6 +3757,11 @@ defmodule PhoenixKitProjects.Projects do
   here. Returns `{:ok, %{task: task, assignment: assignment}}`,
   `{:error, :task | :assignment, changeset}` on validation failure, or
   `{:error, :project, :not_found}`.
+
+  `checks: [%{"phase", "title"}]` (V31) gives the new row its conditions, none
+  ticked, in the same transaction; a library task (not `ad_hoc`) keeps the
+  same list as its defaults. A list that is not valid is an `:assignment`
+  changeset error and nothing is written.
   """
   @spec create_task_with_assignment(uuid(), map(), map(), keyword()) ::
           {:ok, %{task: Task.t(), assignment: Assignment.t()}}
@@ -3727,7 +3792,12 @@ defmodule PhoenixKitProjects.Projects do
             repo().rollback({:project, :not_found})
 
           %Project{} ->
-            insert_task_then_assignment(project_uuid, task_attrs, assignment_attrs)
+            insert_task_then_assignment(
+              project_uuid,
+              task_attrs,
+              assignment_attrs,
+              given_checks(opts)
+            )
         end
       end)
 
@@ -3752,8 +3822,28 @@ defmodule PhoenixKitProjects.Projects do
   # The locked half of `create_task_with_assignment/3`. Either insert
   # failing rolls the transaction back with `{step, changeset}`, so the
   # bare `{:ok, _} =` matches never see an error tuple.
-  defp insert_task_then_assignment(project_uuid, task_attrs, assignment_attrs) do
-    task_attrs = put_default_position(stringify_keys(task_attrs), &next_task_position/0)
+  defp insert_task_then_assignment(project_uuid, task_attrs, assignment_attrs, checks) do
+    with {:error, reason} <- Checks.normalize(checks) do
+      # Built from what the form sent, so the form keeps what was typed; the
+      # errors of the fields only the insert can fill (the task) are not its.
+      shown =
+        %Assignment{}
+        |> Assignment.changeset(
+          assignment_attrs
+          |> stringify_keys()
+          |> Map.put("project_uuid", project_uuid)
+        )
+        |> Map.put(:errors, [])
+
+      repo().rollback({:assignment, checks_error(shown, reason)})
+    end
+
+    task_attrs =
+      task_attrs
+      |> stringify_keys()
+      |> put_library_checks(checks)
+      |> put_default_position(&next_task_position/0)
+
     {:ok, task} = insert_or_rollback(:task, Task.changeset(%Task{}, task_attrs))
 
     assignment_attrs =
@@ -3766,7 +3856,21 @@ defmodule PhoenixKitProjects.Projects do
     {:ok, assignment} =
       insert_or_rollback(:assignment, Assignment.changeset(%Assignment{}, assignment_attrs))
 
+    # Validated above, so this cannot refuse.
+    :ok = Checks.insert_defaults(checks, assignment.uuid)
+
     %{task: task, assignment: assignment}
+  end
+
+  # A library task keeps the conditions of the row it was made with as its
+  # defaults; a one-off task (it exists for its one row) does not.
+  defp put_library_checks(task_attrs, []), do: task_attrs
+
+  defp put_library_checks(task_attrs, checks) do
+    case Ecto.Type.cast(:boolean, Map.get(task_attrs, "ad_hoc")) do
+      {:ok, true} -> task_attrs
+      _ -> Map.put(task_attrs, "checks", checks)
+    end
   end
 
   defp insert_or_rollback(step, changeset) do
@@ -4500,6 +4604,9 @@ defmodule PhoenixKitProjects.Projects do
           their template-dep edges that touch *kept* tasks are still
           wired (so removing a leaf doesn't break upstream wiring).
           Defaults to `MapSet.new()`.
+        - `:checks` — the conditions (V31) of the root assignment, as for
+          `create_assignment/2`; without it the root takes its library
+          task's. Pulled-in rows always take their own task's.
 
   Returns `{:ok, %{root: assignment, extras: [assignment, ...]}}` on
   success or `{:error, reason}` on failure. The transaction rolls back
@@ -4523,7 +4630,7 @@ defmodule PhoenixKitProjects.Projects do
       # One transaction for the rows and their edges; `add_dependency/3`'s
       # project lock is held until it commits.
       repo().transaction(fn ->
-        do_create_assignments_with_closure(tree, project_uuid, attrs, excluded)
+        do_create_assignments_with_closure(tree, project_uuid, attrs, excluded, opts)
       end)
       |> case do
         {:ok, %{root: root, extras: extras} = result} ->
@@ -4548,7 +4655,7 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
-  defp do_create_assignments_with_closure(tree, project_uuid, attrs, excluded) do
+  defp do_create_assignments_with_closure(tree, project_uuid, attrs, excluded, opts) do
     closure_tasks = flatten_closure(tree)
     root_uuid = tree.task.uuid
 
@@ -4588,7 +4695,11 @@ defmodule PhoenixKitProjects.Projects do
             # `broadcast: false` — created inside the serializable closure
             # transaction; `create_assignments_with_closure/4` emits the
             # `:assignment_created` events after commit.
-            case create_assignment(full_attrs, broadcast: false, admit: false) do
+            # The conditions (V31) go in `opts`, not in `attrs` — `cast` would
+            # drop the key: the caller's own list, else the library task's.
+            checks = checks_or(opts, tree.task.checks)
+
+            case create_assignment(full_attrs, broadcast: false, admit: false, checks: checks) do
               {:ok, a} -> {a, extras_acc, Map.put(map, task_uuid, a.uuid)}
               {:error, reason} -> repo().rollback(reason)
             end
@@ -4751,8 +4862,9 @@ defmodule PhoenixKitProjects.Projects do
 
   @doc """
   Creates an assignment pre-populated from the task template's defaults
-  (description, duration, default assignee). The caller's attrs override
-  any template values.
+  (description, duration, default assignee, conditions). The caller's attrs
+  override any template values; `checks:` in `opts` replaces the task's
+  default conditions (`checks: []` means none).
   """
   @spec create_assignment_from_template(uuid(), map(), keyword()) ::
           {:ok, Assignment.t()} | {:error, :task_not_found | Ecto.Changeset.t()}
@@ -4782,6 +4894,11 @@ defmodule PhoenixKitProjects.Projects do
              else: Map.put(defaults, "assignees", AssigneeSet.keys(task))
 
         merged = Map.merge(defaults, attrs)
+
+        # The library task's conditions (V31) are the new row's, copied
+        # without ticks — unless the caller names its own.
+        opts = Keyword.put(opts, :checks, checks_or(opts, task.checks))
+
         create_assignment(merged, opts)
     end
   end
@@ -4803,9 +4920,29 @@ defmodule PhoenixKitProjects.Projects do
 
   The `_form` suffix is a deliberate smell: if you reach for this
   function, double-check whether your caller is really a form handler.
+
+  `checks: [%{uuid?, phase, title}]` (V31) sets the task's whole list of
+  conditions in the same transaction as the row (`Checks.replace/3`; the
+  form sends its section with the rest of its fields). A list that is the
+  task's own changes nothing and takes no new lock. Otherwise the project
+  is locked, then the row (as a status change locks them), then the list
+  is written; a refusal — `:limit`, `:invalid`, `:closed` (a done task, or
+  one under a done task: so "add a condition and close it" in one save is
+  refused whole), `:not_a_task` — writes nothing at all. The history line of
+  the change is written once the transaction has committed.
+
+  `checks: nil` (or no option) is "the form did not send them": the conditions
+  are left alone. `checks: []` is "none": the list is emptied. Anything else
+  that is not a list is `{:error, :invalid}`, nothing written.
+
+  `checks_known: [uuid]` is what the form saw when it was opened: only a
+  condition in that list and missing from `checks` is deleted, so one added
+  by somebody else since survives a save from an old form. Without it the
+  list sent is the whole list.
   """
   @spec update_assignment_form(Assignment.t(), map(), keyword()) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
+          {:ok, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | :limit | :invalid | :closed | :not_a_task | :not_found}
   def update_assignment_form(%Assignment{} = a, attrs, opts \\ []) do
     # One hand-off pass for the row and whatever the tick rules move with it.
     PhoenixKitProjects.Handoffs.batch(fn -> do_update_assignment_form(a, attrs, opts) end)
@@ -4844,7 +4981,13 @@ defmodule PhoenixKitProjects.Projects do
   defp do_update_assignment_form(a, attrs, opts) do
     was_keys = AssigneeSet.keys(a)
 
-    with {:ok, {updated, was}} <- a |> Assignment.changeset(attrs) |> update_tracking_status(a) do
+    with {:ok, {updated, was, check_changes}} <-
+           write_form(
+             a,
+             Assignment.changeset(a, attrs),
+             Keyword.get(opts, :checks),
+             Keyword.get(opts, :checks_known)
+           ) do
       updated =
         if updated.status != was, do: status_changed(updated, %{a | status: was}), else: updated
 
@@ -4862,8 +5005,47 @@ defmodule PhoenixKitProjects.Projects do
         broadcast_status_changed(updated, was)
       end
 
+      # The page event above is this save's own (and the caller's to turn off).
+      Checks.log_changes(check_changes,
+        assignment: updated,
+        actor_uuid: Keyword.get(opts, :actor_uuid),
+        broadcast: false
+      )
+
       {:ok, updated}
     end
+  end
+
+  # The form's write: the row, and the list of conditions when the form sent
+  # one that is not the task's. `nil` is "not sent" — the conditions are left
+  # alone; `[]` is "none"; a value that is not a list is refused.
+  defp write_form(a, cs, nil, _known), do: write_row(a, cs)
+
+  defp write_form(a, cs, checks, known) when is_list(checks) do
+    if Checks.unchanged?(a.uuid, checks, known: known) do
+      write_row(a, cs)
+    else
+      repo().transaction(fn ->
+        # Project, then row, as a status change takes them; the list last.
+        {updated, locked_status} = locked_update(cs, a, nil, nil)
+
+        # The status the row HAD matters only when this write changed it: the
+        # caller's struct can be stale, and a ghost change would settle the
+        # outline and tell the pages of a transition that never happened.
+        was = if Map.has_key?(cs.changes, :status), do: locked_status, else: a.status
+
+        case Checks.replace(updated, checks, known: known) do
+          {:ok, changes} -> {updated, was, changes}
+          {:error, reason} -> repo().rollback(reason)
+        end
+      end)
+    end
+  end
+
+  defp write_form(_a, _cs, _checks, _known), do: {:error, :invalid}
+
+  defp write_row(a, cs) do
+    with {:ok, {updated, was}} <- update_tracking_status(cs, a), do: {:ok, {updated, was, []}}
   end
 
   # Writes the changeset and says which status the row HAD. A caller's

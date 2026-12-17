@@ -4827,8 +4827,12 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
                |> library_attrs(project)
                |> strip_gated_attrs(fx)
                |> strip_unassignable(socket),
+             # Each task brings its own library conditions (V31), unticked.
              {:ok, a} <-
-               Projects.create_assignment(attrs, actor_uuid: Activity.actor_uuid(socket)) do
+               Projects.create_assignment(attrs,
+                 actor_uuid: Activity.actor_uuid(socket),
+                 checks: task.checks
+               ) do
           Activity.log("projects.assignment_created",
             actor_uuid: Activity.actor_uuid(socket),
             resource_type: "assignment",

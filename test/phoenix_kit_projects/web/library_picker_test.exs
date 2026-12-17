@@ -160,6 +160,38 @@ defmodule PhoenixKitProjects.Web.LibraryPickerTest do
              )
     end
 
+    test "several ticked tasks each bring their library conditions, unticked", ctx do
+      {:ok, _} =
+        Projects.update_task(ctx.fit, %{
+          "checks" => [
+            %{"phase" => "finish", "title" => "Signed off"},
+            %{"phase" => "start", "title" => "Keys handed over"}
+          ]
+        })
+
+      view = open(ctx)
+      render_click(view, "library_toggle", %{"uuid" => ctx.fit.uuid})
+      render_click(view, "library_toggle", %{"uuid" => ctx.design.uuid})
+
+      render_submit(view, "save", %{
+        "assignment" => %{"status" => "waiting"},
+        "task_mode" => "existing"
+      })
+
+      [fit_row, design_row] = Projects.list_assignments(ctx.project.uuid)
+      assert fit_row.task_uuid == ctx.fit.uuid
+
+      assert Enum.map(
+               PhoenixKitProjects.Checks.list(fit_row.uuid),
+               &{&1.phase, &1.title, &1.checked_at}
+             ) == [
+               {"start", "Keys handed over", nil},
+               {"finish", "Signed off", nil}
+             ]
+
+      assert PhoenixKitProjects.Checks.list(design_row.uuid) == []
+    end
+
     test "one ticked task is the form's own pick, with its library details", ctx do
       view = open(ctx)
       html = render_click(view, "library_toggle", %{"uuid" => ctx.measure.uuid})

@@ -11305,3 +11305,94 @@ msgstr "ha smesso di seguirne l’avanzamento"
 #, elixir-autogen, elixir-format
 msgid "This project changed while you were offline. What you typed was not put back."
 msgstr "Questo progetto è cambiato mentre eri offline. Ciò che hai digitato non è stato ripristinato."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:6511
+#, elixir-autogen, elixir-format
+msgid "A task with conditions cannot become a sub-project. Remove its conditions first."
+msgstr "Un'attività con condizioni non può diventare un sottoprogetto. Rimuovi prima le sue condizioni."
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:554
+#, elixir-autogen, elixir-format
+msgid "added: %{title} (%{phase})"
+msgstr "aggiunto: %{title} (%{phase})"
+
+#: lib/phoenix_kit_projects/checks.ex:62
+#, elixir-autogen, elixir-format
+msgid "at most %{count} conditions are allowed"
+msgstr "Sono consentite al massimo %{count} condizioni"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:577
+#, elixir-autogen, elixir-format
+msgid "before closing"
+msgstr "prima della chiusura"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:576
+#, elixir-autogen, elixir-format
+msgid "before start"
+msgstr "prima dell'avvio"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:284
+#, elixir-autogen, elixir-format
+msgid "changed the conditions"
+msgstr "ha modificato le condizioni"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:395
+#, elixir-autogen, elixir-format
+msgid "changed the conditions of"
+msgstr "ha modificato le condizioni di"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:573
+#, elixir-autogen, elixir-format
+msgid "changed the order"
+msgstr "ha modificato l'ordine"
+
+#: lib/phoenix_kit_projects/checks.ex:66
+#, elixir-autogen, elixir-format
+msgid "every condition needs a phase and a text of 1 to %{count} characters"
+msgstr "Ogni condizione richiede una fase e un testo da 1 a %{count} caratteri"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:287
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:398
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template"
+msgstr "ha inserito un blocco da un modello"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:401
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template:"
+msgstr "ha inserito un blocco da un modello:"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:566
+#, elixir-autogen, elixir-format
+msgid "moved: %{title} (%{from} → %{phase})"
+msgstr "spostato: %{title} (%{from} → %{phase})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:558
+#, elixir-autogen, elixir-format
+msgid "removed: %{title} (%{phase})"
+msgstr "rimosso: %{title} (%{phase})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:562
+#, elixir-autogen, elixir-format
+msgid "renamed: %{from} → %{title}"
+msgstr "rinominato: %{from} → %{title}"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:279
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}”"
+msgstr "ha spuntato «%{what}»"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:390
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}” on"
+msgstr "ha spuntato «%{what}» su"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:282
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}”"
+msgstr "ha deselezionato «%{what}»"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:393
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}” on"
+msgstr "ha deselezionato «%{what}» su"

@@ -32,7 +32,7 @@ defmodule PhoenixKitProjects.Repeats do
   require Logger
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.{Activity, L10n, Outline, Projects}
+  alias PhoenixKitProjects.{Activity, Checks, L10n, Outline, Projects}
   alias PhoenixKitProjects.Schemas.{Assignment, Task}
 
   @units ~w(day week month)
@@ -360,6 +360,10 @@ defmodule PhoenixKitProjects.Repeats do
         {:ok, made} -> made
         {:error, cs} -> repo().rollback(cs)
       end
+
+    # The conditions (V31) come back too, unticked: each occurrence is done
+    # on its own.
+    :ok = Checks.copy_rows(a.uuid, made.uuid)
 
     made = place!(made, place)
 

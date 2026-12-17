@@ -11305,3 +11305,94 @@ msgstr "verfolgt ihren Fortschritt nicht mehr"
 #, elixir-autogen, elixir-format
 msgid "This project changed while you were offline. What you typed was not put back."
 msgstr "Dieses Projekt wurde geändert, während Sie offline waren. Ihre Eingaben wurden nicht wiederhergestellt."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:6511
+#, elixir-autogen, elixir-format
+msgid "A task with conditions cannot become a sub-project. Remove its conditions first."
+msgstr "Eine Aufgabe mit Bedingungen kann kein Unterprojekt werden. Entferne zuerst ihre Bedingungen."
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:554
+#, elixir-autogen, elixir-format
+msgid "added: %{title} (%{phase})"
+msgstr "hinzugefügt: %{title} (%{phase})"
+
+#: lib/phoenix_kit_projects/checks.ex:62
+#, elixir-autogen, elixir-format
+msgid "at most %{count} conditions are allowed"
+msgstr "Es sind höchstens %{count} Bedingungen erlaubt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:577
+#, elixir-autogen, elixir-format
+msgid "before closing"
+msgstr "vor dem Abschluss"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:576
+#, elixir-autogen, elixir-format
+msgid "before start"
+msgstr "vor dem Start"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:284
+#, elixir-autogen, elixir-format
+msgid "changed the conditions"
+msgstr "hat die Bedingungen geändert"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:395
+#, elixir-autogen, elixir-format
+msgid "changed the conditions of"
+msgstr "hat die Bedingungen geändert bei"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:573
+#, elixir-autogen, elixir-format
+msgid "changed the order"
+msgstr "hat die Reihenfolge geändert"
+
+#: lib/phoenix_kit_projects/checks.ex:66
+#, elixir-autogen, elixir-format
+msgid "every condition needs a phase and a text of 1 to %{count} characters"
+msgstr "Jede Bedingung braucht eine Phase und einen Text von 1 bis %{count} Zeichen"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:287
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:398
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template"
+msgstr "hat einen Block aus einer Vorlage eingefügt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:401
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template:"
+msgstr "hat einen Block aus einer Vorlage eingefügt:"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:566
+#, elixir-autogen, elixir-format
+msgid "moved: %{title} (%{from} → %{phase})"
+msgstr "verschoben: %{title} (%{from} → %{phase})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:558
+#, elixir-autogen, elixir-format
+msgid "removed: %{title} (%{phase})"
+msgstr "entfernt: %{title} (%{phase})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:562
+#, elixir-autogen, elixir-format
+msgid "renamed: %{from} → %{title}"
+msgstr "umbenannt: %{from} → %{title}"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:279
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}”"
+msgstr "hat „%{what}“ abgehakt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:390
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}” on"
+msgstr "hat „%{what}“ abgehakt bei"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:282
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}”"
+msgstr "hat den Haken bei „%{what}“ entfernt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:393
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}” on"
+msgstr "hat den Haken bei „%{what}“ entfernt in"

@@ -6506,6 +6506,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp convert_error(:too_deep),
     do: gettext("There is no room for another level of sub-projects.")
 
+  defp convert_error(:has_checks),
+    do:
+      gettext("A task with conditions cannot become a sub-project. Remove its conditions first.")
+
   defp convert_error(_), do: gettext("Could not change it.")
 
   defp detach_subproject(socket, child_uuid) do

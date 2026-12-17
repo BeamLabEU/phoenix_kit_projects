@@ -11302,3 +11302,94 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "This project changed while you were offline. What you typed was not put back."
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:6511
+#, elixir-autogen, elixir-format
+msgid "A task with conditions cannot become a sub-project. Remove its conditions first."
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:554
+#, elixir-autogen, elixir-format
+msgid "added: %{title} (%{phase})"
+msgstr ""
+
+#: lib/phoenix_kit_projects/checks.ex:62
+#, elixir-autogen, elixir-format
+msgid "at most %{count} conditions are allowed"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:577
+#, elixir-autogen, elixir-format
+msgid "before closing"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:576
+#, elixir-autogen, elixir-format
+msgid "before start"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:284
+#, elixir-autogen, elixir-format
+msgid "changed the conditions"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:395
+#, elixir-autogen, elixir-format
+msgid "changed the conditions of"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:573
+#, elixir-autogen, elixir-format
+msgid "changed the order"
+msgstr ""
+
+#: lib/phoenix_kit_projects/checks.ex:66
+#, elixir-autogen, elixir-format
+msgid "every condition needs a phase and a text of 1 to %{count} characters"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:287
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:398
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:401
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template:"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:566
+#, elixir-autogen, elixir-format
+msgid "moved: %{title} (%{from} → %{phase})"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:558
+#, elixir-autogen, elixir-format
+msgid "removed: %{title} (%{phase})"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:562
+#, elixir-autogen, elixir-format
+msgid "renamed: %{from} → %{title}"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:279
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}”"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:390
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}” on"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:282
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}”"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:393
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}” on"
+msgstr ""

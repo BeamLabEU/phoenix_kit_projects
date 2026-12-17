@@ -83,4 +83,58 @@ defmodule PhoenixKitProjects.Schemas.TaskTest do
                List.keyfind(cs.errors, :default_assigned_team_uuid, 0)
     end
   end
+
+  describe "checks (the conditions a task made from it starts with)" do
+    @title %{"title" => "Fit the worktop"}
+
+    test "none by default" do
+      assert Ecto.Changeset.get_field(Task.changeset(%Task{}, @title), :checks) == []
+    end
+
+    test "kept as phase and text, trimmed, whatever else came with them" do
+      cs =
+        Task.changeset(
+          %Task{},
+          Map.put(@title, "checks", [
+            %{"phase" => "start", "title" => " Measured ", "uuid" => Ecto.UUID.generate()},
+            %{phase: :finish, title: "Paid"}
+          ])
+        )
+
+      assert cs.valid?
+
+      assert Ecto.Changeset.get_field(cs, :checks) == [
+               %{"phase" => "start", "title" => "Measured"},
+               %{"phase" => "finish", "title" => "Paid"}
+             ]
+    end
+
+    test "a phase that is neither, an empty or a long text, more than twenty: errors" do
+      for bad <- [
+            [%{"phase" => "later", "title" => "x"}],
+            [%{"phase" => "start", "title" => "  "}],
+            [%{"phase" => "start", "title" => String.duplicate("x", 201)}],
+            for(n <- 1..21, do: %{"phase" => "start", "title" => "C#{n}"})
+          ] do
+        cs = Task.changeset(%Task{}, Map.put(@title, "checks", bad))
+        refute cs.valid?
+        assert Keyword.has_key?(cs.errors, :checks)
+      end
+    end
+
+    test "a blank value from a form is none, not NULL" do
+      task = %Task{checks: [%{"phase" => "start", "title" => "Was"}]}
+
+      for blank <- ["", nil] do
+        cs = Task.changeset(task, Map.put(@title, "checks", blank))
+        assert cs.valid?
+        assert Ecto.Changeset.get_field(cs, :checks) == []
+      end
+    end
+
+    test "twenty is the most" do
+      twenty = for n <- 1..20, do: %{"phase" => "finish", "title" => "C#{n}"}
+      assert Task.changeset(%Task{}, Map.put(@title, "checks", twenty)).valid?
+    end
+  end
 end

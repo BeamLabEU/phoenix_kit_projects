@@ -43,7 +43,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
 
   alias PhoenixKit.Migrations.Postgres.Helpers
 
-  @current_version 30
+  @current_version 31
   @marker_prefix "pkp_schema:"
 
   @doc "Target schema version of the projects module chain."
@@ -139,6 +139,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     v28_repeating_tasks(p)
     v29_assignment_assignees(p, prefix)
     v30_holder_assignees(p, prefix)
+    v31_checks(p, prefix)
     document_creator_project_fk(p, prefix)
 
     execute("COMMENT ON TABLE #{p}phoenix_kit_projects IS '#{@marker_prefix}#{@current_version}'")
@@ -1151,6 +1152,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # table); newest first.
   defp down_task_columns(p, target) do
     [
+      {31, &down_v31/1},
       {30, &down_v30/1},
       {29, &down_v29/1},
       {28, &down_v28/1},
@@ -1349,6 +1351,79 @@ defmodule PhoenixKitProjects.Migrations.Schema do
         AND NOT EXISTS (SELECT 1 FROM #{p}#{table} x WHERE x.#{holder_col} = h.uuid)
       """)
     end
+  end
+
+  # V31 — conditions on a step (the owner, 2026-12-16: ticks "before it
+  # starts" and "before it is closed", ticked by a person, remembered with
+  # who and when). A row of its own per condition, not a list on the task:
+  # two people tick two conditions of one task at once, and each keeps its
+  # own "who and when". `checked_by_*` name a person or an API key and are
+  # not foreign keys on purpose — the same as `started_by_uuid` (V19): the
+  # history outlives the person. Only task rows carry them (a sub-project's
+  # row has none; the context holds that, a CHECK cannot reach another
+  # table). `phoenix_kit_project_tasks.checks` is a library task's defaults,
+  # `[{"phase", "title"}]`, copied onto the rows made from it.
+  defp v31_checks(p, prefix) do
+    execute("""
+    CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_project_assignment_checks (
+      uuid UUID PRIMARY KEY DEFAULT #{prefix}.uuid_generate_v7(),
+      assignment_uuid UUID NOT NULL
+        REFERENCES #{p}phoenix_kit_project_assignments(uuid) ON DELETE CASCADE,
+      phase TEXT NOT NULL,
+      title TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      checked_at TIMESTAMPTZ,
+      checked_by_uuid UUID,
+      checked_by_key_uuid UUID,
+      inserted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT phoenix_kit_project_assignment_checks_phase_check
+        CHECK (phase IN ('start', 'finish')),
+      CONSTRAINT phoenix_kit_project_assignment_checks_title_check
+        CHECK (char_length(title) BETWEEN 1 AND 200),
+      CONSTRAINT phoenix_kit_project_assignment_checks_checked_check
+        CHECK (checked_at IS NOT NULL OR (checked_by_uuid IS NULL AND checked_by_key_uuid IS NULL))
+    )
+    """)
+
+    execute("""
+    CREATE INDEX IF NOT EXISTS phoenix_kit_project_assignment_checks_order_index
+    ON #{p}phoenix_kit_project_assignment_checks (assignment_uuid, phase, position)
+    """)
+
+    execute("""
+    ALTER TABLE #{p}phoenix_kit_project_tasks
+      ADD COLUMN IF NOT EXISTS checks JSONB NOT NULL DEFAULT '[]'
+    """)
+  end
+
+  # Down refuses while a condition exists or a library task has defaults:
+  # dropping them silently would lose what people ticked and what the
+  # library promises (the same rule as V29's and V30's).
+  defp down_v31(p) do
+    execute("""
+    DO $$
+    BEGIN
+      IF to_regclass('#{p}phoenix_kit_project_assignment_checks') IS NOT NULL THEN
+        IF EXISTS (SELECT 1 FROM #{p}phoenix_kit_project_assignment_checks) THEN
+          RAISE EXCEPTION 'phoenix_kit_projects V31 down: some tasks have conditions; remove them first';
+        END IF;
+      END IF;
+
+      IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('#{p}phoenix_kit_project_tasks')
+          AND attname = 'checks' AND NOT attisdropped
+      ) THEN
+        IF EXISTS (SELECT 1 FROM #{p}phoenix_kit_project_tasks WHERE checks <> '[]'::jsonb) THEN
+          RAISE EXCEPTION 'phoenix_kit_projects V31 down: some library tasks have default conditions; clear them first';
+        END IF;
+      END IF;
+    END $$;
+    """)
+
+    execute("DROP TABLE IF EXISTS #{p}phoenix_kit_project_assignment_checks")
+    execute("ALTER TABLE #{p}phoenix_kit_project_tasks DROP COLUMN IF EXISTS checks")
   end
 
   # Down refuses while a project or library task has several: the old

@@ -89,6 +89,9 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
                   <span :if={is_nil(c["to"])} class="italic">{gettext("cleared")}</span>
                 </li>
               </ul>
+              <ul :if={check_lines(e) != []} class="mt-1 flex flex-col gap-0.5 text-xs text-base-content/70">
+                <li :for={line <- check_lines(e)} class="break-words">{line}</li>
+              </ul>
               <p :if={e[:file] && e.file.name} class="mt-1 text-xs inline-flex items-center gap-1 min-w-0">
                 <.icon name="hero-paper-clip" class="w-3.5 h-3.5 shrink-0 opacity-60" />
                 <a
@@ -271,6 +274,18 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp compact_activity("projects.work_removed", _), do: gettext("removed a usage entry")
 
   defp compact_activity("projects.assignment_removed", _), do: gettext("removed the task")
+
+  defp compact_activity("projects.check_ticked", e),
+    do: gettext("ticked “%{what}”", what: e.meta["title"] || "")
+
+  defp compact_activity("projects.check_unticked", e),
+    do: gettext("unticked “%{what}”", what: e.meta["title"] || "")
+
+  defp compact_activity("projects.checks_changed", _), do: gettext("changed the conditions")
+
+  defp compact_activity("projects.block_inserted", _),
+    do: gettext("inserted a block from a template")
+
   defp compact_activity("projects.task_file_added", _), do: gettext("added a file")
   defp compact_activity("projects.task_file_removed", _), do: gettext("removed a file")
   defp compact_activity(_action, _), do: gettext("changed it")
@@ -370,6 +385,21 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
 
   defp activity_sentence("projects.assignment_reopened", _), do: gettext("reopened")
   defp activity_sentence("projects.assignment_removed", _), do: gettext("removed the task")
+
+  defp activity_sentence("projects.check_ticked", e),
+    do: gettext("ticked “%{what}” on", what: e.meta["title"] || "")
+
+  defp activity_sentence("projects.check_unticked", e),
+    do: gettext("unticked “%{what}” on", what: e.meta["title"] || "")
+
+  defp activity_sentence("projects.checks_changed", _), do: gettext("changed the conditions of")
+
+  defp activity_sentence("projects.block_inserted", %{task: nil}),
+    do: gettext("inserted a block from a template")
+
+  defp activity_sentence("projects.block_inserted", _),
+    do: gettext("inserted a block from a template:")
+
   defp activity_sentence("projects.task_file_added", _), do: gettext("added a file to")
   defp activity_sentence("projects.task_file_removed", _), do: gettext("removed a file from")
 
@@ -509,6 +539,44 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
 
   defp tail(_), do: ""
 
+  # What a conditions edit did, one line per change (`Checks.replace/3`).
+  defp check_lines(%{
+         kind: :activity,
+         action: "projects.checks_changed",
+         meta: %{"checks" => list}
+       })
+       when is_list(list),
+       do: Enum.flat_map(list, &check_line/1)
+
+  defp check_lines(_), do: []
+
+  defp check_line(%{"op" => "added"} = c),
+    do: [gettext("added: %{title} (%{phase})", title: c["title"], phase: phase_label(c["phase"]))]
+
+  defp check_line(%{"op" => "removed"} = c),
+    do: [
+      gettext("removed: %{title} (%{phase})", title: c["title"], phase: phase_label(c["phase"]))
+    ]
+
+  defp check_line(%{"op" => "renamed"} = c),
+    do: [gettext("renamed: %{from} → %{title}", from: c["from"], title: c["title"])]
+
+  defp check_line(%{"op" => "moved"} = c),
+    do: [
+      gettext("moved: %{title} (%{from} → %{phase})",
+        title: c["title"],
+        from: phase_label(c["from"]),
+        phase: phase_label(c["phase"])
+      )
+    ]
+
+  defp check_line(%{"op" => "reordered"}), do: [gettext("changed the order")]
+  defp check_line(_), do: []
+
+  defp phase_label("start"), do: gettext("before start")
+  defp phase_label("finish"), do: gettext("before closing")
+  defp phase_label(other), do: to_string(other)
+
   # A reopen's reason, a comment, a note's text or a time entry's note.
   defp quote_text(%{kind: kind, quote: q})
        when kind in [:comment, :note, :time] and is_binary(q) and q != "",
@@ -639,6 +707,10 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp icon_for(%{action: "projects.assignment_waiting"}), do: "hero-hand-raised"
   defp icon_for(%{action: "projects.assignment_reassigned"}), do: "hero-arrows-right-left"
   defp icon_for(%{action: "projects.work_" <> _}), do: "hero-clock"
+  defp icon_for(%{action: "projects.check_ticked"}), do: "hero-check-circle"
+  defp icon_for(%{action: "projects.check_unticked"}), do: "hero-minus-circle"
+  defp icon_for(%{action: "projects.checks_changed"}), do: "hero-list-bullet"
+  defp icon_for(%{action: "projects.block_inserted"}), do: "hero-rectangle-stack"
 
   defp icon_for(%{action: "projects.assignment_updated", meta: %{"waiting_on" => _}}),
     do: "hero-hand-raised"
@@ -652,6 +724,7 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp tone(%{kind: :time}), do: "bg-base-200 text-base-content/70"
   defp tone(%{action: "projects.assignment_completed"}), do: "bg-success/15 text-success"
   defp tone(%{action: "projects.project_completed"}), do: "bg-success/15 text-success"
+  defp tone(%{action: "projects.check_ticked"}), do: "bg-success/15 text-success"
 
   defp tone(%{action: "projects.assignment_reopened", auto: false}),
     do: "bg-warning/20 text-warning"

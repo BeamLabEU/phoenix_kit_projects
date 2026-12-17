@@ -327,4 +327,165 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
                [[nil]]
     end
   end
+
+  # V31: the conditions of a task and a library task's default list. As with
+  # V30, the chain's real `up`/`down` run through Ecto.Migrator inside the
+  # test's sandbox transaction and roll back with it.
+  describe "V31 (conditions of a task)" do
+    defmodule UpV31 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.up(prefix: "public")
+      def down, do: :ok
+    end
+
+    defmodule DownV31 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.down(prefix: "public", version: 30)
+      def down, do: :ok
+    end
+
+    defp run31!(module) do
+      version = System.unique_integer([:positive]) + 20_000_000
+      Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
+    end
+
+    defp exists?(name),
+      do: TestRepo.query!("SELECT to_regclass('#{name}')").rows != [[nil]]
+
+    defp task_row do
+      project = fixture_project()
+      task = fixture_task()
+
+      {:ok, a} =
+        PhoenixKitProjects.Projects.create_assignment(%{
+          "project_uuid" => project.uuid,
+          "task_uuid" => task.uuid
+        })
+
+      a
+    end
+
+    defp insert_check(assignment_uuid, extra \\ %{}) do
+      row =
+        Map.merge(
+          %{
+            uuid: UUIDv7.generate(),
+            assignment_uuid: assignment_uuid,
+            phase: "start",
+            title: "Measured",
+            position: 0,
+            inserted_at: ~U[2026-12-17 10:00:00Z],
+            updated_at: ~U[2026-12-17 10:00:00Z]
+          },
+          extra
+        )
+
+      TestRepo.insert_all(PhoenixKitProjects.Schemas.AssignmentCheck, [row])
+      row.uuid
+    end
+
+    test "the chain is at V31 and the table and the column are there" do
+      assert Schema.current_version() >= 31
+      assert exists?("phoenix_kit_project_assignment_checks")
+
+      assert %{rows: [["jsonb", "NO", "'[]'::jsonb"]]} =
+               TestRepo.query!("""
+               SELECT data_type, is_nullable, column_default FROM information_schema.columns
+               WHERE table_name = 'phoenix_kit_project_tasks' AND column_name = 'checks'
+               """)
+    end
+
+    test "the table refuses a phase, a text and a tick that the rules do not know" do
+      a = task_row()
+
+      assert_raise Postgrex.Error, ~r/phase_check/, fn ->
+        insert_check(a.uuid, %{phase: "middle"})
+      end
+
+      assert_raise Postgrex.Error, ~r/title_check/, fn -> insert_check(a.uuid, %{title: ""}) end
+
+      assert_raise Postgrex.Error, ~r/title_check/, fn ->
+        insert_check(a.uuid, %{title: String.duplicate("x", 201)})
+      end
+
+      # Who ticked, without when, is not a tick.
+      assert_raise Postgrex.Error, ~r/checked_check/, fn ->
+        insert_check(a.uuid, %{checked_by_uuid: Ecto.UUID.generate()})
+      end
+
+      # The longest text, and a tick by someone who is not a user (no foreign key).
+      insert_check(a.uuid, %{title: String.duplicate("x", 200)})
+
+      insert_check(a.uuid, %{
+        checked_at: ~U[2026-12-17 10:00:00Z],
+        checked_by_uuid: Ecto.UUID.generate(),
+        checked_by_key_uuid: Ecto.UUID.generate()
+      })
+    end
+
+    test "deleting the task takes its conditions" do
+      a = task_row()
+      insert_check(a.uuid)
+
+      TestRepo.delete_all(
+        from(x in PhoenixKitProjects.Schemas.Assignment, where: x.uuid == ^a.uuid)
+      )
+
+      assert TestRepo.aggregate(PhoenixKitProjects.Schemas.AssignmentCheck, :count) == 0
+    end
+
+    test "up again changes nothing, and recreates a missing table" do
+      a = task_row()
+      uuid = insert_check(a.uuid)
+
+      run31!(UpV31)
+      run31!(UpV31)
+
+      assert [^uuid] =
+               TestRepo.all(from(c in PhoenixKitProjects.Schemas.AssignmentCheck, select: c.uuid))
+
+      TestRepo.query!("DROP TABLE phoenix_kit_project_assignment_checks")
+      run31!(UpV31)
+      assert exists?("phoenix_kit_project_assignment_checks")
+    end
+
+    test "down refuses while a condition exists" do
+      insert_check(task_row().uuid)
+
+      assert_raise Postgrex.Error, ~r/V31 down: some tasks have conditions/, fn ->
+        run31!(DownV31)
+      end
+
+      assert exists?("phoenix_kit_project_assignment_checks")
+    end
+
+    test "down refuses while a library task has default conditions" do
+      task = fixture_task()
+
+      TestRepo.query!(
+        ~s|UPDATE phoenix_kit_project_tasks SET checks = '[{"phase":"start","title":"x"}]' WHERE uuid = $1|,
+        [Ecto.UUID.dump!(task.uuid)]
+      )
+
+      assert_raise Postgrex.Error, ~r/V31 down: some library tasks have default conditions/, fn ->
+        run31!(DownV31)
+      end
+    end
+
+    test "down with nothing in them drops the table and the column" do
+      run31!(DownV31)
+
+      refute exists?("phoenix_kit_project_assignment_checks")
+
+      assert %{rows: [[0]]} =
+               TestRepo.query!("""
+               SELECT count(*) FROM information_schema.columns
+               WHERE table_name = 'phoenix_kit_project_tasks' AND column_name = 'checks'
+               """)
+    end
+  end
 end

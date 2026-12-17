@@ -28,7 +28,7 @@ defmodule PhoenixKitProjects.TaskConversion do
   import Ecto.Query
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.{AssigneeSet, Outline, Projects}
+  alias PhoenixKitProjects.{AssigneeSet, Checks, Outline, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Dependency, Project, Task, WorkEntry}
 
@@ -47,7 +47,8 @@ defmodule PhoenixKitProjects.TaskConversion do
 
   Errors: `:not_a_task` (already a sub-project), `:subtask` (a sub-project
   row sits at the top of the list), `:too_deep` (the tree has no room for
-  another level), `:not_found`, or a changeset.
+  another level), `:has_checks` (the task has conditions — a sub-project's
+  row has none, so they are removed first), `:not_found`, or a changeset.
   """
   @spec to_subproject(Assignment.t(), keyword()) :: {:ok, result()} | {:error, term()}
   def to_subproject(row, opts \\ [])
@@ -86,7 +87,8 @@ defmodule PhoenixKitProjects.TaskConversion do
   defp convert_in_lock(%Assignment{} = row, opts) do
     Outline.with_project_lock(row.project_uuid, fn parent ->
       with %Assignment{child_project_uuid: nil, parent_uuid: nil} = row <- fresh(row),
-           :ok <- room_below(parent) do
+           :ok <- room_below(parent),
+           :ok <- no_conditions(row) do
         rows = project_rows(parent.uuid)
         moving = Outline.descendants(rows, row.uuid)
 
@@ -122,6 +124,11 @@ defmodule PhoenixKitProjects.TaskConversion do
       end
     end)
   end
+
+  # A sub-project's row has no conditions (V31); the ones the task holds
+  # are the person's to remove first. The rows moved down keep theirs.
+  defp no_conditions(%Assignment{uuid: uuid}),
+    do: if(Checks.any?(uuid), do: {:error, :has_checks}, else: :ok)
 
   defp drop_orphaned_one_off(nil), do: :ok
 
