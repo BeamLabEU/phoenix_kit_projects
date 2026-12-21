@@ -1673,12 +1673,22 @@ def phoenix_kit_project_checks do
       description: "…",
       title: "Paid at least %{percent} %",    # the condition's text; %{param} holes
       params: [%{key: "percent", type: :integer, min: 1, max: 100, default: 100, label: "Percent"}],
-      answer: {MyApp.ProjectChecks, :answer},       # answer/1 exported (checked)
-      hint_text: {MyApp.ProjectChecks, :hint_text}  # hint_text/1 exported (checked); optional
+      answer: {MyApp.ProjectChecks, :answer},        # answer/1 exported (checked)
+      hint_text: {MyApp.ProjectChecks, :hint_text},  # hint_text/1 exported (checked); optional
+      translate: {MyApp.ProjectChecks, :translate}   # translate/1 exported (checked); optional
     }
   ]
 end
 ```
+
+The texts of a declaration are **raw**: the catalog is built once for
+everyone. `translate/1` gets one of them (`name`, `description`, `title`, a
+param's `label`, a select's option label) where it is shown — `CheckCatalog.list/0`
+and `describe/1`, in the viewer's process — and returns it in that process's
+locale. The title's `%{param}` holes must come back untouched (they are filled
+after); a translation that changes them, raises or returns no text leaves the
+whole check in its declared texts, with a warning. Empty texts are not sent.
+`get/1` stays raw.
 
 `type` is `:integer | :string | :select` (`options: [{value, label}]`).
 `Extensions.Registry.refresh/0` rebuilds the catalog; a provider that raises

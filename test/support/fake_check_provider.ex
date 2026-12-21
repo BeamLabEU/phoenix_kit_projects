@@ -15,7 +15,10 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
 
   `translate/1` answers in the language of the calling process: Estonian when
   the process holds `Process.put(:fake_locale, "et")`, the declared texts
-  otherwise. `set_translate(:raise | :bad)` makes it fail, for every process.
+  otherwise. `set_translate(:raise | :bad | :eat_holes)` makes it fail (the last one drops
+  a title's `%{param}` holes), for every process. `:fake_provider_description`
+  (application env, then `CheckCatalog.refresh/0`) changes what `host.paid`
+  declares as its description.
   """
 
   import ExUnit.Callbacks, only: [on_exit: 1]
@@ -45,6 +48,7 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
       Application.delete_env(:phoenix_kit_projects, :check_catalog_degraded_ttl_ms)
       Application.delete_env(:phoenix_kit_projects, :fake_provider_degraded)
       Application.delete_env(:phoenix_kit_projects, :fake_provider_translate)
+      Application.delete_env(:phoenix_kit_projects, :fake_provider_description)
 
       case previous do
         {:ok, value} -> Application.put_env(:phoenix_kit_projects, :extension_providers, value)
@@ -82,7 +86,12 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
       %{
         key: "host.paid",
         name: "Paid at least N %",
-        description: "The share paid.",
+        description:
+          Application.get_env(
+            :phoenix_kit_projects,
+            :fake_provider_description,
+            "The share paid."
+          ),
         title: "Paid at least %{percent} %",
         params: [
           %{key: "percent", type: :integer, min: 1, max: 100, default: 100, label: "Percent"}
@@ -128,7 +137,7 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
     "B" => "Bee"
   }
 
-  @doc "Makes `translate/1` fail (`:raise` raises, `:bad` returns no text); `nil` heals it."
+  @doc "Makes `translate/1` fail (`:raise` raises, `:bad` returns no text, `:eat_holes` drops the holes); `nil` heals it."
   def set_translate(nil),
     do: Application.delete_env(:phoenix_kit_projects, :fake_provider_translate)
 
@@ -139,6 +148,7 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
     case Application.get_env(:phoenix_kit_projects, :fake_provider_translate) do
       :raise -> raise "no words for #{text}"
       :bad -> :not_a_text
+      :eat_holes -> String.replace(text, ~r/%\{\w+\}/, "")
       nil -> if Process.get(:fake_locale) == "et", do: Map.get(@et, text, text), else: text
     end
   end

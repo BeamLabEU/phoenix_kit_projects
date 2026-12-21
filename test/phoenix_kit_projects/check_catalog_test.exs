@@ -242,6 +242,38 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
       assert length(Regex.scan(~r/translate\/1 failed/, log)) == 1
     end
 
+    test "a translation that loses a title's hole is a failed one: the check stays raw" do
+      FakeCheckProvider.set_translate(:eat_holes)
+
+      log =
+        capture_log(fn ->
+          assert {:ok, %{title: "Paid at least %{percent} %"}} =
+                   CheckCatalog.describe("host.paid")
+
+          assert PhoenixKitProjects.Checks.preview_title("host.paid", %{"percent" => 40}) ==
+                   "Paid at least 40 %"
+        end)
+
+      assert log =~ "translate/1 failed for"
+    end
+
+    test "an empty text is not sent to the host and fails nothing" do
+      Application.put_env(:phoenix_kit_projects, :fake_provider_description, "")
+      CheckCatalog.refresh()
+
+      log =
+        capture_log(fn ->
+          assert {[_kind, %{name: "Makstud vähemalt N %", description: ""}], {:ok, d}} =
+                   in_locale("et", fn ->
+                     {CheckCatalog.list(), CheckCatalog.describe("host.paid")}
+                   end)
+
+          assert d.title == "Makstud vähemalt %{percent} %"
+        end)
+
+      refute log =~ "translate/1 failed"
+    end
+
     test "a `translate` that returns no text shows the raw texts" do
       FakeCheckProvider.set_translate(:bad)
 

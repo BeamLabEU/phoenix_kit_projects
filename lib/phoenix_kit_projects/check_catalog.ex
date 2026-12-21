@@ -456,7 +456,7 @@ defmodule PhoenixKitProjects.CheckCatalog do
        check
        | name: tr!(m, f, check.name, check.key),
          description: if(check.description, do: tr!(m, f, check.description)),
-         title: tr!(m, f, check.title),
+         title: tr_title!(m, f, check.title),
          params: Enum.map(check.params, &localize_param(&1, m, f))
      }, false}
   catch
@@ -475,10 +475,21 @@ defmodule PhoenixKitProjects.CheckCatalog do
     end)
   end
 
-  # A text that was no more than the key stands for "no text declared": it is
-  # not sent to the host.
+  # The title's holes are filled after the translation: a translation that
+  # loses one, or brings one of its own, would be stored (`Checks.derive/1`)
+  # broken for everyone — it is a failed translation.
+  defp tr_title!(m, f, title) do
+    translated = tr!(m, f, title)
+    if holes(translated) == holes(title), do: translated, else: throw(:untranslated)
+  end
+
+  defp holes(text), do: ~r/%\{(\w+)\}/ |> Regex.scan(text, capture: :all_but_first) |> Enum.sort()
+
+  # A text that was no more than the key stands for "no text declared", and an
+  # empty text has nothing to translate: neither is sent to the host.
   defp tr!(m, f, text, key \\ nil)
   defp tr!(_m, _f, text, key) when text == key, do: text
+  defp tr!(_m, _f, "", _key), do: ""
 
   defp tr!(m, f, text, _key) when is_binary(text) do
     case apply(m, f, [text]) do
