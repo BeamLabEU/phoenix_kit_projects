@@ -11618,3 +11618,79 @@ msgstr[1] "marca %{count} condiciones"
 #, elixir-autogen, elixir-format
 msgid "conditions: %{count}"
 msgstr "condiciones: %{count}"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "Only someone who may change the module's settings can add, change or remove a condition that the system checks."
+msgstr "Solo quien puede cambiar los ajustes del módulo puede añadir, cambiar o quitar una condición que comprueba el sistema."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticks this condition: a person cannot tick it or take the tick back."
+msgstr "El sistema marca esta condición: una persona no puede marcarla ni quitar la marca."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "That check is switched off or is not offered by the application."
+msgstr "Esa comprobación está desactivada o la aplicación no la ofrece."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The list of conditions has changed — open the task again."
+msgstr "La lista de condiciones ha cambiado: abra la tarea de nuevo."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#: lib/phoenix_kit_projects/web/task_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only someone who may change the module's settings can do that."
+msgstr "Solo quien puede cambiar los ajustes del módulo puede hacerlo."
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticked “%{what}”"
+msgstr "El sistema marcó «%{what}»"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticked “%{what}” on"
+msgstr "El sistema marcó «%{what}» en"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system took back the tick of “%{what}”"
+msgstr "El sistema quitó la marca de «%{what}»"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system took back the tick of “%{what}” on"
+msgstr "El sistema quitó la marca de «%{what}» en"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "took back the system's tick of “%{what}”"
+msgstr "quitó la marca del sistema de «%{what}»"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "took back the system's tick of “%{what}” on"
+msgstr "quitó la marca del sistema de «%{what}» en"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "changed who ticks: %{title} (%{from} → %{to})"
+msgstr "cambió quién marca: %{title} (%{from} → %{to})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "the system"
+msgstr "el sistema"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "the system, else a person"
+msgstr "el sistema, si no una persona"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "a person"
+msgstr "una persona"

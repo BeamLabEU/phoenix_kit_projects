@@ -130,8 +130,18 @@ defmodule PhoenixKitProjects.Schemas.Task do
                default_assigned_team_uuid default_assigned_department_uuid
                default_assigned_person_uuid ad_hoc checks)a
 
-  @spec changeset(t(), map()) :: Ecto.Changeset.t()
-  def changeset(task, attrs) do
+  @doc """
+  The changeset of a task.
+
+  `opts`: `:system_rights?` — whether the caller may make, change or remove
+  a default condition that the system answers (what
+  `PhoenixKitProjects.Authz.settings?/1` says of the person). **Without it,
+  `false`**: the list of `checks` is let through only if what the system
+  answers in it is what the task already has (`Checks.normalize_defaults/2`).
+  The paths that copy another task's already-checked list pass `true`.
+  """
+  @spec changeset(t(), map(), keyword()) :: Ecto.Changeset.t()
+  def changeset(task, attrs, opts \\ []) do
     task
     |> cast(attrs, @required ++ @optional)
     |> PhoenixKitProjects.AssigneeSet.put_changeset(attrs, :task)
@@ -143,7 +153,7 @@ defmodule PhoenixKitProjects.Schemas.Task do
     |> validate_number(:estimated_duration, greater_than: 0, less_than: 2_147_483_648)
     |> validate_inclusion(:estimated_duration_unit, @duration_units)
     |> validate_translations_shape()
-    |> validate_checks()
+    |> validate_checks(opts)
     |> validate_single_default_assignee()
     |> check_constraint(:default_assigned_team_uuid,
       name: :phoenix_kit_project_tasks_single_default_assignee,
@@ -152,21 +162,29 @@ defmodule PhoenixKitProjects.Schemas.Task do
     |> PhoenixKitProjects.AssigneeSet.write_changeset(:task)
   end
 
-  # The defaults are stored as `%{"phase", "title"}` and nothing else. A
-  # blank value from a form (a change to `nil`) is "none": the column is NOT
-  # NULL.
-  defp validate_checks(changeset) do
+  # The defaults are stored as `%{"phase", "title"}` — and, for a condition
+  # the system answers, its `"mode"`, `"check_key"` and `"params"`. A blank
+  # value from a form (a change to `nil`) is "none": the column is NOT NULL.
+  defp validate_checks(changeset, opts) do
     case Map.fetch(changeset.changes, :checks) do
       :error ->
         changeset
 
-      {:ok, nil} ->
-        put_change(changeset, :checks, [])
-
       {:ok, list} ->
-        case PhoenixKitProjects.Checks.normalize_defaults(list) do
+        # No list at all is the empty one — and taking the defaults out is
+        # judged like any other change of them.
+        list = list || []
+
+        case PhoenixKitProjects.Checks.normalize_defaults(list,
+               system_rights?: Keyword.get(opts, :system_rights?, false),
+               stored: changeset.data.checks
+             ) do
           {:ok, normalized} ->
             put_change(changeset, :checks, normalized)
+
+          # The list a form was opened on is not the one the task has now.
+          {:error, :system_rights} ->
+            add_error(changeset, :checks, PhoenixKitProjects.Checks.error_message(:changed))
 
           {:error, reason} ->
             add_error(changeset, :checks, PhoenixKitProjects.Checks.error_message(reason))

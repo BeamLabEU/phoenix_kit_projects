@@ -459,13 +459,48 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   defp editable_checks?(socket),
     do: socket.assigns.kind == "task" and not socket.assigns.checks_closed?
 
+  defp check_event(event, params, socket) do
+    if editable_checks?(socket) do
+      case CheckDraft.handle(event, params, socket.assigns.check_draft) do
+        {:ok, draft} ->
+          {:noreply,
+           socket
+           |> assign(check_draft: draft)
+           |> assign(
+             :check_seq,
+             socket.assigns.check_seq +
+               if(length(draft) > length(socket.assigns.check_draft), do: 1, else: 0)
+           )
+           |> WebHelpers.mark_dirty()}
+
+        {:error, message} ->
+          {:noreply, put_flash(socket, :error, message)}
+      end
+    else
+      {:noreply, socket}
+    end
+  end
+
   # What goes with a save of the row being edited: the whole list and what
   # the form saw of it (a condition somebody added since survives). Nothing
   # for a list that is read-only.
-  defp check_opts(%{assigns: %{kind: "task", checks_closed?: false} = assigns}),
-    do: [checks: CheckDraft.items(assigns.check_draft), checks_known: assigns.checks_known]
+  defp check_opts(%{assigns: %{kind: "task", checks_closed?: false} = assigns} = socket) do
+    [
+      checks: CheckDraft.items(assigns.check_draft),
+      checks_known: assigns.checks_known,
+      system_rights?: system_rights?(socket)
+    ]
+  end
 
   defp check_opts(_socket), do: []
+
+  # May this person make, change and remove the conditions the system
+  # answers: the settings right, read from the live scope — never from a
+  # form's parameter.
+  defp system_rights?(socket), do: Authz.settings?(socket.assigns[:phoenix_kit_current_scope])
+
+  defp no_system_rights,
+    do: gettext("Only someone who may change the module's settings can do that.")
 
   # A list refused as `:closed` in the save that also marks the task done:
   # said as that, not as "the task is done" (it was not, until this save).
@@ -2289,28 +2324,18 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   # The list is held in the form (`CheckDraft`) and goes with Save, whole;
   # a tick is the one thing written at once.
 
-  def handle_event(event, params, socket)
-      when event in ~w(check_add check_titles check_remove check_move) do
-    if editable_checks?(socket) do
-      case CheckDraft.handle(event, params, socket.assigns.check_draft) do
-        {:ok, draft} ->
-          {:noreply,
-           socket
-           |> assign(check_draft: draft)
-           |> assign(
-             :check_seq,
-             socket.assigns.check_seq +
-               if(length(draft) > length(socket.assigns.check_draft), do: 1, else: 0)
-           )
-           |> WebHelpers.mark_dirty()}
-
-        {:error, message} ->
-          {:noreply, put_flash(socket, :error, message)}
-      end
-    else
-      {:noreply, socket}
-    end
+  # What the system answers is a right of its own, asked again here for
+  # every event that touches it (a forged one changes nothing) — and once
+  # more by the write that saves the list.
+  def handle_event(event, params, socket) when event in ~w(check_mode check_pick check_param) do
+    if system_rights?(socket),
+      do: check_event(event, params, socket),
+      else: {:noreply, put_flash(socket, :error, no_system_rights())}
   end
+
+  def handle_event(event, params, socket)
+      when event in ~w(check_add check_titles check_remove check_move),
+      do: check_event(event, params, socket)
 
   # A condition of the task being edited, ticked or taken back — written now,
   # not at Save, for whoever may move the task (`:update_status`, asked again
@@ -3792,7 +3817,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
     case Projects.create_task_with_assignment(project.uuid, task_attrs, attrs,
            actor_uuid: Activity.actor_uuid(socket),
-           checks: new_checks(socket)
+           checks: new_checks(socket),
+           system_rights?: system_rights?(socket)
          ) do
       {:ok, %{assignment: assignment}} ->
         {:ok, _} =
@@ -3970,7 +3996,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
            socket.assigns.project.uuid,
            attrs,
            excluded_task_uuids: effective_excluded,
-           checks: new_checks(socket)
+           checks: new_checks(socket),
+           system_rights?: system_rights?(socket)
          ) do
       {:ok, %{root: root, extras: extras}} ->
         apply_pending_labels(socket, root)
@@ -4061,7 +4088,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   defp save_new_simple(socket, attrs) do
     case Projects.create_assignment(attrs,
            actor_uuid: Activity.actor_uuid(socket),
-           checks: new_checks(socket)
+           checks: new_checks(socket),
+           system_rights?: system_rights?(socket)
          ) do
       {:ok, assignment} ->
         apply_pending_labels(socket, assignment)

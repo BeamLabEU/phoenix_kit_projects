@@ -11618,3 +11618,79 @@ msgstr[1] "spunta %{count} condizioni"
 #, elixir-autogen, elixir-format
 msgid "conditions: %{count}"
 msgstr "condizioni: %{count}"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "Only someone who may change the module's settings can add, change or remove a condition that the system checks."
+msgstr "Solo chi può modificare le impostazioni del modulo può aggiungere, modificare o rimuovere una condizione verificata dal sistema."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticks this condition: a person cannot tick it or take the tick back."
+msgstr "Questa condizione la spunta il sistema: una persona non può spuntarla né togliere la spunta."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "That check is switched off or is not offered by the application."
+msgstr "Questo controllo è disattivato o non è offerto dall'applicazione."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The list of conditions has changed — open the task again."
+msgstr "L'elenco delle condizioni è cambiato: riapra l'attività."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#: lib/phoenix_kit_projects/web/task_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only someone who may change the module's settings can do that."
+msgstr "Solo chi può modificare le impostazioni del modulo può farlo."
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticked “%{what}”"
+msgstr "Il sistema ha spuntato «%{what}»"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticked “%{what}” on"
+msgstr "Il sistema ha spuntato «%{what}» su"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system took back the tick of “%{what}”"
+msgstr "Il sistema ha tolto la spunta di «%{what}»"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system took back the tick of “%{what}” on"
+msgstr "Il sistema ha tolto la spunta di «%{what}» su"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "took back the system's tick of “%{what}”"
+msgstr "ha tolto la spunta del sistema da «%{what}»"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "took back the system's tick of “%{what}” on"
+msgstr "ha tolto la spunta del sistema da «%{what}» su"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "changed who ticks: %{title} (%{from} → %{to})"
+msgstr "cambiato chi spunta: %{title} (%{from} → %{to})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "the system"
+msgstr "il sistema"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "the system, else a person"
+msgstr "il sistema, altrimenti una persona"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "a person"
+msgstr "una persona"

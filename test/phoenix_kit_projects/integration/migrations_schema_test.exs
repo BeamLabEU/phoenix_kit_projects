@@ -488,4 +488,252 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
                """)
     end
   end
+
+  # V32: a condition the system answers. As with V30 and V31, the chain's real
+  # `up`/`down` run through Ecto.Migrator inside the test's sandbox
+  # transaction and roll back with it.
+  describe "V32 (conditions the system answers)" do
+    defmodule UpV32 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.up(prefix: "public")
+      def down, do: :ok
+    end
+
+    defmodule DownV32 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.down(prefix: "public", version: 31)
+      def down, do: :ok
+    end
+
+    defmodule DownV30FromV32 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.down(prefix: "public", version: 30)
+      def down, do: :ok
+    end
+
+    alias PhoenixKitProjects.Schemas.AssignmentCheck
+
+    defp run32!(module) do
+      version = System.unique_integer([:positive]) + 30_000_000
+      Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
+    end
+
+    defp column(name) do
+      TestRepo.query!("""
+      SELECT data_type, is_nullable, column_default FROM information_schema.columns
+      WHERE table_name = 'phoenix_kit_project_assignment_checks' AND column_name = '#{name}'
+      """).rows
+    end
+
+    defp system_row(extra \\ %{}),
+      do: Map.merge(%{mode: "system", check_key: "host.paid"}, extra)
+
+    test "the chain is at V32 and the six columns are there with their defaults" do
+      assert Schema.current_version() >= 32
+      assert [["text", "NO", "'manual'::text"]] = column("mode")
+      assert [["text", "YES", nil]] = column("check_key")
+      assert [["jsonb", "NO", "'{}'::jsonb"]] = column("params")
+      assert [["boolean", "NO", "false"]] = column("checked_by_system")
+      assert [["text", "YES", nil]] = column("system_hint")
+      assert [["timestamp with time zone", "YES", nil]] = column("system_asked_at")
+    end
+
+    test "a row made the old way is a manual condition" do
+      uuid = insert_check(task_row().uuid)
+
+      assert %AssignmentCheck{
+               mode: "manual",
+               check_key: nil,
+               params: %{},
+               checked_by_system: false
+             } =
+               TestRepo.get!(AssignmentCheck, uuid)
+    end
+
+    test "the table refuses a mode, a key, a hint and params the rules do not know" do
+      a = task_row()
+
+      assert_raise Postgrex.Error, ~r/mode_check/, fn ->
+        insert_check(a.uuid, system_row(%{mode: "robot"}))
+      end
+
+      # A condition the system answers names its check; a manual one needs none.
+      assert_raise Postgrex.Error, ~r/key_check/, fn ->
+        insert_check(a.uuid, %{mode: "system"})
+      end
+
+      assert_raise Postgrex.Error, ~r/key_check/, fn ->
+        insert_check(a.uuid, %{mode: "system_or_manual"})
+      end
+
+      insert_check(a.uuid, %{mode: "manual", check_key: nil})
+
+      assert_raise Postgrex.Error, ~r/key_len_check/, fn ->
+        insert_check(a.uuid, system_row(%{check_key: String.duplicate("k", 101)}))
+      end
+
+      insert_check(a.uuid, system_row(%{check_key: String.duplicate("k", 100)}))
+
+      assert_raise Postgrex.Error, ~r/hint_len_check/, fn ->
+        insert_check(a.uuid, system_row(%{system_hint: String.duplicate("h", 65)}))
+      end
+
+      insert_check(a.uuid, system_row(%{system_hint: String.duplicate("h", 64)}))
+
+      assert_raise Postgrex.Error, ~r/params_check/, fn ->
+        TestRepo.query!(
+          "INSERT INTO phoenix_kit_project_assignment_checks (assignment_uuid, phase, title, mode, check_key, params) VALUES ($1, 'start', 'x', 'system', 'k', '[]')",
+          [Ecto.UUID.dump!(a.uuid)]
+        )
+      end
+    end
+
+    test "a tick of the system has no person and no key, and a tick has a time" do
+      a = task_row()
+      at = ~U[2026-12-21 10:00:00Z]
+
+      # Both writers of a tick at once are no tick.
+      assert_raise Postgrex.Error, ~r/system_tick_check/, fn ->
+        insert_check(
+          a.uuid,
+          system_row(%{
+            checked_at: at,
+            checked_by_system: true,
+            checked_by_uuid: Ecto.UUID.generate()
+          })
+        )
+      end
+
+      assert_raise Postgrex.Error, ~r/system_tick_check/, fn ->
+        insert_check(
+          a.uuid,
+          system_row(%{
+            checked_at: at,
+            checked_by_system: true,
+            checked_by_key_uuid: Ecto.UUID.generate()
+          })
+        )
+      end
+
+      # "The system ticked" without a time is no tick either.
+      assert_raise Postgrex.Error, ~r/checked_check/, fn ->
+        insert_check(a.uuid, system_row(%{checked_by_system: true}))
+      end
+
+      insert_check(a.uuid, system_row(%{checked_at: at, checked_by_system: true}))
+    end
+
+    test "up again changes nothing, the system's rows and ticks stay" do
+      a = task_row()
+
+      uuid =
+        insert_check(
+          a.uuid,
+          system_row(%{
+            checked_at: ~U[2026-12-21 10:00:00Z],
+            checked_by_system: true,
+            system_hint: "awaiting",
+            params: %{"percent" => 50}
+          })
+        )
+
+      run32!(UpV32)
+      run32!(UpV32)
+
+      assert %AssignmentCheck{
+               mode: "system",
+               check_key: "host.paid",
+               params: %{"percent" => 50},
+               checked_by_system: true,
+               system_hint: "awaiting"
+             } = TestRepo.get!(AssignmentCheck, uuid)
+    end
+
+    test "down to V31 with nothing of the system's drops the columns and the new rules" do
+      a = task_row()
+      uuid = insert_check(a.uuid, %{checked_at: ~U[2026-12-21 10:00:00Z]})
+
+      run32!(DownV32)
+
+      for name <- ~w(mode check_key params checked_by_system system_hint system_asked_at),
+          do: assert(column(name) == [])
+
+      # The V31 rule is back: who without when is no tick, a person's tick is.
+      assert_raise Postgrex.Error, ~r/checked_check/, fn ->
+        TestRepo.query!(
+          "INSERT INTO phoenix_kit_project_assignment_checks (assignment_uuid, phase, title, checked_by_uuid) VALUES ($1, 'start', 'x', $2)",
+          [Ecto.UUID.dump!(a.uuid), Ecto.UUID.dump!(Ecto.UUID.generate())]
+        )
+      end
+
+      assert exists_check?(uuid)
+
+      # And up again brings the V32 shape back, the row with it.
+      run32!(UpV32)
+      assert [["text", "NO", "'manual'::text"]] = column("mode")
+      assert %AssignmentCheck{mode: "manual"} = TestRepo.get!(AssignmentCheck, uuid)
+    end
+
+    defp exists_check?(uuid),
+      do: TestRepo.exists?(from(c in AssignmentCheck, where: c.uuid == ^uuid))
+
+    test "down refuses while a condition is the system's" do
+      insert_check(task_row().uuid, system_row())
+
+      assert_raise Postgrex.Error, ~r/V32 down: some conditions are checked by the system/, fn ->
+        run32!(DownV32)
+      end
+
+      assert [["text", "NO", "'manual'::text"]] = column("mode")
+    end
+
+    test "down refuses for a system_or_manual condition too" do
+      insert_check(
+        task_row().uuid,
+        %{mode: "system_or_manual", check_key: "host.paid"}
+      )
+
+      assert_raise Postgrex.Error, ~r/V32 down/, fn -> run32!(DownV32) end
+    end
+
+    test "down refuses while a library task has a default the system answers" do
+      task = fixture_task()
+
+      TestRepo.query!(
+        ~s|UPDATE phoenix_kit_project_tasks SET checks = '[{"phase":"start","title":"x","mode":"system","check_key":"k"}]' WHERE uuid = $1|,
+        [Ecto.UUID.dump!(task.uuid)]
+      )
+
+      assert_raise Postgrex.Error, ~r/V32 down: some library tasks have default conditions/, fn ->
+        run32!(DownV32)
+      end
+    end
+
+    test "a library default of a person's is no reason to refuse" do
+      task = fixture_task()
+
+      TestRepo.query!(
+        ~s|UPDATE phoenix_kit_project_tasks SET checks = '[{"phase":"start","title":"x"},{"phase":"finish","title":"y","mode":"manual"}]' WHERE uuid = $1|,
+        [Ecto.UUID.dump!(task.uuid)]
+      )
+
+      run32!(DownV32)
+      assert column("mode") == []
+    end
+
+    test "down to V30 runs V32's guard and then V31's, with the table there or gone" do
+      run32!(DownV30FromV32)
+
+      refute exists?("phoenix_kit_project_assignment_checks")
+      run32!(UpV32)
+      assert exists?("phoenix_kit_project_assignment_checks")
+      assert [["text", "NO", "'manual'::text"]] = column("mode")
+    end
+  end
 end

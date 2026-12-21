@@ -95,4 +95,53 @@ defmodule PhoenixKitProjects.HistoryChecksWordingTest do
 
     assert feed(entry("projects.block_inserted", %{}), false) =~ "hero-rectangle-stack"
   end
+
+  test "the system's tick, the system taking one back, and a person overriding it say who did it" do
+    meta = %{"title" => "Paid at least 50 %", "via" => "system"}
+
+    html = feed(entry("projects.check_ticked", meta), false)
+    assert html =~ "The system ticked “Paid at least 50 %” on"
+    assert html =~ "Walls"
+    # No "Someone" in front of a sentence that names the system.
+    refute html =~ "Someone"
+
+    html = feed(entry("projects.check_unticked", meta), false)
+    assert html =~ "The system took back the tick of “Paid at least 50 %” on"
+
+    assert feed(entry("projects.check_ticked", meta), true) =~
+             "The system ticked “Paid at least 50 %”"
+
+    override = %{"title" => "Paid at least 50 %", "via" => "manual_override"}
+    html = feed(entry("projects.check_unticked", override), false)
+    assert html =~ "Marek"
+    assert html =~ "took back the system&#39;s tick of “Paid at least 50 %” on"
+
+    assert feed(entry("projects.check_unticked", override), true) =~
+             "took back the system&#39;s tick of “Paid at least 50 %”"
+  end
+
+  test "a change of who ticks a condition says from what to what" do
+    meta = %{
+      "checks" => [
+        %{
+          "op" => "mode_set",
+          "title" => "Paid",
+          "from_mode" => "manual",
+          "to_mode" => "system",
+          "check_key" => "host.paid",
+          "params" => %{"percent" => 50}
+        },
+        %{
+          "op" => "mode_set",
+          "title" => "Keys",
+          "from_mode" => "system_or_manual",
+          "to_mode" => "manual"
+        }
+      ]
+    }
+
+    html = feed(entry("projects.checks_changed", meta), false)
+    assert html =~ "changed who ticks: Paid (a person → the system)"
+    assert html =~ "changed who ticks: Keys (the system, else a person → a person)"
+  end
 end

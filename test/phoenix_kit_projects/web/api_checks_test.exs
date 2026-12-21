@@ -75,8 +75,17 @@ defmodule PhoenixKitProjects.Web.ApiChecksTest do
     assert first["checked_by"] == ctx.user.uuid
     assert first["checked_by_key"] == nil
 
+    # A manual condition: the system's fields are there, empty (V32).
     assert Map.keys(first) |> Enum.sort() ==
-             ~w(checked_at checked_by checked_by_key phase title uuid)
+             ~w(check_key checked_at checked_by checked_by_key checked_by_system hint_code mode params phase title uuid)
+
+    assert %{
+             "mode" => "manual",
+             "check_key" => nil,
+             "params" => %{},
+             "checked_by_system" => false,
+             "hint_code" => nil
+           } = first
   end
 
   test "a task with none says an empty list", ctx do

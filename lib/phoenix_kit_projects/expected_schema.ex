@@ -1760,6 +1760,20 @@ defmodule PhoenixKitProjects.ExpectedSchema do
         backfill: nil
       },
       %{
+        id: "column:phoenix_kit_project_assignment_checks.check_key",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{table: "phoenix_kit_project_assignment_checks", column: "check_key", kind: :column}},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD COLUMN IF NOT EXISTS \"check_key\" text",
+        since: 1,
+        class: :column,
+        revisions: [{1, %{default: nil, type: "text", pos: 12, not_null: false}}],
+        presence: :required,
+        backfill: nil
+      },
+      %{
         id: "column:phoenix_kit_project_assignment_checks.phase",
         owner: :phoenix_kit_projects,
         check:
@@ -1800,6 +1814,40 @@ defmodule PhoenixKitProjects.ExpectedSchema do
         revisions: [{1, %{default: "0", type: "integer", pos: 5, not_null: true}}],
         presence: :required,
         backfill: :default
+      },
+      %{
+        id: "column:phoenix_kit_project_assignment_checks.system_asked_at",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{
+             table: "phoenix_kit_project_assignment_checks",
+             column: "system_asked_at",
+             kind: :column
+           }},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD COLUMN IF NOT EXISTS \"system_asked_at\" timestamp with time zone",
+        since: 1,
+        class: :column,
+        revisions: [
+          {1, %{default: nil, type: "timestamp with time zone", pos: 16, not_null: false}}
+        ],
+        presence: :required,
+        backfill: nil
+      },
+      %{
+        id: "column:phoenix_kit_project_assignment_checks.system_hint",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{table: "phoenix_kit_project_assignment_checks", column: "system_hint", kind: :column}},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD COLUMN IF NOT EXISTS \"system_hint\" text",
+        since: 1,
+        class: :column,
+        revisions: [{1, %{default: nil, type: "text", pos: 15, not_null: false}}],
+        presence: :required,
+        backfill: nil
       },
       %{
         id: "column:phoenix_kit_project_assignment_checks.checked_at",
@@ -1854,6 +1902,24 @@ defmodule PhoenixKitProjects.ExpectedSchema do
         backfill: nil
       },
       %{
+        id: "column:phoenix_kit_project_assignment_checks.checked_by_system",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{
+             table: "phoenix_kit_project_assignment_checks",
+             column: "checked_by_system",
+             kind: :column
+           }},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD COLUMN IF NOT EXISTS \"checked_by_system\" boolean DEFAULT false NOT NULL",
+        since: 1,
+        class: :column,
+        revisions: [{1, %{default: "false", type: "boolean", pos: 14, not_null: true}}],
+        presence: :required,
+        backfill: :default
+      },
+      %{
         id: "column:phoenix_kit_project_assignment_checks.inserted_at",
         owner: :phoenix_kit_projects,
         check:
@@ -1866,6 +1932,34 @@ defmodule PhoenixKitProjects.ExpectedSchema do
         revisions: [
           {1, %{default: "now()", type: "timestamp with time zone", pos: 9, not_null: true}}
         ],
+        presence: :required,
+        backfill: :default
+      },
+      %{
+        id: "column:phoenix_kit_project_assignment_checks.mode",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{table: "phoenix_kit_project_assignment_checks", column: "mode", kind: :column}},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD COLUMN IF NOT EXISTS \"mode\" text DEFAULT 'manual'::text NOT NULL",
+        since: 1,
+        class: :column,
+        revisions: [{1, %{default: "'manual'::text", type: "text", pos: 11, not_null: true}}],
+        presence: :required,
+        backfill: :default
+      },
+      %{
+        id: "column:phoenix_kit_project_assignment_checks.params",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{table: "phoenix_kit_project_assignment_checks", column: "params", kind: :column}},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD COLUMN IF NOT EXISTS \"params\" jsonb DEFAULT '{}'::jsonb NOT NULL",
+        since: 1,
+        class: :column,
+        revisions: [{1, %{default: "'{}'::jsonb", type: "jsonb", pos: 13, not_null: true}}],
         presence: :required,
         backfill: :default
       },
@@ -1949,6 +2043,38 @@ defmodule PhoenixKitProjects.ExpectedSchema do
       },
       %{
         id:
+          "constraint:phoenix_kit_project_assignment_checks.phoenix_kit_project_assignment_checks_system_tick_check",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{
+             name: "phoenix_kit_project_assignment_checks_system_tick_check",
+             table: "phoenix_kit_project_assignment_checks",
+             kind: :constraint
+           }},
+        create:
+          "DO $$\nBEGIN\n  IF NOT EXISTS (\n    SELECT 1\n    FROM pg_constraint c\n    JOIN pg_class t ON t.oid = c.conrelid\n    JOIN pg_namespace n ON n.oid = t.relnamespace\n    WHERE c.conname = 'phoenix_kit_project_assignment_checks_system_tick_check'\n      AND t.relname = 'phoenix_kit_project_assignment_checks'\n      AND n.nspname = '__SCHEMA__'\n  ) THEN\n    ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD CONSTRAINT phoenix_kit_project_assignment_checks_system_tick_check CHECK (((NOT checked_by_system) OR ((checked_by_uuid IS NULL) AND (checked_by_key_uuid IS NULL))));\n  END IF;\nEND\n$$",
+        since: 1,
+        class: :constraint,
+        revisions: [
+          {1,
+           %{
+             type: "c",
+             columns: ["checked_by_system", "checked_by_uuid", "checked_by_key_uuid"],
+             definition:
+               "CHECK (((NOT checked_by_system) OR ((checked_by_uuid IS NULL) AND (checked_by_key_uuid IS NULL))))",
+             name_template: nil,
+             foreign_table: nil,
+             foreign_columns: nil,
+             on_delete: nil,
+             on_update: nil
+           }}
+        ],
+        presence: :required,
+        backfill: nil
+      },
+      %{
+        id:
           "constraint:phoenix_kit_project_assignment_checks.phoenix_kit_project_assignment_checks_checked_check",
         owner: :phoenix_kit_projects,
         check:
@@ -1959,16 +2085,177 @@ defmodule PhoenixKitProjects.ExpectedSchema do
              kind: :constraint
            }},
         create:
-          "DO $$\nBEGIN\n  IF NOT EXISTS (\n    SELECT 1\n    FROM pg_constraint c\n    JOIN pg_class t ON t.oid = c.conrelid\n    JOIN pg_namespace n ON n.oid = t.relnamespace\n    WHERE c.conname = 'phoenix_kit_project_assignment_checks_checked_check'\n      AND t.relname = 'phoenix_kit_project_assignment_checks'\n      AND n.nspname = '__SCHEMA__'\n  ) THEN\n    ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD CONSTRAINT phoenix_kit_project_assignment_checks_checked_check CHECK (((checked_at IS NOT NULL) OR ((checked_by_uuid IS NULL) AND (checked_by_key_uuid IS NULL))));\n  END IF;\nEND\n$$",
+          "DO $$\nBEGIN\n  IF NOT EXISTS (\n    SELECT 1\n    FROM pg_constraint c\n    JOIN pg_class t ON t.oid = c.conrelid\n    JOIN pg_namespace n ON n.oid = t.relnamespace\n    WHERE c.conname = 'phoenix_kit_project_assignment_checks_checked_check'\n      AND t.relname = 'phoenix_kit_project_assignment_checks'\n      AND n.nspname = '__SCHEMA__'\n  ) THEN\n    ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD CONSTRAINT phoenix_kit_project_assignment_checks_checked_check CHECK (((checked_at IS NOT NULL) OR ((checked_by_uuid IS NULL) AND (checked_by_key_uuid IS NULL) AND (NOT checked_by_system))));\n  END IF;\nEND\n$$",
         since: 1,
         class: :constraint,
         revisions: [
           {1,
            %{
              type: "c",
-             columns: ["checked_at", "checked_by_uuid", "checked_by_key_uuid"],
+             columns: [
+               "checked_at",
+               "checked_by_uuid",
+               "checked_by_key_uuid",
+               "checked_by_system"
+             ],
              definition:
-               "CHECK (((checked_at IS NOT NULL) OR ((checked_by_uuid IS NULL) AND (checked_by_key_uuid IS NULL))))",
+               "CHECK (((checked_at IS NOT NULL) OR ((checked_by_uuid IS NULL) AND (checked_by_key_uuid IS NULL) AND (NOT checked_by_system))))",
+             name_template: nil,
+             foreign_table: nil,
+             foreign_columns: nil,
+             on_delete: nil,
+             on_update: nil
+           }}
+        ],
+        presence: :required,
+        backfill: nil
+      },
+      %{
+        id:
+          "constraint:phoenix_kit_project_assignment_checks.phoenix_kit_project_assignment_checks_hint_len_check",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{
+             name: "phoenix_kit_project_assignment_checks_hint_len_check",
+             table: "phoenix_kit_project_assignment_checks",
+             kind: :constraint
+           }},
+        create:
+          "DO $$\nBEGIN\n  IF NOT EXISTS (\n    SELECT 1\n    FROM pg_constraint c\n    JOIN pg_class t ON t.oid = c.conrelid\n    JOIN pg_namespace n ON n.oid = t.relnamespace\n    WHERE c.conname = 'phoenix_kit_project_assignment_checks_hint_len_check'\n      AND t.relname = 'phoenix_kit_project_assignment_checks'\n      AND n.nspname = '__SCHEMA__'\n  ) THEN\n    ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD CONSTRAINT phoenix_kit_project_assignment_checks_hint_len_check CHECK (((system_hint IS NULL) OR (char_length(system_hint) <= 64)));\n  END IF;\nEND\n$$",
+        since: 1,
+        class: :constraint,
+        revisions: [
+          {1,
+           %{
+             type: "c",
+             columns: ["system_hint"],
+             definition: "CHECK (((system_hint IS NULL) OR (char_length(system_hint) <= 64)))",
+             name_template: nil,
+             foreign_table: nil,
+             foreign_columns: nil,
+             on_delete: nil,
+             on_update: nil
+           }}
+        ],
+        presence: :required,
+        backfill: nil
+      },
+      %{
+        id:
+          "constraint:phoenix_kit_project_assignment_checks.phoenix_kit_project_assignment_checks_key_check",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{
+             name: "phoenix_kit_project_assignment_checks_key_check",
+             table: "phoenix_kit_project_assignment_checks",
+             kind: :constraint
+           }},
+        create:
+          "DO $$\nBEGIN\n  IF NOT EXISTS (\n    SELECT 1\n    FROM pg_constraint c\n    JOIN pg_class t ON t.oid = c.conrelid\n    JOIN pg_namespace n ON n.oid = t.relnamespace\n    WHERE c.conname = 'phoenix_kit_project_assignment_checks_key_check'\n      AND t.relname = 'phoenix_kit_project_assignment_checks'\n      AND n.nspname = '__SCHEMA__'\n  ) THEN\n    ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD CONSTRAINT phoenix_kit_project_assignment_checks_key_check CHECK (((mode = 'manual'::text) OR (check_key IS NOT NULL)));\n  END IF;\nEND\n$$",
+        since: 1,
+        class: :constraint,
+        revisions: [
+          {1,
+           %{
+             type: "c",
+             columns: ["mode", "check_key"],
+             definition: "CHECK (((mode = 'manual'::text) OR (check_key IS NOT NULL)))",
+             name_template: nil,
+             foreign_table: nil,
+             foreign_columns: nil,
+             on_delete: nil,
+             on_update: nil
+           }}
+        ],
+        presence: :required,
+        backfill: nil
+      },
+      %{
+        id:
+          "constraint:phoenix_kit_project_assignment_checks.phoenix_kit_project_assignment_checks_key_len_check",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{
+             name: "phoenix_kit_project_assignment_checks_key_len_check",
+             table: "phoenix_kit_project_assignment_checks",
+             kind: :constraint
+           }},
+        create:
+          "DO $$\nBEGIN\n  IF NOT EXISTS (\n    SELECT 1\n    FROM pg_constraint c\n    JOIN pg_class t ON t.oid = c.conrelid\n    JOIN pg_namespace n ON n.oid = t.relnamespace\n    WHERE c.conname = 'phoenix_kit_project_assignment_checks_key_len_check'\n      AND t.relname = 'phoenix_kit_project_assignment_checks'\n      AND n.nspname = '__SCHEMA__'\n  ) THEN\n    ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD CONSTRAINT phoenix_kit_project_assignment_checks_key_len_check CHECK (((check_key IS NULL) OR (char_length(check_key) <= 100)));\n  END IF;\nEND\n$$",
+        since: 1,
+        class: :constraint,
+        revisions: [
+          {1,
+           %{
+             type: "c",
+             columns: ["check_key"],
+             definition: "CHECK (((check_key IS NULL) OR (char_length(check_key) <= 100)))",
+             name_template: nil,
+             foreign_table: nil,
+             foreign_columns: nil,
+             on_delete: nil,
+             on_update: nil
+           }}
+        ],
+        presence: :required,
+        backfill: nil
+      },
+      %{
+        id:
+          "constraint:phoenix_kit_project_assignment_checks.phoenix_kit_project_assignment_checks_mode_check",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{
+             name: "phoenix_kit_project_assignment_checks_mode_check",
+             table: "phoenix_kit_project_assignment_checks",
+             kind: :constraint
+           }},
+        create:
+          "DO $$\nBEGIN\n  IF NOT EXISTS (\n    SELECT 1\n    FROM pg_constraint c\n    JOIN pg_class t ON t.oid = c.conrelid\n    JOIN pg_namespace n ON n.oid = t.relnamespace\n    WHERE c.conname = 'phoenix_kit_project_assignment_checks_mode_check'\n      AND t.relname = 'phoenix_kit_project_assignment_checks'\n      AND n.nspname = '__SCHEMA__'\n  ) THEN\n    ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD CONSTRAINT phoenix_kit_project_assignment_checks_mode_check CHECK ((mode = ANY (ARRAY['manual'::text, 'system'::text, 'system_or_manual'::text])));\n  END IF;\nEND\n$$",
+        since: 1,
+        class: :constraint,
+        revisions: [
+          {1,
+           %{
+             type: "c",
+             columns: ["mode"],
+             definition:
+               "CHECK ((mode = ANY (ARRAY['manual'::text, 'system'::text, 'system_or_manual'::text])))",
+             name_template: nil,
+             foreign_table: nil,
+             foreign_columns: nil,
+             on_delete: nil,
+             on_update: nil
+           }}
+        ],
+        presence: :required,
+        backfill: nil
+      },
+      %{
+        id:
+          "constraint:phoenix_kit_project_assignment_checks.phoenix_kit_project_assignment_checks_params_check",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{
+             name: "phoenix_kit_project_assignment_checks_params_check",
+             table: "phoenix_kit_project_assignment_checks",
+             kind: :constraint
+           }},
+        create:
+          "DO $$\nBEGIN\n  IF NOT EXISTS (\n    SELECT 1\n    FROM pg_constraint c\n    JOIN pg_class t ON t.oid = c.conrelid\n    JOIN pg_namespace n ON n.oid = t.relnamespace\n    WHERE c.conname = 'phoenix_kit_project_assignment_checks_params_check'\n      AND t.relname = 'phoenix_kit_project_assignment_checks'\n      AND n.nspname = '__SCHEMA__'\n  ) THEN\n    ALTER TABLE __SCHEMA__.phoenix_kit_project_assignment_checks ADD CONSTRAINT phoenix_kit_project_assignment_checks_params_check CHECK ((jsonb_typeof(params) = 'object'::text));\n  END IF;\nEND\n$$",
+        since: 1,
+        class: :constraint,
+        revisions: [
+          {1,
+           %{
+             type: "c",
+             columns: ["params"],
+             definition: "CHECK ((jsonb_typeof(params) = 'object'::text))",
              name_template: nil,
              foreign_table: nil,
              foreign_columns: nil,

@@ -43,7 +43,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
 
   alias PhoenixKit.Migrations.Postgres.Helpers
 
-  @current_version 31
+  @current_version 32
   @marker_prefix "pkp_schema:"
 
   @doc "Target schema version of the projects module chain."
@@ -140,6 +140,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     v29_assignment_assignees(p, prefix)
     v30_holder_assignees(p, prefix)
     v31_checks(p, prefix)
+    v32_system_checks(p)
     document_creator_project_fk(p, prefix)
 
     execute("COMMENT ON TABLE #{p}phoenix_kit_projects IS '#{@marker_prefix}#{@current_version}'")
@@ -1152,6 +1153,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # table); newest first.
   defp down_task_columns(p, target) do
     [
+      {32, &down_v32/1},
       {31, &down_v31/1},
       {30, &down_v30/1},
       {29, &down_v29/1},
@@ -1394,6 +1396,118 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     execute("""
     ALTER TABLE #{p}phoenix_kit_project_tasks
       ADD COLUMN IF NOT EXISTS checks JSONB NOT NULL DEFAULT '[]'
+    """)
+  end
+
+  # V32 — a condition can be answered by the system (the owner, 2026-12-21).
+  # `mode` says who ticks (`manual` as before, `system`, `system_or_manual`);
+  # `check_key` + `params` name the check the host declares; `checked_by_system`
+  # marks a tick the system put (it has no person and no key, so the table
+  # holds it apart); `system_hint` is a CODE for why the host said "no" (text
+  # is built when shown, in the viewer's language); `system_asked_at` is the
+  # moment the condition was last taken for a question, to order two answers
+  # (microseconds: the clock of the database server). A library task's
+  # defaults (`tasks.checks`, JSONB) need no column: an element may carry
+  # `mode`, `check_key` and `params`, and one without `mode` is manual.
+  # Every constraint is dropped and added, so a replay is harmless.
+  defp v32_system_checks(p) do
+    t = "#{p}phoenix_kit_project_assignment_checks"
+
+    execute("""
+    ALTER TABLE #{t}
+      ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'manual',
+      ADD COLUMN IF NOT EXISTS check_key TEXT,
+      ADD COLUMN IF NOT EXISTS params JSONB NOT NULL DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS checked_by_system BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS system_hint TEXT,
+      ADD COLUMN IF NOT EXISTS system_asked_at TIMESTAMPTZ
+    """)
+
+    for {name, definition} <- v32_constraints() do
+      execute("ALTER TABLE #{t} DROP CONSTRAINT IF EXISTS #{name}")
+      execute("ALTER TABLE #{t} ADD CONSTRAINT #{name} CHECK (#{definition})")
+    end
+  end
+
+  # `checked_check` is the V31 one widened by the new tick column; the rest
+  # are new. Dropped and added in this order by `up`, and in the reverse by
+  # `down_v32`.
+  defp v32_constraints do
+    [
+      {"phoenix_kit_project_assignment_checks_mode_check",
+       "mode IN ('manual', 'system', 'system_or_manual')"},
+      {"phoenix_kit_project_assignment_checks_key_check",
+       "mode = 'manual' OR check_key IS NOT NULL"},
+      {"phoenix_kit_project_assignment_checks_key_len_check",
+       "check_key IS NULL OR char_length(check_key) <= 100"},
+      {"phoenix_kit_project_assignment_checks_hint_len_check",
+       "system_hint IS NULL OR char_length(system_hint) <= 64"},
+      {"phoenix_kit_project_assignment_checks_params_check", "jsonb_typeof(params) = 'object'"},
+      {"phoenix_kit_project_assignment_checks_checked_check",
+       "checked_at IS NOT NULL OR (checked_by_uuid IS NULL AND checked_by_key_uuid IS NULL AND NOT checked_by_system)"},
+      {"phoenix_kit_project_assignment_checks_system_tick_check",
+       "NOT checked_by_system OR (checked_by_uuid IS NULL AND checked_by_key_uuid IS NULL)"}
+    ]
+  end
+
+  # Down refuses while a condition is not manual, a tick is the system's, or
+  # a library task's default is not manual: the old shape has no place for
+  # them, and dropping them silently would turn a system's condition into a
+  # person's (the same rule as V31's). `down(30)` runs this before V31's, so
+  # every step guards for a table or a column that is not there.
+  defp down_v32(p) do
+    t = "#{p}phoenix_kit_project_assignment_checks"
+
+    execute("""
+    DO $$
+    BEGIN
+      IF to_regclass('#{t}') IS NOT NULL AND EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('#{t}') AND attname = 'mode' AND NOT attisdropped
+      ) THEN
+        IF EXISTS (SELECT 1 FROM #{t} WHERE mode <> 'manual' OR checked_by_system) THEN
+          RAISE EXCEPTION 'phoenix_kit_projects V32 down: some conditions are checked by the system; remove them first';
+        END IF;
+      END IF;
+
+      IF to_regclass('#{p}phoenix_kit_project_tasks') IS NOT NULL AND EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('#{p}phoenix_kit_project_tasks')
+          AND attname = 'checks' AND NOT attisdropped
+      ) THEN
+        IF EXISTS (
+          SELECT 1 FROM #{p}phoenix_kit_project_tasks
+          WHERE jsonb_path_exists(checks, '$[*] ? (@.mode != "manual")')
+        ) THEN
+          RAISE EXCEPTION 'phoenix_kit_projects V32 down: some library tasks have default conditions checked by the system; clear them first';
+        END IF;
+      END IF;
+    END $$;
+    """)
+
+    if_table = fn sql ->
+      execute("""
+      DO $$
+      BEGIN
+        IF to_regclass('#{t}') IS NOT NULL THEN
+          #{sql};
+        END IF;
+      END $$;
+      """)
+    end
+
+    for {name, _definition} <- Enum.reverse(v32_constraints()) do
+      if_table.("ALTER TABLE #{t} DROP CONSTRAINT IF EXISTS #{name}")
+    end
+
+    for column <- ~w(system_asked_at system_hint checked_by_system params check_key mode) do
+      if_table.("ALTER TABLE #{t} DROP COLUMN IF EXISTS #{column}")
+    end
+
+    if_table.("""
+    ALTER TABLE #{t}
+      ADD CONSTRAINT phoenix_kit_project_assignment_checks_checked_check
+      CHECK (checked_at IS NOT NULL OR (checked_by_uuid IS NULL AND checked_by_key_uuid IS NULL))
     """)
   end
 

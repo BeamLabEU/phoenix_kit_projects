@@ -551,7 +551,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "POST",
         path: "/tasks/{id}/transition",
         summary:
-          "Move a task through its lifecycle: waiting → todo, in_progress or done; todo → waiting, in_progress or done; in_progress → done or todo; done → todo. `waiting` is idle (the default for a new task); `todo` is released — shown as \"can be started\" — and moving a waiting task there tells its people it is their turn. Any other move answers 409 invalid_transition with `allowed_transitions` — reload the task and pick one of those. Completing a task completes every open task under it; when the last task under a parent is done, the parent completes too (unless the project turned that off); reopening a task reopens the done tasks above it; reopening a parent leaves the tasks under it as they are. `also_changed` says how many other tasks moved. Completing a task may complete the project; reopening one may reopen it. Starting or completing a task is refused with 409 `refused` while a condition of the task is not ticked or — in a project that keeps a strict order — something it waits on is still open; `details.reasons` lists what to do first (a condition to tick, or a task to close), and nothing was changed. Conditions are ticked by a person, not over the API.",
+          "Move a task through its lifecycle: waiting → todo, in_progress or done; todo → waiting, in_progress or done; in_progress → done or todo; done → todo. `waiting` is idle (the default for a new task); `todo` is released — shown as \"can be started\" — and moving a waiting task there tells its people it is their turn. Any other move answers 409 invalid_transition with `allowed_transitions` — reload the task and pick one of those. Completing a task completes every open task under it; when the last task under a parent is done, the parent completes too (unless the project turned that off); reopening a task reopens the done tasks above it; reopening a parent leaves the tasks under it as they are. `also_changed` says how many other tasks moved. Completing a task may complete the project; reopening one may reopen it. Starting or completing a task is refused with 409 `refused` while a condition of the task is not ticked or — in a project that keeps a strict order — something it waits on is still open; `details.reasons` lists what to do first (a condition to tick, or a task to close), and nothing was changed. Conditions are ticked by a person or by the system, not over the API.",
         auth: true,
         scope: "status:write",
         action: "update_status",
@@ -1418,7 +1418,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     {409, "invalid_transition",
      "The task cannot move from its current status to the one asked; `details.allowed_transitions` lists what it can do. Reload the task, then pick one of those."},
     {409, "refused",
-     "The task is kept where it is: a condition of it is not ticked yet, or — in a project that keeps a strict order — something it waits on is still open. `details.reasons` lists each as `{kind: \"check\", uuid, title, phase, assignment_uuid}` or `{kind: \"order\", uuid, label, project_uuid}`; an open task of a project the key cannot reach is only `{kind: \"order\", project_uuid}` (its title and uuid are not told, and `message` says \"the previous step outside this project\"). Nothing was changed; do not retry until a person has ticked the conditions and the open tasks are closed."},
+     "The task is kept where it is: a condition of it is not ticked yet, or — in a project that keeps a strict order — something it waits on is still open. `details.reasons` lists each as `{kind: \"check\", uuid, title, phase, assignment_uuid, mode, hint_code}` (`mode`: who ticks it — `manual`, `system` or `system_or_manual`; `hint_code`: the code of why the system said no, or null; never a text) or `{kind: \"order\", uuid, label, project_uuid}`; an open task of a project the key cannot reach is only `{kind: \"order\", project_uuid}` (its title and uuid are not told, and `message` says \"the previous step outside this project\"). Nothing was changed; do not retry until a person has ticked the conditions and the open tasks are closed."},
     {409, "library_task",
      "Title and description of a shared library task are edited in the library, not here."},
     {409, "in_progress",
@@ -1811,9 +1811,13 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     `started_by` (`{person, key}` uuids - null for a person's own doing), `words_by` (`{key}` when
     an API key wrote the title and description last, `{person: true}` otherwise), `interactions`
     (the client interactions it links), `checks` (the task's conditions, "before it starts" first, each in its order:
-    `{uuid, phase: start | finish, title, checked_at, checked_by, checked_by_key}` — `checked_*` are null until it is
-    ticked; `checked_by` is the person who ticked it, `checked_by_key` the API key the tick came through; conditions
-    are read-only over this API; always `[]` on a `subproject` row), `updated_at`; on a `subproject` row, `subproject`
+    `{uuid, phase: start | finish, title, checked_at, checked_by, checked_by_key, mode, check_key, params, checked_by_system, hint_code}` — `checked_*` are null until it is
+    ticked; `checked_by` is the person who ticked it, `checked_by_key` the API key the tick came through, and
+    `checked_by_system` is true for a tick the system put (then both are null); `mode` says who ticks it —
+    `manual` (a person), `system` (only the system) or `system_or_manual` — and `check_key` and `params` name the
+    check the system asks for the last two (null and `{}` for `manual`); `hint_code` is the code of why the
+    system's last answer was "no" (a code, never a text; null if none); conditions are read-only over this API;
+    always `[]` on a `subproject` row), `updated_at`; on a `subproject` row, `subproject`
     (`{completion, caught_up, caught_up_since, completed_at}` of the nested project - an ongoing
     child reads in_progress at 100% when caught up, this says so).
     `GET /tasks/{id}` adds `subtask_refs` (the tasks directly under it, in order), `direction` (the latest redirect, or null), `last_outcome`,
@@ -1929,7 +1933,12 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
                     title: %{type: "string"},
                     checked_at: %{type: ["string", "null"], format: "date-time"},
                     checked_by: %{type: ["string", "null"], format: "uuid"},
-                    checked_by_key: %{type: ["string", "null"], format: "uuid"}
+                    checked_by_key: %{type: ["string", "null"], format: "uuid"},
+                    mode: %{type: "string", enum: ["manual", "system", "system_or_manual"]},
+                    check_key: %{type: ["string", "null"]},
+                    params: %{type: "object"},
+                    checked_by_system: %{type: "boolean"},
+                    hint_code: %{type: ["string", "null"]}
                   }
                 }
               },

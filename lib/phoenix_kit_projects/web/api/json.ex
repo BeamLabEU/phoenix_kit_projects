@@ -393,8 +393,9 @@ defmodule PhoenixKitProjects.Web.Api.Json do
 
   @doc """
   What stopped a move (`Gate.reason/0`) as JSON: a condition still to tick
-  (`kind: "check"`, its `uuid`, `title`, `phase` and the task's
-  `assignment_uuid`) or an open row to close first (`kind: "order"`, its
+  (`kind: "check"`, its `uuid`, `title`, `phase`, the task's
+  `assignment_uuid`, who ticks it — `mode` — and `hint_code`, the code of why
+  the system said no, or null: never a text) or an open row to close first (`kind: "order"`, its
   `uuid`, `label` and `project_uuid`). An open row of a project the caller
   cannot reach (`Projects.mask_refusals/2`) is only `kind` and
   `project_uuid`: neither its title nor its uuid is told.
@@ -408,7 +409,9 @@ defmodule PhoenixKitProjects.Web.Api.Json do
           uuid: r.uuid,
           title: r.title,
           phase: r.phase,
-          assignment_uuid: r.assignment_uuid
+          assignment_uuid: r.assignment_uuid,
+          mode: r.mode,
+          hint_code: r.hint_code
         }
 
       %{kind: :order, hidden: true} = r ->
@@ -519,7 +522,8 @@ defmodule PhoenixKitProjects.Web.Api.Json do
   end
 
   # The conditions of a task as the API tells them: who ticked is a person's
-  # uuid or a key's, never both, and null while it is not ticked.
+  # uuid or a key's, or the system's mark, never two of them, and null while
+  # it is not ticked.
   defp checks_json(%Assignment{child_project_uuid: uuid}, _checks) when is_binary(uuid), do: []
 
   defp checks_json(%Assignment{uuid: uuid}, nil), do: checks_json(Checks.list(uuid))
@@ -533,7 +537,12 @@ defmodule PhoenixKitProjects.Web.Api.Json do
         title: c.title,
         checked_at: c.checked_at,
         checked_by: c.checked_by_uuid,
-        checked_by_key: c.checked_by_key_uuid
+        checked_by_key: c.checked_by_key_uuid,
+        mode: c.mode,
+        check_key: c.check_key,
+        params: c.params,
+        checked_by_system: c.checked_by_system,
+        hint_code: c.system_hint
       }
     end
   end

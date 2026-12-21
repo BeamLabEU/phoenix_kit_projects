@@ -93,7 +93,15 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
 
       [e] =
         CheckDraft.from_checks([
-          Map.merge(stored, %{checked_by_uuid: nil, checked_by_key_uuid: nil})
+          Map.merge(stored, %{
+            checked_by_uuid: nil,
+            checked_by_key_uuid: nil,
+            checked_by_system: false,
+            mode: "manual",
+            check_key: nil,
+            params: %{},
+            system_hint: nil
+          })
         ])
 
       assert CheckDraft.tickable?(e)

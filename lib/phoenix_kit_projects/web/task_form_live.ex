@@ -116,6 +116,28 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
 
   defp can_manage?(socket), do: Authz.manage_library?(socket.assigns[:phoenix_kit_current_scope])
 
+  # Whether this person may make, change and remove the default conditions
+  # the system answers: the settings right, from the live scope.
+  defp system_rights?(socket), do: Authz.settings?(socket.assigns[:phoenix_kit_current_scope])
+
+  defp check_event(event, params, socket) do
+    case CheckDraft.handle(event, params, socket.assigns.check_draft) do
+      {:ok, draft} ->
+        added? = length(draft) > length(socket.assigns.check_draft)
+
+        {:noreply,
+         socket
+         |> assign(
+           check_draft: draft,
+           check_seq: socket.assigns.check_seq + if(added?, do: 1, else: 0)
+         )
+         |> WebHelpers.mark_dirty()}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   @doc false
   # The AI-translate modal's events need what a save needs
   # (`Web.AITranslateGate`).
@@ -316,22 +338,22 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
 
   # The conditions' boxes (outside the form, `checks_forms/1`): the held list.
   def handle_event(event, params, socket)
-      when event in ~w(check_add check_titles check_remove check_move) do
-    case CheckDraft.handle(event, params, socket.assigns.check_draft) do
-      {:ok, draft} ->
-        added? = length(draft) > length(socket.assigns.check_draft)
+      when event in ~w(check_add check_titles check_remove check_move),
+      do: check_event(event, params, socket)
 
+  # What the system answers is a right of its own, asked again here for
+  # every event that touches it: a forged one changes nothing — and the
+  # save asks once more.
+  def handle_event(event, params, socket) when event in ~w(check_mode check_pick check_param) do
+    if system_rights?(socket),
+      do: check_event(event, params, socket),
+      else:
         {:noreply,
-         socket
-         |> assign(
-           check_draft: draft,
-           check_seq: socket.assigns.check_seq + if(added?, do: 1, else: 0)
-         )
-         |> WebHelpers.mark_dirty()}
-
-      {:error, message} ->
-        {:noreply, put_flash(socket, :error, message)}
-    end
+         put_flash(
+           socket,
+           :error,
+           gettext("Only someone who may change the module's settings can do that.")
+         )}
   end
 
   def handle_event("cancel", _params, socket) do
@@ -511,7 +533,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   end
 
   defp save(socket, :new, attrs) do
-    case Projects.create_task(attrs) do
+    case Projects.create_task(attrs, system_rights?: system_rights?(socket)) do
       {:ok, task} ->
         Activity.log("projects.task_created",
           actor_uuid: Activity.actor_uuid(socket),
@@ -549,7 +571,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   end
 
   defp save(socket, :edit, attrs) do
-    case Projects.update_task(socket.assigns.task, attrs) do
+    case Projects.update_task(socket.assigns.task, attrs, system_rights?: system_rights?(socket)) do
       {:ok, task} ->
         Activity.log("projects.task_updated",
           actor_uuid: Activity.actor_uuid(socket),

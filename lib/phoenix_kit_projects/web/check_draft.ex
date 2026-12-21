@@ -13,6 +13,14 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
   `stored_tick` is the tick the stored one has, shown again when the entry is
   moved back.
 
+  What the system answers (V32) rides on the entry: `mode`, `check_key`,
+  `params` (what the form holds), `stored_mode` (the mode it was opened
+  with, nil for a new one), `checked_by_system` and `system_hint` (what the
+  stored one shows). The three events that change them — `"check_mode"`,
+  `"check_pick"`, `"check_param"` — are a right of their own: the form that
+  takes them asks `Authz.settings?/1` first, and the write asks again
+  (`Checks`), so a forged event changes the held list at most.
+
   The functions are pure; the forms keep the list in the `:check_draft`
   assign and answer the events through `handle/3`, so the assignment form and
   the library task's form edit conditions the same way.
@@ -25,12 +33,18 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
           key: String.t(),
           uuid: binary() | nil,
           stored_phase: String.t() | nil,
-          stored_tick: {DateTime.t() | nil, binary() | nil, binary() | nil} | nil,
+          stored_tick: {DateTime.t() | nil, binary() | nil, binary() | nil, boolean()} | nil,
           phase: String.t(),
           title: String.t(),
           checked_at: DateTime.t() | nil,
           checked_by_uuid: binary() | nil,
-          checked_by_key_uuid: binary() | nil
+          checked_by_key_uuid: binary() | nil,
+          mode: String.t(),
+          stored_mode: String.t() | nil,
+          check_key: String.t() | nil,
+          params: map(),
+          checked_by_system: boolean(),
+          system_hint: String.t() | nil
         }
 
   @doc "The entries of a task's stored conditions."
@@ -41,12 +55,19 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
         key: c.uuid,
         uuid: c.uuid,
         stored_phase: c.phase,
-        stored_tick: {c.checked_at, c.checked_by_uuid, c.checked_by_key_uuid},
+        stored_tick:
+          {c.checked_at, c.checked_by_uuid, c.checked_by_key_uuid, c.checked_by_system},
         phase: c.phase,
         title: c.title,
         checked_at: c.checked_at,
         checked_by_uuid: c.checked_by_uuid,
-        checked_by_key_uuid: c.checked_by_key_uuid
+        checked_by_key_uuid: c.checked_by_key_uuid,
+        mode: c.mode,
+        stored_mode: c.mode,
+        check_key: c.check_key,
+        params: c.params,
+        checked_by_system: c.checked_by_system,
+        system_hint: c.system_hint
       }
     end
   end
@@ -58,7 +79,13 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
   @spec from_defaults(term()) :: [entry()]
   def from_defaults(defaults) when is_list(defaults) do
     for {%{} = d, n} <- Enum.with_index(defaults) do
-      new_entry(d["phase"] || d[:phase], d["title"] || d[:title], "d#{n}")
+      "d#{n}"
+      |> then(&new_entry(d["phase"] || d[:phase], d["title"] || d[:title], &1))
+      |> Map.merge(%{
+        mode: d["mode"] || d[:mode] || "manual",
+        check_key: d["check_key"] || d[:check_key],
+        params: d["params"] || d[:params] || %{}
+      })
     end
   end
 
@@ -69,13 +96,27 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
   def known(entries), do: for(%{uuid: uuid} <- entries, is_binary(uuid), do: uuid)
 
   @doc "The list as `Checks.replace/3` and the saves take it, `start` before `finish`."
-  @spec items([entry()]) :: [%{String.t() => String.t()}]
+  @spec items([entry()]) :: [%{String.t() => term()}]
   def items(entries) do
     for phase <- AssignmentCheck.phases(), e <- entries, e.phase == phase do
-      base = %{"phase" => e.phase, "title" => e.title}
-      if e.uuid, do: Map.put(base, "uuid", e.uuid), else: base
+      %{"phase" => e.phase, "title" => e.title}
+      |> put_uuid(e)
+      |> put_system(e)
     end
   end
+
+  defp put_uuid(item, %{uuid: uuid}) when is_binary(uuid), do: Map.put(item, "uuid", uuid)
+  defp put_uuid(item, _entry), do: item
+
+  # What the system answers goes with the item when the condition is or was
+  # that: a manual one stays the two-key map it always was, and a stored one
+  # moved to manual says so (it would otherwise be "not told": left as it is).
+  defp put_system(item, %{mode: mode, stored_mode: stored} = e)
+       when mode != "manual" or stored not in [nil, "manual"] do
+    Map.merge(item, %{"mode" => mode, "check_key" => e.check_key, "params" => e.params})
+  end
+
+  defp put_system(item, _entry), do: item
 
   @doc "The entries of one phase, in the order shown."
   @spec in_phase([entry()], String.t()) :: [entry()]
@@ -96,7 +137,10 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
           | checked_at: c.checked_at,
             checked_by_uuid: c.checked_by_uuid,
             checked_by_key_uuid: c.checked_by_key_uuid,
-            stored_tick: {c.checked_at, c.checked_by_uuid, c.checked_by_key_uuid}
+            checked_by_system: c.checked_by_system,
+            system_hint: c.system_hint,
+            stored_tick:
+              {c.checked_at, c.checked_by_uuid, c.checked_by_key_uuid, c.checked_by_system}
         }
 
       e ->
@@ -131,7 +175,8 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
     {:ok,
      Enum.map(entries, fn e ->
        case Map.fetch(titles, e.key) do
-         {:ok, title} when is_binary(title) -> %{e | title: title}
+         # The text of a condition the system answers is built from its check.
+         {:ok, title} when is_binary(title) and e.mode == "manual" -> %{e | title: title}
          _ -> e
        end
      end)}
@@ -157,16 +202,59 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
     end
   end
 
+  def handle("check_mode", %{"key" => key, "mode" => mode}, entries)
+      when mode in ["manual", "system", "system_or_manual"] do
+    {:ok, update(entries, key, &put_mode(&1, mode))}
+  end
+
+  def handle("check_pick", %{"key" => key, "check_key" => check_key}, entries)
+      when is_binary(check_key) do
+    {:ok,
+     update(entries, key, fn e ->
+       if e.mode == "manual", do: e, else: %{e | check_key: check_key, params: %{}}
+     end)}
+  end
+
+  def handle("check_param", %{"key" => key, "param" => param, "value" => value}, entries)
+      when is_binary(param) do
+    {:ok,
+     update(entries, key, fn e ->
+       if e.mode == "manual", do: e, else: %{e | params: Map.put(e.params, param, value)}
+     end)}
+  end
+
   def handle(_event, _params, entries), do: {:ok, entries}
+
+  defp update(entries, key, fun),
+    do: Enum.map(entries, fn e -> if e.key == key, do: fun.(e), else: e end)
+
+  # A condition made manual has no check; made the system's it keeps the
+  # one it had (the save drops the tick of a condition whose mode changes).
+  defp put_mode(e, "manual"), do: %{e | mode: "manual", check_key: nil, params: %{}}
+  defp put_mode(e, mode), do: %{e | mode: mode}
 
   # A condition in the other list is a different confirmation: it comes
   # unticked, as the store will have it — and with its tick again when it is
   # moved back to the list it is stored in.
-  defp moved(%{stored_phase: phase, stored_tick: {at, by, key}} = e, phase),
-    do: %{e | phase: phase, checked_at: at, checked_by_uuid: by, checked_by_key_uuid: key}
+  defp moved(%{stored_phase: phase, stored_tick: {at, by, key, system?}} = e, phase),
+    do: %{
+      e
+      | phase: phase,
+        checked_at: at,
+        checked_by_uuid: by,
+        checked_by_key_uuid: key,
+        checked_by_system: system?
+    }
 
   defp moved(e, phase),
-    do: %{e | phase: phase, checked_at: nil, checked_by_uuid: nil, checked_by_key_uuid: nil}
+    do: %{
+      e
+      | phase: phase,
+        checked_at: nil,
+        checked_by_uuid: nil,
+        checked_by_key_uuid: nil,
+        checked_by_system: false
+    }
 
   # One place up or down among the entries of its own phase.
   defp shift(entries, key, step) do
@@ -206,7 +294,13 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
       title: title,
       checked_at: nil,
       checked_by_uuid: nil,
-      checked_by_key_uuid: nil
+      checked_by_key_uuid: nil,
+      mode: "manual",
+      stored_mode: nil,
+      check_key: nil,
+      params: %{},
+      checked_by_system: false,
+      system_hint: nil
     }
   end
 

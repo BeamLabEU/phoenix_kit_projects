@@ -31,8 +31,11 @@ defmodule PhoenixKitProjects.Gate do
 
   ## Reasons
 
-    * `%{kind: :check, uuid, title, phase, assignment_uuid}` — a condition
-      to tick;
+    * `%{kind: :check, uuid, title, phase, assignment_uuid, mode, hint_code,
+      check_state}` — a condition to tick; `mode` says who ticks it,
+      `hint_code` the code of why the system said no (`nil` if it did not),
+      `check_state` where the check stands for a condition the system answers
+      (`PhoenixKitProjects.CheckCatalog`; `nil` for a manual one);
     * `%{kind: :order, uuid, label, project_uuid}` — an open row to close
       first.
   """
@@ -48,7 +51,10 @@ defmodule PhoenixKitProjects.Gate do
             uuid: binary(),
             title: String.t(),
             phase: String.t(),
-            assignment_uuid: binary()
+            assignment_uuid: binary(),
+            mode: String.t(),
+            hint_code: String.t() | nil,
+            check_state: PhoenixKitProjects.CheckCatalog.state() | nil
           }
           | %{kind: :order, uuid: binary(), label: String.t() | nil, project_uuid: binary()}
 
@@ -197,10 +203,16 @@ defmodule PhoenixKitProjects.Gate do
         uuid: check.uuid,
         title: check.title,
         phase: check.phase,
-        assignment_uuid: check.assignment_uuid
+        assignment_uuid: check.assignment_uuid,
+        mode: check.mode,
+        hint_code: check.system_hint,
+        check_state: check_state(check)
       }
     end
   end
+
+  defp check_state(%{mode: "manual"}), do: nil
+  defp check_state(%{check_key: key}), do: PhoenixKitProjects.CheckCatalog.state(key)
 
   defp order_reasons(blockers, row) do
     for blocker <- Map.get(blockers, row.uuid, []) do

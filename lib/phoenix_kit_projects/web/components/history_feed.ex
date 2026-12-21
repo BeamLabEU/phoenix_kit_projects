@@ -51,7 +51,7 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
             <div class="min-w-0 flex-1 pt-1">
               <div class="flex flex-wrap items-baseline gap-x-2">
                 <span class="text-sm">
-                  <span :if={e.auto != true and actor_first?(e)} class="font-medium">{e.actor || gettext("Someone")}</span>
+                  <span :if={e.auto != true and not system_row?(e) and actor_first?(e)} class="font-medium">{e.actor || gettext("Someone")}</span>
                   {if @compact, do: compact_sentence(e), else: sentence(e)}
                   <span :if={e.task && not @compact && e.task[:gone]} class="font-medium line-through decoration-base-content/40">{e.task.label}</span>
                   <span :if={e.task && not @compact && !e.task[:gone] && not @links} class="font-medium">{e.task.label}</span>
@@ -275,6 +275,17 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
 
   defp compact_activity("projects.assignment_removed", _), do: gettext("removed the task")
 
+  # The system's own tick and the one a person takes back from it (V32): the
+  # line says who did it, since no person is named.
+  defp compact_activity("projects.check_ticked", %{meta: %{"via" => "system"}} = e),
+    do: gettext("The system ticked “%{what}”", what: e.meta["title"] || "")
+
+  defp compact_activity("projects.check_unticked", %{meta: %{"via" => "system"}} = e),
+    do: gettext("The system took back the tick of “%{what}”", what: e.meta["title"] || "")
+
+  defp compact_activity("projects.check_unticked", %{meta: %{"via" => "manual_override"}} = e),
+    do: gettext("took back the system's tick of “%{what}”", what: e.meta["title"] || "")
+
   defp compact_activity("projects.check_ticked", e),
     do: gettext("ticked “%{what}”", what: e.meta["title"] || "")
 
@@ -315,6 +326,10 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
        do: false
 
   defp actor_first?(_), do: true
+
+  # A line the system wrote (a tick it put or took back): no person to name.
+  defp system_row?(%{kind: :activity, meta: %{"via" => "system"}}), do: true
+  defp system_row?(_), do: false
 
   defp sentence(%{kind: :comment, task: nil} = e),
     do:
@@ -385,6 +400,15 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
 
   defp activity_sentence("projects.assignment_reopened", _), do: gettext("reopened")
   defp activity_sentence("projects.assignment_removed", _), do: gettext("removed the task")
+
+  defp activity_sentence("projects.check_ticked", %{meta: %{"via" => "system"}} = e),
+    do: gettext("The system ticked “%{what}” on", what: e.meta["title"] || "")
+
+  defp activity_sentence("projects.check_unticked", %{meta: %{"via" => "system"}} = e),
+    do: gettext("The system took back the tick of “%{what}” on", what: e.meta["title"] || "")
+
+  defp activity_sentence("projects.check_unticked", %{meta: %{"via" => "manual_override"}} = e),
+    do: gettext("took back the system's tick of “%{what}” on", what: e.meta["title"] || "")
 
   defp activity_sentence("projects.check_ticked", e),
     do: gettext("ticked “%{what}” on", what: e.meta["title"] || "")
@@ -570,8 +594,21 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
       )
     ]
 
+  defp check_line(%{"op" => "mode_set"} = c),
+    do: [
+      gettext("changed who ticks: %{title} (%{from} → %{to})",
+        title: c["title"],
+        from: mode_label(c["from_mode"]),
+        to: mode_label(c["to_mode"])
+      )
+    ]
+
   defp check_line(%{"op" => "reordered"}), do: [gettext("changed the order")]
   defp check_line(_), do: []
+
+  defp mode_label("system"), do: gettext("the system")
+  defp mode_label("system_or_manual"), do: gettext("the system, else a person")
+  defp mode_label(_manual), do: gettext("a person")
 
   defp phase_label("start"), do: gettext("before start")
   defp phase_label("finish"), do: gettext("before closing")
