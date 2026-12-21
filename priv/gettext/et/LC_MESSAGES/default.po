@@ -11694,3 +11694,38 @@ msgstr "süsteem, muidu inimene"
 #, elixir-autogen, elixir-format
 msgid "a person"
 msgstr "inimene"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check did not confirm"
+msgstr "Kontroll ei kinnitanud"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not available just now"
+msgstr "Kontroll pole praegu saadaval"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting for the system's check"
+msgstr "Ootab süsteemi kontrolli"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is switched off"
+msgstr "Kontroll on välja lülitatud"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not offered any more"
+msgstr "Kontrolli ei pakuta enam"
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "First: %{list}"
+msgstr "Kõigepealt: %{list}"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "first: %{list}"
+msgstr "kõigepealt: %{list}"

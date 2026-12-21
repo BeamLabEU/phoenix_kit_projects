@@ -11758,3 +11758,38 @@ msgstr "система, иначе человек"
 #, elixir-autogen, elixir-format
 msgid "a person"
 msgstr "человек"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check did not confirm"
+msgstr "Проверка не подтвердила"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not available just now"
+msgstr "Проверка сейчас недоступна"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting for the system's check"
+msgstr "Ждёт проверки системы"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is switched off"
+msgstr "Проверка выключена"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not offered any more"
+msgstr "Проверка больше не предлагается"
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "First: %{list}"
+msgstr "Сначала: %{list}"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "first: %{list}"
+msgstr "сначала: %{list}"

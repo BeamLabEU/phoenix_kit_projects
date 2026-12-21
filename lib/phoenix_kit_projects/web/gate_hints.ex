@@ -30,7 +30,7 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   use Gettext, backend: PhoenixKitProjects.Gettext
 
-  alias PhoenixKitProjects.{Features, Gate, Outline, Projects}
+  alias PhoenixKitProjects.{CheckCatalog, Features, Gate, Outline, Projects}
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
 
   @names_shown 3
@@ -184,9 +184,9 @@ defmodule PhoenixKitProjects.Web.GateHints do
   @spec caption([Gate.reason()], %{binary() => boolean()}) :: String.t()
   def caption(reasons, open) do
     masked = mask(reasons, open)
-    checks = Enum.count(masked, &(&1.kind == :check))
+    {system, manual} = masked |> Enum.filter(&(&1.kind == :check)) |> Enum.split_with(&system?/1)
 
-    [tick_part(checks) | waiting_parts(masked)]
+    [tick_part(length(manual)), system_part(system) | waiting_parts(masked)]
     |> Enum.reject(&is_nil/1)
     |> Enum.join("; ")
   end
@@ -211,6 +211,26 @@ defmodule PhoenixKitProjects.Web.GateHints do
   defp tick_part(count),
     do: ngettext("tick %{count} condition", "tick %{count} conditions", count)
 
+  # A condition the system answers is named with what it waits for: the
+  # host's text is made here, in the viewer's process.
+  defp system?(reason), do: Map.get(reason, :mode, "manual") != "manual"
+
+  defp system_part([]), do: nil
+
+  defp system_part(system) do
+    list =
+      system
+      |> Enum.map(fn reason ->
+        case CheckCatalog.reason_text(reason) do
+          text when is_binary(text) and text != "" -> "#{reason.title} — #{text}"
+          _ -> reason.title
+        end
+      end)
+      |> shown()
+
+    gettext("first: %{list}", list: list)
+  end
+
   defp waiting_parts(masked) do
     {hidden, order} =
       masked |> Enum.filter(&(&1.kind == :order)) |> Enum.split_with(&Map.get(&1, :hidden, false))
@@ -221,8 +241,10 @@ defmodule PhoenixKitProjects.Web.GateHints do
     ]
   end
 
-  defp names(order) do
-    names = order |> Enum.map(&(&1.label || "?")) |> Enum.uniq()
+  defp names(order), do: order |> Enum.map(&(&1.label || "?")) |> shown()
+
+  defp shown(names) do
+    names = Enum.uniq(names)
     shown = names |> Enum.take(@names_shown) |> Enum.join(", ")
     more = length(names) - @names_shown
     if more > 0, do: "#{shown} +#{more}", else: shown

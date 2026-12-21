@@ -42,7 +42,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     Labels,
     Paths,
     Projects,
-    Refs
+    Refs,
+    SystemChecks
   }
 
   alias Phoenix.LiveView.JS
@@ -120,12 +121,43 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       |> assign(subscribed: true, project: project, assignment: assignment, not_found?: false)
       |> assign_view(scope)
       |> assign_title(project, assignment, scope)
+      |> ask_system_checks()
     else
       not_found(socket)
     end
   end
 
   defp load(socket, _project_id, _id), do: not_found(socket)
+
+  # The window asks the system's conditions of its own task in the background
+  # (`SystemChecks.refresh/2`), once, when it opens: a reload of the same task
+  # does not ask again. Not for a template, nor with no check switched on.
+  defp ask_system_checks(%{assigns: %{system_checks_asked?: true}} = socket), do: socket
+
+  defp ask_system_checks(socket) do
+    %{project: project, assignment: assignment} = socket.assigns
+
+    if connected?(socket) and not project.is_template and SystemChecks.worth_asking?() do
+      socket
+      |> assign(system_checks_asked?: true)
+      |> start_async(:system_checks, fn ->
+        SystemChecks.refresh([project.uuid], max_age: 20_000, only: [assignment.uuid])
+      end)
+    else
+      socket
+    end
+  end
+
+  @impl true
+  def handle_async(:system_checks, {:ok, _result}, socket), do: {:noreply, socket}
+
+  def handle_async(:system_checks, {:exit, reason}, socket) do
+    Logger.warning(
+      "[Projects.AssignmentViewLive] asking the system's checks failed: #{inspect(reason)}"
+    )
+
+    {:noreply, socket}
+  end
 
   # Whether the page under the drawer runs the next step for the view. Only
   # in a drawer: the routed page has no page under it.
@@ -180,6 +212,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     %Assignment{uuid: uuid} = socket.assigns.assignment
 
     with %Assignment{} = fresh <- Projects.get_assignment(uuid),
+         # The system's conditions of the start are asked first: what is
+         # said is what is open now.
+         :ok <- SystemChecks.before_move(fresh, "in_progress"),
          [_ | _] = reasons <- Gate.transition_refusals(fresh.project_uuid, fresh, "in_progress") do
       %{
         status: fresh.status,
@@ -509,6 +544,42 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       end
     else
       {:noreply, socket}
+    end
+  end
+
+  # The system's tick taken back where its check is switched off or not
+  # offered (`Checks.clear_system_tick/2`): by someone who may move the task
+  # (as above) AND may change the module's settings, both asked now.
+  def handle_event(
+        "clear_system_tick",
+        %{"check_uuid" => check_uuid},
+        %{assigns: %{assignment: %{uuid: uuid}}} = socket
+      ) do
+    cond do
+      not may_step_now?(socket) ->
+        {:noreply, socket}
+
+      not Authz.settings?(socket.assigns[:phoenix_kit_current_scope]) ->
+        {:noreply, put_flash(socket, :error, Checks.error_message(:system_rights))}
+
+      true ->
+        result =
+          Checks.clear_system_tick(check_uuid,
+            assignment_uuid: uuid,
+            actor_uuid: Activity.actor_uuid(socket),
+            system_rights?: true
+          )
+
+        case result do
+          {:ok, _check} ->
+            {:noreply, socket |> assign(step_refusal: nil) |> reload()}
+
+          {:error, reason} when is_atom(reason) ->
+            {:noreply, put_flash(socket, :error, Checks.error_message(reason))}
+
+          {:error, _changeset} ->
+            {:noreply, put_flash(socket, :error, gettext("Could not save the tick."))}
+        end
     end
   end
 

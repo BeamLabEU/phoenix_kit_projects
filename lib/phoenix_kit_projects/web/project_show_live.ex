@@ -83,7 +83,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     People,
     Portal,
     Projects,
-    Statuses
+    Statuses,
+    SystemChecks
   }
 
   alias PhoenixKitProjects.AssigneeSet
@@ -474,7 +475,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            |> load_ledger()
            |> load_labels()
            |> focus_task(Map.get(params, "task"))
-           |> assign(:focus_task_tab, task_tab(Map.get(params, "task_tab")))}
+           |> assign(:focus_task_tab, task_tab(Map.get(params, "task_tab")))
+           |> ask_system_checks()}
         else
           {:ok,
            socket
@@ -483,6 +485,35 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            |> WebHelpers.close_or_navigate(Paths.projects())}
         end
     end
+  end
+
+  # The page asks the system's conditions of this project and the projects
+  # under it in the background (`SystemChecks.refresh/2`, a question at most
+  # every 20 s per condition); what it ticks reaches the page through
+  # `:assignment_updated`. Not for a template, not with the tasks switched
+  # off, and not when no check is switched on (then nothing is started).
+  defp ask_system_checks(socket) do
+    %{project: project, is_template: template?, fx: fx} = socket.assigns
+
+    if connected?(socket) and not template? and fx[:tasks] != false and
+         SystemChecks.worth_asking?() do
+      start_async(socket, :system_checks, fn ->
+        SystemChecks.refresh(Projects.subtree_uuids([project.uuid]), max_age: 20_000)
+      end)
+    else
+      socket
+    end
+  end
+
+  @impl true
+  def handle_async(:system_checks, {:ok, _result}, socket), do: {:noreply, socket}
+
+  def handle_async(:system_checks, {:exit, reason}, socket) do
+    Logger.warning(
+      "[Projects.ProjectShowLive] asking the system's checks failed: #{inspect(reason)}"
+    )
+
+    {:noreply, socket}
   end
 
   # `?task=<uuid or ACME-42>` (what a link to a task carries, see `Paths.task/2`):
@@ -1567,6 +1598,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # it open (a condition not ticked, something it waits on — with the tasks
   # under it, which close with it) is said BEFORE either question is asked.
   defp complete_or_ask(socket, a, params) do
+    # The system's conditions are asked first: the refusal says what is
+    # still open now, not what was open when the page was drawn.
+    SystemChecks.before_move(a, "done")
+
     case Gate.transition_refusals(a.project_uuid, a, "done") do
       [] -> ask_or_complete(socket, a, params)
       reasons -> socket |> refuse(reasons) |> maybe_sync_and_reload()
@@ -2099,6 +2134,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp confirm_next_up(socket, a, next_up, notes) do
     scope = socket.assigns[:phoenix_kit_current_scope]
+
+    # The dialog may have been open for minutes: closing the task is judged
+    # on ticks asked now, and the whole write below is ONE transaction, where
+    # the host is not asked.
+    if next_up.mode == :complete and match?(%Assignment{}, a),
+      do: SystemChecks.before_move(a, "done")
 
     project =
       next_up_project(socket, Map.get(next_up, :project_uuid, socket.assigns.project.uuid))
@@ -3817,6 +3858,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # A condition's tick: a step of the task, under the tasks extension.
     "tick_check" => :tasks,
     "untick_check" => :tasks,
+    "clear_system_tick" => :tasks,
     "complete" => :tasks,
     "next_up_confirm" => :tasks,
     "make_ready" => :tasks,
@@ -3879,6 +3921,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     "set_status" => :update_status,
     "tick_check" => :update_status,
     "untick_check" => :update_status,
+    "clear_system_tick" => :update_status,
     "complete" => :update_status,
     "next_up_confirm" => :update_status,
     "make_ready" => :update_status,
@@ -3927,7 +3970,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # their own task even when the floor is higher. Resolving the record
   # here (rather than passing nil) is what keeps "assignees can update
   # their own status" true through the interceptor.
-  @record_param_events ~w(set_status tick_check untick_check complete next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
+  @record_param_events ~w(set_status tick_check untick_check clear_system_tick complete next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
                           update_progress toggle_tracking remove_assignment save_duration save_deadline
                           detach_subproject)
 
@@ -5082,6 +5125,40 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp gated_handle_event(event, _params, socket) when event in ~w(tick_check untick_check),
     do: {:noreply, socket}
+
+  # The system's tick taken back by someone who may change the module's
+  # settings, where the check is switched off or not offered (a "yes" that
+  # was wrong, a payment reversed); `:update_status` was asked before this
+  # runs, the right to the settings is asked here.
+  defp gated_handle_event(
+         "clear_system_tick",
+         %{"uuid" => uuid, "check_uuid" => check_uuid},
+         socket
+       ) do
+    scope = socket.assigns[:phoenix_kit_current_scope]
+
+    with true <- Authz.settings?(scope) or {:error, :system_rights},
+         %Assignment{} = a <- scoped_assignment(socket, uuid),
+         {:ok, _check} <-
+           Checks.clear_system_tick(check_uuid,
+             assignment_uuid: a.uuid,
+             actor_uuid: Activity.actor_uuid(socket),
+             system_rights?: true
+           ) do
+      {:noreply, load_assignments(socket)}
+    else
+      nil ->
+        {:noreply, put_flash(socket, :error, Checks.error_message(:stale))}
+
+      {:error, reason} when is_atom(reason) ->
+        {:noreply, put_flash(socket, :error, Checks.error_message(reason))}
+
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, gettext("Could not save the tick."))}
+    end
+  end
+
+  defp gated_handle_event("clear_system_tick", _params, socket), do: {:noreply, socket}
 
   # The window of templates to insert as a block, and the insert. Neither is
   # in @event_actions: a template has no members, so the role table would let

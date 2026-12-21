@@ -11691,3 +11691,38 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "a person"
 msgstr ""
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check did not confirm"
+msgstr ""
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not available just now"
+msgstr ""
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting for the system's check"
+msgstr ""
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is switched off"
+msgstr ""
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not offered any more"
+msgstr ""
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "First: %{list}"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "first: %{list}"
+msgstr ""

@@ -735,6 +735,11 @@ browsing the public portal is a visitor.
   default, so an install that never saved the tab reads what it read
   before. Read in one cached batch (`Settings.get_settings_cached/1`) per
   `Features` context, never per row.
+- `projects_check_enabled:<key>` — whether the site switched on a check the
+  application declares (`CheckCatalog.set_enabled/2`: on only for a key the
+  catalog holds, off for any key; off unless set). Read through `Settings`,
+  `module: "projects"`. The function checks no right and writes no history:
+  the caller checks `Authz.settings?/1` and logs the change.
 - `projects_admin_all_backfilled`, `projects_api_keys_permissions_backfilled`,
   `projects_manage_library_backfilled`, `projects_settings_backfilled`,
   `projects_checklist_flags_backfilled` — one-time `migrate_legacy/0` flags. One-way and one-time on purpose:
@@ -1646,6 +1651,90 @@ secret, retries with backoff, and a delivery log). Until then an agent polls
 | Dashboard widgets | One-way contract: this module never depends on `phoenix_kit_dashboards`. Every widget guards its reads behind `Helpers.available?/0` and `Statuses.available?/0` and renders an empty state rather than crashing the host board; a stateful LiveComponent's `render/1` returns a single static root. | [`dev_docs/guides/dashboard-widgets.md`](dev_docs/guides/dashboard-widgets.md) |
 | History, hand-offs and notices | A project's story is READ, never copied: `History.list/2` merges the activity rows of the project and its tasks, the comments and the ledger at read time. Every status change passes `Handoffs.status_changed/2` from the two announce sites (`Projects.broadcast_status_changed/3`, `Outline.announce_status_change/1`) — a new status path must go through one of them. Notices are written per recipient in THEIR language (`Notices`); `Activity.log/2` decorates any entry with a `target_uuid` and writes history actions `permanent`. Times print in the viewer's zone (`L10n`, settled in `assign_embed_user/2`); a typed time is read with `L10n.from_wall/1`. | [`dev_docs/guides/history-and-handoffs.md`](dev_docs/guides/history-and-handoffs.md) |
 | Schedule math and completion | Durations normalize to hours through `Task.to_hours/3` only; per-task `counts_weekends` overrides the project setting. `recompute_project_completion/1` runs after every assignment status/progress/removal change. | [`dev_docs/guides/schedule-math.md`](dev_docs/guides/schedule-math.md) |
+
+### System checks host contract (conditions the system answers)
+
+A condition has a `mode` (`manual` | `system` | `system_or_manual`) and, for
+the last two, a `check_key` the application declares. Nothing here names a
+host concept: the keys below are examples (`host.*`).
+
+**1. Declare the checks** — a module (the host app, a PhoenixKit module, or one
+listed in `config :phoenix_kit_projects, extension_providers: [Mod]`; the same
+list the extensions use) exports `phoenix_kit_project_checks/0`:
+
+```elixir
+def phoenix_kit_project_checks do
+  [
+    %{
+      key: "host.paid_at_least",              # unique across providers; the first one wins
+      name: "Paid at least N %",
+      description: "…",
+      title: "Paid at least %{percent} %",    # the condition's text; %{param} holes
+      params: [%{key: "percent", type: :integer, min: 1, max: 100, default: 100, label: "Percent"}],
+      answer: {MyApp.ProjectChecks, :answer},       # answer/1 exported (checked)
+      hint_text: {MyApp.ProjectChecks, :hint_text}  # hint_text/1 exported (checked); optional
+    }
+  ]
+end
+```
+
+`type` is `:integer | :string | :select` (`options: [{value, label}]`).
+`Extensions.Registry.refresh/0` rebuilds the catalog; a provider that raises
+makes it *degraded* (not remembered; a key it lacks reads "unavailable"). A
+check is **off until the site switches it on** (`CheckCatalog.set_enabled/2`).
+
+**2. Answer** — `answer/1` is **pure**: it gets a batch and may read nothing of
+the calling process (no locale, no session, no `Process` dictionary) — it runs
+in a task of `PhoenixKitProjects.AskSupervisor`, 3 s per batch, outside any
+transaction of the module. Keep it cheap and do not depend on a fresh DB
+connection: an API `transition` with an `Idempotency-Key` holds one pool
+connection (and an advisory lock) for the whole question, so under load a
+host that needs a second connection in `answer/1` can wait for it until the 3 s
+are up and be taken for "no answer". `root_project_uuid` is the stable part of
+a question; `project_uuid` is one of the projects it stands for:
+
+```elixir
+def answer(questions) do
+  # [%{ref: 1, key: "host.paid_at_least", params: %{"percent" => 50},
+  #    root_project_uuid: uuid, project_uuid: uuid}, …]
+  %{1 => {:ok, true}}   # {:ok, false, "awaiting"} | {:error, term}
+end
+```
+
+One question per `(key, params, root project)`: conditions that are the same
+question share one `ref`. A raise, an exit, a timeout, a wrong shape or a
+missing `ref` is "no answer": the tick stays as it was and the hint is the
+module's `host_unavailable`. The code (`[a-z0-9_]`, ≤ 64) is the only thing the
+module stores and the API shows; put nothing in it you would not show. A text
+for it comes from `hint_text/1`, called in the **viewer's** process (their
+locale), under a `rescue`.
+
+**3. Supervisors** — `PhoenixKitProjects.children/0` returns two
+`Task.Supervisor`s (`AskSupervisor`, `SignalSupervisor` with `max_children:
+50`). A host that collects module children (core's `ModuleRegistry`) gets them
+started with the application; one that does not must start them itself. With
+them not running the application is not asked (a warning, "no answer"), and
+nothing crashes — but nothing is ticked either: a `system` condition that was
+never ticked stays refused (its hint says the check is not available just
+now) and nobody can tick it by hand while its check is switched on. The same
+holds while the host is down or slow: a standing tick stays as it was, a
+never-ticked system-only condition stays open. That is a product decision, not
+a crash — say so in the release notes.
+
+**4. Tell the module when what a check reads changed** —
+`PhoenixKitProjects.SystemChecks.data_changed(project_uuid | [uuid])`, **after
+the commit** (`{:error, :in_transaction}` inside one). The module re-asks the
+conditions of those projects and their sub-projects in the background; the
+signal is not durable (a restart loses it; the next page open or door heals
+it). The module also asks by itself where a person moves a task forward
+(Start/Done, the form, the API's `transition`), and when a page opens (at most
+once per 20 s per condition). It does **not** ask in the cascades that close a
+parent by the saved ticks (`Outline.move/4`, `sync`, `restore`, task
+conversion): there the ticks are as they were.
+
+**API:** a `transition` with an `Idempotency-Key` holds a connection and an
+advisory lock while the host answers (up to 3 s); it is not a transaction, so
+the host is asked. The refusal carries `mode` and `hint_code`, never the text.
 
 ### Embedding host contract
 

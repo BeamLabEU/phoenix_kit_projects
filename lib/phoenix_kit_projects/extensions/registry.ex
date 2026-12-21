@@ -175,12 +175,29 @@ defmodule PhoenixKitProjects.Extensions.Registry do
       end)
 
     :persistent_term.put(@pt_key, catalog)
+    # The checks the providers declare are a catalog of their own, rebuilt
+    # with this one.
+    PhoenixKitProjects.CheckCatalog.refresh()
     catalog
   end
 
   # ── Discovery ──────────────────────────────────────────────────────
 
   defp provider_modules do
+    candidate_modules()
+    # ensure_loaded BEFORE function_exported? — the latter never loads, so a
+    # cold VM (first refresh before anything touched a provider module) would
+    # silently drop every provider, our own included, and cache an empty
+    # catalog. Caught by the panel LV tests running first under one seed.
+    |> Enum.filter(&(Code.ensure_loaded?(&1) and function_exported?(&1, @provider_callback, 0)))
+  end
+
+  @doc false
+  # Every module that may declare something to the hub — this one, the
+  # registered PhoenixKit modules and the host's `extension_providers` —
+  # before any filter: each catalog (extensions, checks) keeps its own.
+  @spec candidate_modules() :: [module()]
+  def candidate_modules do
     discovered =
       if Code.ensure_loaded?(PhoenixKit.ModuleRegistry) do
         PhoenixKit.ModuleRegistry.all_modules()
@@ -188,13 +205,7 @@ defmodule PhoenixKitProjects.Extensions.Registry do
         []
       end
 
-    ([PhoenixKitProjects | discovered] ++ config_providers())
-    |> Enum.uniq()
-    # ensure_loaded BEFORE function_exported? — the latter never loads, so a
-    # cold VM (first refresh before anything touched a provider module) would
-    # silently drop every provider, our own included, and cache an empty
-    # catalog. Caught by the panel LV tests running first under one seed.
-    |> Enum.filter(&(Code.ensure_loaded?(&1) and function_exported?(&1, @provider_callback, 0)))
+    Enum.uniq([PhoenixKitProjects | discovered] ++ config_providers())
   rescue
     e ->
       Logger.warning("[Projects.Extensions] Provider discovery failed: #{Exception.message(e)}")

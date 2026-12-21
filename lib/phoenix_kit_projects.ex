@@ -1550,6 +1550,24 @@ defmodule PhoenixKitProjects do
     ]
   end
 
+  # The two supervisors of the system's answers (`SystemChecks`): the
+  # questions put to the host (no limit: each is bounded by its own timeout)
+  # and the host's signals (`data_changed/1`; at most 50 at a time, so a burst
+  # of signals cannot take the places of the questions). The host's core
+  # collects them from every module and starts them with the application.
+  @impl PhoenixKit.Module
+  def children do
+    [
+      Supervisor.child_spec({Task.Supervisor, name: PhoenixKitProjects.AskSupervisor},
+        id: PhoenixKitProjects.AskSupervisor
+      ),
+      Supervisor.child_spec(
+        {Task.Supervisor, name: PhoenixKitProjects.SignalSupervisor, max_children: 50},
+        id: PhoenixKitProjects.SignalSupervisor
+      )
+    ]
+  end
+
   @impl PhoenixKit.Module
   def settings_tabs do
     [

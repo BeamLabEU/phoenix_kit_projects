@@ -1788,11 +1788,18 @@ defmodule PhoenixKitProjects.Checks do
     |> Map.new()
   end
 
+  @doc """
+  The uuids among `rows` that are closed to their conditions — done, or under
+  a done row — with the rows above them read level by level (a row's parent
+  need not be in the list).
+  """
+  @spec closed_among([Assignment.t()]) :: MapSet.t(binary())
+  def closed_among(rows) when is_list(rows), do: rows |> with_ancestors() |> closed_uuids()
+
   # `{condition uuid, row}` pairs whose row is not closed — the rows' ancestors
   # read level by level for all of them, not a walk per row.
   defp without_closed(pairs) do
-    rows = Enum.map(pairs, &elem(&1, 1))
-    closed = rows |> with_ancestors() |> closed_uuids()
+    closed = pairs |> Enum.map(&elem(&1, 1)) |> closed_among()
     Enum.reject(pairs, fn {_uuid, row} -> MapSet.member?(closed, row.uuid) end)
   end
 

@@ -5340,6 +5340,8 @@ defmodule PhoenixKitProjects.Projects do
              | :not_found
              | {:refused, [Gate.reason()]}}
   def update_assignment_form(%Assignment{} = a, attrs, opts \\ []) do
+    ask_system(a, Assignment.changeset(a, attrs))
+
     # One hand-off pass for the row and whatever the tick rules move with it.
     PhoenixKitProjects.Handoffs.batch(fn -> do_update_assignment_form(a, attrs, opts) end)
   end
@@ -5940,8 +5942,20 @@ defmodule PhoenixKitProjects.Projects do
           {:ok, Assignment.t()}
           | {:error, Ecto.Changeset.t() | :stale | {:refused, [Gate.reason()]}}
   def update_assignment_status(%Assignment{} = a, attrs, opts \\ []) do
+    ask_system(a, Assignment.status_changeset(a, attrs))
+
     PhoenixKitProjects.Handoffs.batch(fn -> do_update_assignment_status(a, attrs, opts) end)
   end
+
+  # The door of the system's conditions (`SystemChecks`): a task that moves
+  # forward is judged on ticks as fresh as the question just asked, so the
+  # host is asked here — outside the write's transaction and its locks.
+  # The target is the changeset's (the progress slider reaches `done`
+  # without naming a status), not the raw attrs'.
+  defp ask_system(%Assignment{} = a, %Ecto.Changeset{valid?: true} = cs),
+    do: PhoenixKitProjects.SystemChecks.before_move(a, Ecto.Changeset.get_field(cs, :status))
+
+  defp ask_system(_a, _cs), do: :ok
 
   defp do_update_assignment_status(a, attrs, opts) do
     with {:ok, {updated, was}} <-
@@ -6522,15 +6536,28 @@ defmodule PhoenixKitProjects.Projects do
   project the viewer cannot open: "the previous step outside this project"
   is said instead. `:unrestricted` says every name (reasons already masked,
   or a caller with no viewer); no viewer (`nil`) names nobody.
+
+  A condition the system answers says why it is still open, in the host's own
+  words (`CheckCatalog.reason_text/1`, in the locale of the calling process);
+  `hints: false` leaves that out — the API gives the code and no text.
   """
-  @spec refusal_text([Gate.reason()], term()) :: String.t()
-  def refusal_text(reasons, viewer) when is_list(reasons) do
+  @spec refusal_text([Gate.reason()], term(), keyword()) :: String.t()
+  def refusal_text(reasons, viewer, opts \\ []) when is_list(reasons) do
+    hints? = Keyword.get(opts, :hints, true)
+
     {checks, order} = reasons |> mask_refusals(viewer) |> Enum.split_with(&(&1.kind == :check))
     {hidden, order} = Enum.split_with(order, &Map.get(&1, :hidden, false))
+    # A person cannot tick a condition the system answers: it is told what it
+    # waits for, not to tick it.
+    # (the host's text is made once per condition)
+    {system, checks} = split_system_texts(checks, hints?)
 
     [
       refusal_part(checks, & &1.title, fn list ->
         gettext("Tick the conditions first: %{list}", list: list)
+      end),
+      refusal_part(system, fn {reason, text} -> "#{reason.title} — #{text}" end, fn list ->
+        gettext("First: %{list}", list: list)
       end),
       refusal_part(order, &(&1.label || "?"), fn list ->
         gettext("Close these first: %{list}", list: list)
@@ -6600,6 +6627,21 @@ defmodule PhoenixKitProjects.Projects do
       %Project{} = project -> PhoenixKitProjects.Authz.can?(scope, project, :view)
       _ -> false
     end
+  end
+
+  # A condition the system answers says why it is still open: "Paid — awaiting
+  # the payment". The host's text is made here, in the viewer's process.
+  # `{[{reason, text}], [reason]}`: the conditions the system answers that have
+  # a text to say, and the rest.
+  defp split_system_texts(checks, false), do: {[], checks}
+
+  defp split_system_texts(checks, true) do
+    {with_text, plain} =
+      checks
+      |> Enum.map(&{&1, PhoenixKitProjects.CheckCatalog.reason_text(&1)})
+      |> Enum.split_with(fn {_reason, text} -> is_binary(text) and text != "" end)
+
+    {with_text, Enum.map(plain, &elem(&1, 0))}
   end
 
   defp refusal_part([], _name, _text), do: nil

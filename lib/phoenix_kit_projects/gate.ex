@@ -31,8 +31,8 @@ defmodule PhoenixKitProjects.Gate do
 
   ## Reasons
 
-    * `%{kind: :check, uuid, title, phase, assignment_uuid, mode, hint_code,
-      check_state}` — a condition to tick; `mode` says who ticks it,
+    * `%{kind: :check, uuid, title, phase, assignment_uuid, mode, check_key,
+      hint_code, check_state}` — a condition to tick; `mode` says who ticks it,
       `hint_code` the code of why the system said no (`nil` if it did not),
       `check_state` where the check stands for a condition the system answers
       (`PhoenixKitProjects.CheckCatalog`; `nil` for a manual one);
@@ -53,6 +53,7 @@ defmodule PhoenixKitProjects.Gate do
             phase: String.t(),
             assignment_uuid: binary(),
             mode: String.t(),
+            check_key: String.t() | nil,
             hint_code: String.t() | nil,
             check_state: PhoenixKitProjects.CheckCatalog.state() | nil
           }
@@ -170,9 +171,17 @@ defmodule PhoenixKitProjects.Gate do
         do: {row.uuid, reasons}
   end
 
-  defp forward?(%{status: status}, "in_progress"), do: status in ["waiting", "todo"]
-  defp forward?(%{status: status}, "done"), do: status != "done"
-  defp forward?(_row, _to), do: false
+  @doc false
+  # Whether `to` is a move forward for the row — the only moves judged.
+  @spec forward?(map(), String.t()) :: boolean()
+  def forward?(%{status: status}, "in_progress"), do: status in ["waiting", "todo"]
+  def forward?(%{status: status}, "done"), do: status != "done"
+  def forward?(_row, _to), do: false
+
+  @doc false
+  # The phases of the conditions a move to `to` judges.
+  @spec phases(String.t()) :: [String.t()]
+  def phases(to), do: Map.get(@phases, to, [])
 
   # A sub-project's row is a person's to move only when the parent's switch
   # lets the status be set by hand.
@@ -205,6 +214,7 @@ defmodule PhoenixKitProjects.Gate do
         phase: check.phase,
         assignment_uuid: check.assignment_uuid,
         mode: check.mode,
+        check_key: check.check_key,
         hint_code: check.system_hint,
         check_state: check_state(check)
       }
