@@ -644,4 +644,44 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       assert has_element?(view, "#system-checks-empty")
     end
   end
+
+  describe "a provider whose `translate` fails" do
+    import ExUnit.CaptureLog
+
+    test "the settings tab and the editor show the declared texts and do not crash", ctx do
+      a = task!(ctx.project, [item("finish", "system")])
+      FakeCheckProvider.set_translate(:raise)
+
+      log =
+        capture_log(fn ->
+          {:ok, view, _} = live(admin(ctx), @settings_path <> "?tab=checks")
+          assert has_element?(view, "#system-check-row-host_paid", "Paid at least N %")
+          assert has_element?(view, "#system-check-description-host_paid", "The share paid.")
+
+          {:ok, view, _} = edit(admin(ctx), ctx, a)
+          dom = a.uuid
+          [paid] = checks(a)
+
+          assert has_element?(
+                   view,
+                   "#check-system-text-#{dom}-#{paid.uuid}",
+                   "Paid at least 50 %"
+                 )
+
+          assert has_element?(
+                   view,
+                   "#check-add-system-pick-#{dom}-start option[value='host.paid']",
+                   "Paid at least N %"
+                 )
+
+          view
+          |> element("#check-add-system-form-#{dom}-start")
+          |> render_submit(%{"check_key" => "host.paid"})
+
+          assert has_element?(view, "#check-system-text-#{dom}-n1", "Paid at least 100 %")
+        end)
+
+      assert log =~ "translate/1 failed"
+    end
+  end
 end

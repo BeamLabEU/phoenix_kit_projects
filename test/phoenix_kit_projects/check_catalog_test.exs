@@ -11,7 +11,12 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
 
   alias PhoenixKitProjects.CheckCatalog
   alias PhoenixKitProjects.Extensions.Registry
-  alias PhoenixKitProjects.Test.{FakeCheckProvider, FakeCheckProviderSecond}
+
+  alias PhoenixKitProjects.Test.{
+    FakeCheckProvider,
+    FakeCheckProviderBadTranslate,
+    FakeCheckProviderSecond
+  }
 
   setup do
     FakeCheckProvider.install(&FakeCheckProvider.yes/1, enable: [])
@@ -143,6 +148,106 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
         assert {:ok, _} = CheckCatalog.set_enabled("host.paid", false)
         assert {:ok, _} = CheckCatalog.set_enabled("host.long_gone", false)
         assert {:error, :unknown_check} = CheckCatalog.set_enabled("host.paid", true)
+      end)
+    end
+  end
+
+  describe "texts translated where they are shown" do
+    defp in_locale(locale, fun) do
+      Task.async(fn ->
+        Process.put(:fake_locale, locale)
+        fun.()
+      end)
+      |> Task.await()
+    end
+
+    test "two processes see two languages of one memoized catalog" do
+      before = :persistent_term.get({CheckCatalog, :catalog})
+
+      et = in_locale("et", fn -> {CheckCatalog.list(), CheckCatalog.describe("host.paid")} end)
+      en = in_locale(nil, fn -> {CheckCatalog.list(), CheckCatalog.describe("host.paid")} end)
+
+      assert {[%{name: "Liik"}, %{name: "Makstud vähemalt N %"} = paid], {:ok, et_d}} = et
+      assert paid.description == "Makstud osa."
+      assert et_d.title == "Makstud vähemalt %{percent} %"
+      assert [%{label: "Protsent"}] = et_d.params
+
+      assert {[%{name: "Kind"}, %{name: "Paid at least N %", description: "The share paid."}],
+              {:ok, %{title: "Paid at least %{percent} %"}}} = en
+
+      # The memo holds the raw texts, whoever asked first.
+      assert :persistent_term.get({CheckCatalog, :catalog}) == before
+      assert CheckCatalog.get("host.paid").name == "Paid at least N %"
+    end
+
+    test "a select's option labels are translated, its values are not" do
+      {:ok, %{params: params}} = in_locale("et", fn -> CheckCatalog.describe("host.kind") end)
+      assert %{options: [{"a", "Aa"}, {"b", "Bee"}]} = Enum.find(params, &(&1.key == "kind"))
+      # A label that is only the key is not sent to the host.
+      assert %{label: "note"} = Enum.find(params, &(&1.key == "note"))
+    end
+
+    test "`get/1` stays raw in any language" do
+      assert in_locale("et", fn -> CheckCatalog.get("host.paid") end).title ==
+               "Paid at least %{percent} %"
+    end
+
+    test "the title keeps its holes: translated first, filled after" do
+      title =
+        in_locale("et", fn ->
+          PhoenixKitProjects.Checks.preview_title("host.paid", %{"percent" => 40})
+        end)
+
+      assert title == "Makstud vähemalt 40 %"
+
+      assert PhoenixKitProjects.Checks.preview_title("host.paid", %{"percent" => 40}) ==
+               "Paid at least 40 %"
+    end
+
+    test "a provider without `translate` shows its raw texts" do
+      with_providers([FakeCheckProviderSecond])
+
+      assert in_locale("et", fn -> CheckCatalog.get("host.second") end).translate == nil
+
+      assert {:ok, %{title: "Second"}} =
+               in_locale("et", fn -> CheckCatalog.describe("host.second") end)
+
+      assert Enum.any?(in_locale("et", &CheckCatalog.list/0), &(&1.title == "Second"))
+    end
+
+    test "a `translate` the module does not export drops the check" do
+      log = with_providers([FakeCheckProviderBadTranslate])
+
+      assert CheckCatalog.get("host.bad_translate") == nil
+      assert log =~ "not_exported"
+    end
+
+    test "a raising `translate` shows the raw texts and logs one warning per call" do
+      FakeCheckProvider.set_translate(:raise)
+
+      log =
+        capture_log(fn ->
+          assert [%{name: "Kind"}, %{name: "Paid at least N %"}] = CheckCatalog.list()
+        end)
+
+      assert log =~ "translate/1 failed for"
+      assert length(Regex.scan(~r/translate\/1 failed/, log)) == 1
+
+      log =
+        capture_log(fn ->
+          assert {:ok, %{title: "Paid at least %{percent} %"}} =
+                   CheckCatalog.describe("host.paid")
+        end)
+
+      assert length(Regex.scan(~r/translate\/1 failed/, log)) == 1
+    end
+
+    test "a `translate` that returns no text shows the raw texts" do
+      FakeCheckProvider.set_translate(:bad)
+
+      capture_log(fn ->
+        assert {:ok, %{title: "Paid at least %{percent} %", params: [%{label: "Percent"}]}} =
+                 CheckCatalog.describe("host.paid")
       end)
     end
   end

@@ -14,18 +14,19 @@ defmodule PhoenixKitProjects.CheckCatalog do
 
       %{
         key: "host.paid_at_least",       # unique; on a duplicate the first wins
-        name: "Paid at least N %",       # the label (translated by the host)
+        name: "Paid at least N %",       # the label, as the declaration words it
         description: "…",
         title: "Paid at least %{percent} %",   # the condition's text; `%{k}` is a param
         params: [%{key: "percent", type: :integer, min: 1, max: 100, default: 100, label: "Percent"}],
-        answer: {MyApp.ProjectChecks, :answer},       # answer/1, in batches
-        hint_text: {MyApp.ProjectChecks, :hint_text}  # hint_text/1: a code to a text
+        answer: {MyApp.ProjectChecks, :answer},        # answer/1, in batches
+        hint_text: {MyApp.ProjectChecks, :hint_text},  # hint_text/1: a code to a text
+        translate: {MyApp.ProjectChecks, :translate}   # translate/1: a text to the viewer's language
       }
 
   `params[].type` is `:integer`, `:string` (at most 100 characters) or
-  `:select` (`options: [{value, label}]`). `answer` and `hint_text` are
-  checked with `function_exported?/3`; a map that is not right is dropped
-  with a warning. A module declaring checks needs no
+  `:select` (`options: [{value, label}]`). `answer`, `hint_text` and
+  `translate` (the last two optional) are checked with `function_exported?/3`;
+  a map that is not right is dropped with a warning. A module declaring checks needs no
   `phoenix_kit_project_extensions/0`.
 
   `answer/1` is **pure** — it reads nothing of the calling process (no
@@ -39,6 +40,25 @@ defmodule PhoenixKitProjects.CheckCatalog do
   decides what is safe to put in a code. `hint_text/1` turns a code into a
   text, in the process of whoever looks at it (so in their locale); it is
   called under a `rescue`, and a failure shows "The check did not confirm".
+
+  ## Translating the texts
+
+  The texts in a declaration — `name`, `description`, `title`, a param's
+  `label` and a select's option labels — are **raw**: the catalog is built once
+  and remembered for everyone, so a text translated while it is built would
+  keep the language of whoever built it first. A check that wants them shown in
+  the viewer's language declares `translate: {Module, :fun}`; `fun/1` takes one
+  of the check's own texts and returns it in the locale of the calling process.
+  It is called where a text is shown — `list/0` and `describe/1` return the
+  texts passed through it, in the process of whoever reads them — never when
+  the catalog is built. `get/1` stays raw (the system's own asking reads it).
+
+  `title` holds `%{param}` holes that the module fills **after** the
+  translation: the host must return them untouched (`"Makstud vähemalt
+  %{percent} %"`). `translate/1` runs under a `rescue`; when it fails, or
+  returns something that is not a text, the raw texts of that check stay, and
+  one warning is logged for the call. Without `translate` the raw texts are
+  what is shown.
 
   ## The catalog
 
@@ -105,6 +125,7 @@ defmodule PhoenixKitProjects.CheckCatalog do
           params: [map()],
           answer: {module(), atom()},
           hint_text: {module(), atom()} | nil,
+          translate: {module(), atom()} | nil,
           source: module()
         }
 
@@ -186,11 +207,19 @@ defmodule PhoenixKitProjects.CheckCatalog do
     catalog
   end
 
-  @doc "The declared checks, by name."
+  @doc """
+  The declared checks, by name: the texts translated for the calling process
+  (see "Translating the texts"), sorted by the translated name.
+  """
   @spec list() :: [check()]
-  def list, do: catalog().checks |> Map.values() |> Enum.sort_by(&{&1.name, &1.key})
+  def list do
+    localized = catalog().checks |> Map.values() |> Enum.map(&localize/1)
 
-  @doc "One declared check."
+    warn_untranslated(for {check, true} <- localized, do: check.key)
+    localized |> Enum.map(&elem(&1, 0)) |> Enum.sort_by(&{&1.name, &1.key})
+  end
+
+  @doc "One declared check, its texts raw (not translated)."
   @spec get(String.t()) :: check() | nil
   def get(key) when is_binary(key), do: Map.get(catalog().checks, key)
 
@@ -249,7 +278,8 @@ defmodule PhoenixKitProjects.CheckCatalog do
          {:ok, title} <- fetch_text(map, :title),
          {:ok, params} <- fetch_params(map),
          {:ok, answer} <- fetch_callback(map, :answer, true),
-         {:ok, hint_text} <- fetch_callback(map, :hint_text, false) do
+         {:ok, hint_text} <- fetch_callback(map, :hint_text, false),
+         {:ok, translate} <- fetch_callback(map, :translate, false) do
       [
         %{
           key: key,
@@ -259,6 +289,7 @@ defmodule PhoenixKitProjects.CheckCatalog do
           params: params,
           answer: answer,
           hint_text: hint_text,
+          translate: translate,
           source: source
         }
       ]
@@ -395,8 +426,8 @@ defmodule PhoenixKitProjects.CheckCatalog do
     case override() do
       nil ->
         case get(key) do
-          %{title: title, params: params} -> {:ok, %{title: title, params: params}}
           nil -> :error
+          check -> described(check)
         end
 
       mod ->
@@ -404,7 +435,69 @@ defmodule PhoenixKitProjects.CheckCatalog do
     end
   end
 
+  defp described(check) do
+    {%{title: title, params: params}, failed?} = localize(check)
+    if failed?, do: warn_untranslated([check.key])
+    {:ok, %{title: title, params: params}}
+  end
+
   defp override, do: Application.get_env(:phoenix_kit_projects, :check_catalog)
+
+  # ── Translating a check's texts ─────────────────────────────────────
+
+  # `{check, failed?}`: the check's texts through its `translate` in the
+  # calling process. The first text that cannot be translated gives the whole
+  # check back raw — half a check in two languages is worse than one in the
+  # declared one — and `failed?` is true.
+  defp localize(%{translate: nil} = check), do: {check, false}
+
+  defp localize(%{translate: {m, f}} = check) do
+    {%{
+       check
+       | name: tr!(m, f, check.name, check.key),
+         description: if(check.description, do: tr!(m, f, check.description)),
+         title: tr!(m, f, check.title),
+         params: Enum.map(check.params, &localize_param(&1, m, f))
+     }, false}
+  catch
+    :untranslated -> {check, true}
+  end
+
+  defp localize_param(param, m, f) do
+    param
+    |> Map.update!(:label, &tr!(m, f, &1, param.key))
+    |> then(fn
+      %{options: options} = p ->
+        %{p | options: Enum.map(options, fn {value, label} -> {value, tr!(m, f, label)} end)}
+
+      p ->
+        p
+    end)
+  end
+
+  # A text that was no more than the key stands for "no text declared": it is
+  # not sent to the host.
+  defp tr!(m, f, text, key \\ nil)
+  defp tr!(_m, _f, text, key) when text == key, do: text
+
+  defp tr!(m, f, text, _key) when is_binary(text) do
+    case apply(m, f, [text]) do
+      translated when is_binary(translated) and translated != "" -> translated
+      _ -> throw(:untranslated)
+    end
+  catch
+    _kind, _reason -> throw(:untranslated)
+  end
+
+  defp tr!(_m, _f, other, _key), do: other
+
+  defp warn_untranslated([]), do: :ok
+
+  defp warn_untranslated(keys) do
+    Logger.warning(
+      "[Projects.CheckCatalog] translate/1 failed for #{inspect(keys)} — showing the declared texts"
+    )
+  end
 
   # ── Switching on ────────────────────────────────────────────────────
 
