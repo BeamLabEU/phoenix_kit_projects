@@ -443,6 +443,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       checks_closed?: Checks.closed?(a),
       check_seq: 0
     )
+    |> assign_system_rights()
   end
 
   defp assign_checks(socket),
@@ -454,6 +455,18 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         checks_closed?: false,
         check_seq: 0
       )
+      |> assign_system_rights()
+
+  # What the settings right adds to the section: the boxes of a condition the
+  # system answers, and the checks to pick from.
+  defp assign_system_rights(socket) do
+    rights? = system_rights?(socket)
+
+    assign(socket,
+      can_system?: rights?,
+      system_checks: if(rights?, do: CheckDraft.pickable(), else: [])
+    )
+  end
 
   # A done task's list is read, a sub-project has none.
   defp editable_checks?(socket),
@@ -461,7 +474,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
   defp check_event(event, params, socket) do
     if editable_checks?(socket) do
-      case CheckDraft.handle(event, params, socket.assigns.check_draft) do
+      case CheckDraft.handle(event, params, socket.assigns.check_draft, system_rights?(socket)) do
         {:ok, draft} ->
           {:noreply,
            socket
@@ -472,6 +485,9 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
                if(length(draft) > length(socket.assigns.check_draft), do: 1, else: 0)
            )
            |> WebHelpers.mark_dirty()}
+
+        {:error, :system_rights} ->
+          {:noreply, put_flash(socket, :error, no_system_rights())}
 
         {:error, message} ->
           {:noreply, put_flash(socket, :error, message)}
@@ -2327,7 +2343,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   # What the system answers is a right of its own, asked again here for
   # every event that touches it (a forged one changes nothing) — and once
   # more by the write that saves the list.
-  def handle_event(event, params, socket) when event in ~w(check_mode check_pick check_param) do
+  def handle_event(event, params, socket)
+      when event in ~w(check_mode check_pick check_param check_add_system) do
     if system_rights?(socket),
       do: check_event(event, params, socket),
       else: {:noreply, put_flash(socket, :error, no_system_rights())}
@@ -5907,6 +5924,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
             names={@check_names}
             seq={@check_seq}
             read_only?={@checks_closed?}
+            can_system?={@can_system?}
+            system_checks={@system_checks}
             can_tick?={
               @live_action == :edit and @can_set_status? and Map.get(@project, :is_template) != true
             }
@@ -6613,7 +6632,12 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         class="hidden"
       ></form>
       <%!-- Owns the conditions' boxes drawn inside the form above. --%>
-      <.checks_forms :if={@kind == "task" and not @checks_closed?} dom={@dom} />
+      <.checks_forms
+        :if={@kind == "task" and not @checks_closed?}
+        dom={@dom}
+        draft={@check_draft}
+        can_system?={@can_system?}
+      />
       <%!-- Owns the "Add a subtask" line drawn inside the form above. --%>
       <form id={"assignment-subtask-form-#{@dom}"} phx-submit="subtask_add" class="hidden"></form>
       <%!-- Owns the task's file inputs drawn inside the form above. --%>

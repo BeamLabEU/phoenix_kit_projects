@@ -11729,3 +11729,68 @@ msgstr "Primero: %{list}"
 #, elixir-autogen, elixir-format
 msgid "first: %{list}"
 msgstr "primero: %{list}"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "System"
+msgstr "Sistema"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "System, %{when}"
+msgstr "Sistema, %{when}"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Take back the system's tick"
+msgstr "Quitar la marca del sistema"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Who ticks it"
+msgstr "Quién lo marca"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Check"
+msgstr "Comprobación"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "+ Add a system check"
+msgstr "+ Añadir una comprobación del sistema"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Checks"
+msgstr "Comprobaciones"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "A check lets a condition of a task be ticked by the system. A check is off until you switch it on here."
+msgstr "Una comprobación permite que el sistema marque la condición de una tarea. Está desactivada hasta que la actives aquí."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Could not get the list of checks from: %{apps}. Try again in a moment."
+msgstr "No se pudo obtener la lista de comprobaciones de: %{apps}. Inténtalo de nuevo en un momento."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "The connected applications have not declared any checks."
+msgstr "Las aplicaciones conectadas no han declarado ninguna comprobación."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "From: %{app}"
+msgstr "De: %{app}"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Not offered by any application now."
+msgstr "Ninguna aplicación la ofrece ya."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Check “%{key}”"
+msgstr "Comprobación «%{key}»"

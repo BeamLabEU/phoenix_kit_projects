@@ -111,7 +111,14 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
         _ -> []
       end
 
-    assign(socket, check_draft: draft, check_seq: 0)
+    rights? = system_rights?(socket)
+
+    assign(socket,
+      check_draft: draft,
+      check_seq: 0,
+      can_system?: rights?,
+      system_checks: if(rights?, do: CheckDraft.pickable(), else: [])
+    )
   end
 
   defp can_manage?(socket), do: Authz.manage_library?(socket.assigns[:phoenix_kit_current_scope])
@@ -121,7 +128,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   defp system_rights?(socket), do: Authz.settings?(socket.assigns[:phoenix_kit_current_scope])
 
   defp check_event(event, params, socket) do
-    case CheckDraft.handle(event, params, socket.assigns.check_draft) do
+    case CheckDraft.handle(event, params, socket.assigns.check_draft, system_rights?(socket)) do
       {:ok, draft} ->
         added? = length(draft) > length(socket.assigns.check_draft)
 
@@ -132,6 +139,14 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
            check_seq: socket.assigns.check_seq + if(added?, do: 1, else: 0)
          )
          |> WebHelpers.mark_dirty()}
+
+      {:error, :system_rights} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Only someone who may change the module's settings can do that.")
+         )}
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
@@ -344,7 +359,8 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   # What the system answers is a right of its own, asked again here for
   # every event that touches it: a forged one changes nothing — and the
   # save asks once more.
-  def handle_event(event, params, socket) when event in ~w(check_mode check_pick check_param) do
+  def handle_event(event, params, socket)
+      when event in ~w(check_mode check_pick check_param check_add_system) do
     if system_rights?(socket),
       do: check_event(event, params, socket),
       else:
@@ -735,6 +751,8 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
               dom="task"
               draft={@check_draft}
               seq={@check_seq}
+              can_system?={@can_system?}
+              system_checks={@system_checks}
               hint={gettext("Copied, unticked, into every task made from this one.")}
             />
           </div>
@@ -809,7 +827,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       </.form>
 
       <%!-- Owns the conditions' boxes drawn inside the form above. --%>
-      <.checks_forms dom="task" />
+      <.checks_forms dom="task" draft={@check_draft} can_system?={@can_system?} />
 
       <%!-- Modal lives outside the form — see project_form_live.ex. --%>
       <.ai_translate_modal ai_translate={FormGlue.ai_translate_config(assigns)} />

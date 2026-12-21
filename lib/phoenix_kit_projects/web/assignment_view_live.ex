@@ -259,6 +259,10 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     assign(socket,
       gate_hints: step_hints(socket, project, fx, rows, a, scope),
       step_refusal: kept_refusal(socket.assigns[:step_refusal], a),
+      # A refused tick, said in the window (it draws no flash); a reload
+      # (the task changed, a tick written) is a new look: it goes.
+      check_error: nil,
+      can_clear?: Authz.settings?(scope),
       checks: checks,
       check_names: Checks.names(checks),
       checks_closed?: Checks.closed?(a),
@@ -534,13 +538,13 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         {:ok, _check} ->
           # A tick can be what the refusal asked for: it is judged anew on
           # the next click.
-          {:noreply, socket |> assign(step_refusal: nil) |> reload()}
+          {:noreply, socket |> assign(step_refusal: nil, check_error: nil) |> reload()}
 
         {:error, reason} when is_atom(reason) ->
-          {:noreply, put_flash(socket, :error, Checks.error_message(reason))}
+          {:noreply, assign(socket, check_error: Checks.error_message(reason))}
 
         {:error, _changeset} ->
-          {:noreply, put_flash(socket, :error, gettext("Could not save the tick."))}
+          {:noreply, assign(socket, check_error: gettext("Could not save the tick."))}
       end
     else
       {:noreply, socket}
@@ -560,7 +564,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         {:noreply, socket}
 
       not Authz.settings?(socket.assigns[:phoenix_kit_current_scope]) ->
-        {:noreply, put_flash(socket, :error, Checks.error_message(:system_rights))}
+        {:noreply, assign(socket, check_error: Checks.error_message(:system_rights))}
 
       true ->
         result =
@@ -572,13 +576,13 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
         case result do
           {:ok, _check} ->
-            {:noreply, socket |> assign(step_refusal: nil) |> reload()}
+            {:noreply, socket |> assign(step_refusal: nil, check_error: nil) |> reload()}
 
           {:error, reason} when is_atom(reason) ->
-            {:noreply, put_flash(socket, :error, Checks.error_message(reason))}
+            {:noreply, assign(socket, check_error: Checks.error_message(reason))}
 
           {:error, _changeset} ->
-            {:noreply, put_flash(socket, :error, gettext("Could not save the tick."))}
+            {:noreply, assign(socket, check_error: gettext("Could not save the tick."))}
         end
     end
   end
@@ -991,12 +995,21 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
             <h3 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
               {gettext("Conditions")}
             </h3>
+            <p
+              :if={@check_error}
+              id={"view-check-error-#{@assignment.uuid}"}
+              role="alert"
+              class="text-xs text-error mb-1"
+            >
+              {@check_error}
+            </p>
             <.check_blocks
               id={"task-view-check-lists-#{@assignment.uuid}"}
               row_uuid={@assignment.uuid}
               checks={@checks}
               names={@check_names}
               can_tick?={@can_step? and not @checks_closed?}
+              can_clear?={@can_step? and @can_clear? and not @checks_closed?}
             />
           </section>
 

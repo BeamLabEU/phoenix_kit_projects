@@ -451,9 +451,8 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDoorsTest do
       {view, _} = open_window!(ctx, ctx.a, :member)
       render_click(view, "clear_system_tick", %{"check_uuid" => check_of(ctx.a).uuid})
       assert reload(check_of(ctx.a)).checked_by_system
-      # The embedded window draws no flash itself: the host's does.
-      assert %{"error" => "Only someone who may change the module" <> _} =
-               :sys.get_state(view.pid).socket.assigns.flash
+      # The embedded window draws no flash: the refusal is in the window.
+      assert has_element?(view, "#view-check-error-#{ctx.a.uuid}", "Only someone who may change")
     end
   end
 

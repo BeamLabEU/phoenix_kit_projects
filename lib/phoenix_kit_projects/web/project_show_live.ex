@@ -3239,6 +3239,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               @fx[:tasks] != false and MapSet.member?(@ck.tickable, @a.uuid) and
                 not MapSet.member?(@ck.closed, @a.uuid)
             }
+            can_clear?={
+              @fx[:tasks] != false and Map.get(@ck, :can_clear?, false) and
+                MapSet.member?(@ck.tickable, @a.uuid) and not MapSet.member?(@ck.closed, @a.uuid)
+            }
             class="mt-1"
           />
       </div>
@@ -3743,7 +3747,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             MapSet.new(),
             &MapSet.union(&2, Checks.closed_uuids(&1))
           ),
-        tickable: tickable_rows(socket, with_checks, projects)
+        tickable: tickable_rows(socket, with_checks, projects),
+        # The settings right, asked once for the page: the "take back the
+        # system's tick" button is drawn for it (the event asks again).
+        can_clear?: Authz.settings?(socket.assigns[:phoenix_kit_current_scope])
       }
     )
   end

@@ -68,7 +68,11 @@ defmodule PhoenixKitProjects.CheckCatalog do
   require Logger
   use Gettext, backend: PhoenixKitProjects.Gettext
 
+  import Ecto.Query, only: [from: 2]
+
+  alias PhoenixKit.RepoHelper
   alias PhoenixKit.Settings
+  alias PhoenixKit.Settings.Setting
   alias PhoenixKitProjects.Extensions.Registry
   alias PhoenixKitProjects.Schemas.AssignmentCheck
 
@@ -104,7 +108,11 @@ defmodule PhoenixKitProjects.CheckCatalog do
           source: module()
         }
 
-  @type catalog :: %{checks: %{String.t() => check()}, degraded?: boolean()}
+  @type catalog :: %{
+          checks: %{String.t() => check()},
+          degraded?: boolean(),
+          failed: [module()]
+        }
 
   @callback state(String.t()) :: state()
   @callback describe(String.t()) :: {:ok, description()} | :error
@@ -141,7 +149,7 @@ defmodule PhoenixKitProjects.CheckCatalog do
   @doc "Rebuild the catalog from every provider; a degraded one is not kept."
   @spec refresh() :: catalog()
   def refresh do
-    {lists, failed} =
+    {lists, failed_results} =
       Registry.candidate_modules()
       |> Enum.filter(&(Code.ensure_loaded?(&1) and function_exported?(&1, @provider_callback, 0)))
       |> Enum.map(&declared/1)
@@ -163,7 +171,8 @@ defmodule PhoenixKitProjects.CheckCatalog do
         end
       end)
 
-    catalog = %{checks: checks, degraded?: failed != []}
+    failed = for {:error, module} <- failed_results, do: module
+    catalog = %{checks: checks, degraded?: failed != [], failed: failed}
 
     if catalog.degraded? do
       :persistent_term.erase(@pt_key)
@@ -184,6 +193,30 @@ defmodule PhoenixKitProjects.CheckCatalog do
   @doc "One declared check."
   @spec get(String.t()) :: check() | nil
   def get(key) when is_binary(key), do: Map.get(catalog().checks, key)
+
+  @doc "The applications whose list of checks could not be had (they raised) in the last build."
+  @spec failed_sources() :: [module()]
+  def failed_sources, do: catalog().failed
+
+  @doc """
+  The keys switched on that the catalog does not hold: a check no longer
+  declared, or of a provider that is failing — what the settings page must
+  still be able to switch off. One read of the settings.
+  """
+  @spec orphan_enabled_keys() :: [String.t()]
+  def orphan_enabled_keys do
+    declared = catalog().checks
+    pattern = String.replace(@setting_prefix, "_", "\\_") <> "%"
+
+    from(s in Setting,
+      where: like(s.key, ^pattern) and s.value == "true",
+      select: s.key
+    )
+    |> RepoHelper.repo().all()
+    |> Enum.map(&String.replace_prefix(&1, @setting_prefix, ""))
+    |> Enum.reject(&Map.has_key?(declared, &1))
+    |> Enum.sort()
+  end
 
   @doc "Whether the list of checks could not be had (a provider raised)."
   @spec degraded?() :: boolean()

@@ -20,10 +20,11 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
   alias PhoenixKitProjects.Activity
   alias PhoenixKitProjects.Authz
   alias PhoenixKitProjects.CalendarDisplay
+  alias PhoenixKitProjects.CheckCatalog
   alias PhoenixKitProjects.GanttDisplay
   alias PhoenixKitProjects.ListControls
   alias PhoenixKitProjects.Statuses
-  alias PhoenixKitProjects.Web.Components.ConfirmAction
+  alias PhoenixKitProjects.Web.Components.{CheckList, ConfirmAction}
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
 
   require Logger
@@ -68,6 +69,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
        gantt_display: GanttDisplay.read(),
        calendar_anim: CalendarDisplay.read(),
        list_controls: ListControls.read(),
+       checks_view: if(initial_tab(params) == "checks", do: checks_view()),
        # Anchor for the calendar demo grid (real current month, unlike the
        # gantt demo's fixed range — the month grid reads best around today).
        demo_calendar_today: Date.utc_today(),
@@ -107,7 +109,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
     end
   end
 
-  @settings_tabs ~w(creation features statuses list_controls timeline calendar)
+  @settings_tabs ~w(creation features checks statuses list_controls timeline calendar)
 
   # The tab a link opens (`?tab=`, as core's Settings overview writes it). Read
   # once at mount: the page is embeddable, so it has no `handle_params/3`, and an
@@ -117,7 +119,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
 
   @impl true
   def handle_event("switch_settings_tab", %{"tab" => tab}, socket) when tab in @settings_tabs do
-    {:noreply, assign(socket, :active_tab, tab)}
+    {:noreply, socket |> assign(:active_tab, tab) |> load_checks_view(tab)}
   end
 
   # An unknown tab id (a crafted event, or a stale client after a tab was
@@ -161,6 +163,30 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
       {:noreply, put_flash(socket, :error, no_permission())}
     end
   end
+
+  # The Checks tab's catalog work (a DB read, and the providers when the
+  # catalog is degraded) is done when the tab is opened, not for every mount.
+  defp load_checks_view(socket, "checks"), do: assign(socket, checks_view: checks_view())
+  defp load_checks_view(socket, _tab), do: socket
+
+  # What the Checks tab shows, read once per change: the declared checks with
+  # where each stands, the ones switched on that are no longer declared, and
+  # the applications whose list could not be had.
+  defp checks_view do
+    enabled = MapSet.new(CheckCatalog.enabled_keys())
+
+    %{
+      checks: for(c <- CheckCatalog.list(), do: Map.put(c, :enabled?, c.key in enabled)),
+      orphans: CheckCatalog.orphan_enabled_keys(),
+      degraded?: CheckCatalog.degraded?(),
+      failed: Enum.map(CheckCatalog.failed_sources(), &inspect/1)
+    }
+  end
+
+  defp system_check_known?(view, key, true), do: Enum.any?(view.checks, &(&1.key == key))
+
+  defp system_check_known?(view, key, false),
+    do: Enum.any?(view.checks, &(&1.key == key)) or key in view.orphans
 
   defp no_permission, do: gettext("You don't have permission to change the projects settings.")
 
@@ -248,6 +274,38 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
   end
 
   defp settings_write("toggle_site_flag", _params, socket), do: {:noreply, socket}
+
+  # A check the applications declare, switched on or off for the site. The
+  # box sends the value it is switched TO (as `toggle_site_flag`). Off is
+  # allowed for a key the catalog no longer holds but the site still has on
+  # (so a check that went away can be switched off); on needs a declared one.
+  # Any other key is not a check of this page: nothing is written.
+  defp settings_write("toggle_system_check", %{"key" => key, "enabled" => enabled}, socket)
+       when is_binary(key) and enabled in ["true", "false"] do
+    on? = enabled == "true"
+    # Read now, not what the page last showed: the catalog may have changed.
+    view = checks_view()
+
+    if system_check_known?(view, key, on?) do
+      case CheckCatalog.set_enabled(key, on?) do
+        {:ok, _} ->
+          Activity.log("projects.system_check_set",
+            actor_uuid: Activity.actor_uuid(socket),
+            resource_type: "projects_settings",
+            metadata: %{"check_key" => key, "enabled" => on?}
+          )
+
+          {:noreply, assign(socket, checks_view: checks_view())}
+
+        {:error, _} ->
+          {:noreply, put_flash(socket, :error, gettext("Could not save the settings."))}
+      end
+    else
+      {:noreply, assign(socket, checks_view: view)}
+    end
+  end
+
+  defp settings_write("toggle_system_check", _params, socket), do: {:noreply, socket}
 
   defp settings_write("toggle_status_translations", _params, socket) do
     new_value = not socket.assigns.use_status_translations
@@ -731,6 +789,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
         tabs={[
           %{id: "creation", label: gettext("New Project Page"), icon: "hero-document-plus"},
           %{id: "features", label: gettext("Project Features"), icon: "hero-adjustments-horizontal"},
+          %{id: "checks", label: gettext("Checks"), icon: "hero-shield-check"},
           %{id: "statuses", label: gettext("Workflow Statuses"), icon: "hero-flag"},
           %{id: "list_controls", label: gettext("Task List Controls"), icon: "hero-list-bullet"},
           %{id: "timeline", label: gettext("Timeline Chart"), icon: "hero-chart-bar"},
@@ -797,6 +856,101 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
               phx-value-enabled={to_string(not Map.get(@site_flag_values, flag.key, false))}
             />
             <span class="text-sm">{WebHelpers.translate_catalog(flag.label)}</span>
+          </label>
+        </div>
+      </.form_section>
+
+      <%!-- The checks the connected applications declare: each is off until
+           the site switches it on, and a task's condition can use only an
+           enabled one. --%>
+      <.form_section
+        :if={@checks_view}
+        title={gettext("Checks")}
+        class={if @active_tab != "checks", do: "hidden"}
+        body_class="gap-3"
+      >
+        <p class="text-xs text-base-content/60">
+          {gettext(
+            "A check lets a condition of a task be ticked by the system. A check is off until you switch it on here."
+          )}
+        </p>
+        <p
+          :if={@checks_view.degraded?}
+          id="system-checks-degraded"
+          role="alert"
+          class="text-sm text-warning"
+        >
+          {gettext("Could not get the list of checks from: %{apps}. Try again in a moment.",
+            apps: Enum.join(@checks_view.failed, ", ")
+          )}
+        </p>
+        <p
+          :if={@checks_view.checks == [] and @checks_view.orphans == [] and not @checks_view.degraded?}
+          id="system-checks-empty"
+          class="text-sm text-base-content/60"
+        >
+          {gettext("The connected applications have not declared any checks.")}
+        </p>
+        <div class="flex flex-col gap-1">
+          <label
+            :for={c <- @checks_view.checks}
+            id={"system-check-row-#{CheckList.slug(c.key)}"}
+            class="flex cursor-pointer items-start gap-3 py-2 min-h-11"
+          >
+            <input
+              type="checkbox"
+              id={"system-check-#{CheckList.slug(c.key)}"}
+              class="toggle toggle-primary toggle-sm mt-0.5 shrink-0"
+              checked={c.enabled?}
+              phx-click="toggle_system_check"
+              phx-value-key={c.key}
+              phx-value-enabled={to_string(not c.enabled?)}
+            />
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium break-words">{c.name}</span>
+              <span
+                :if={c.description}
+                id={"system-check-description-#{CheckList.slug(c.key)}"}
+                class="block text-xs text-base-content/60 break-words"
+              >
+                {c.description}
+              </span>
+              <span
+                id={"system-check-provider-#{CheckList.slug(c.key)}"}
+                class="block text-xs text-base-content/50 break-words"
+              >
+                {gettext("From: %{app}", app: inspect(c.source))}
+              </span>
+            </span>
+          </label>
+          <%!-- Switched on, no longer declared (or its application fails): the
+               box can only be switched off. --%>
+          <label
+            :for={key <- @checks_view.orphans}
+            id={"system-check-row-#{CheckList.slug(key)}"}
+            class="flex cursor-pointer items-start gap-3 py-2 min-h-11"
+          >
+            <input
+              type="checkbox"
+              id={"system-check-#{CheckList.slug(key)}"}
+              class="toggle toggle-warning toggle-sm mt-0.5 shrink-0"
+              checked
+              phx-click="toggle_system_check"
+              phx-value-key={key}
+              phx-value-enabled="false"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium break-words">
+                {gettext("Check “%{key}”", key: key)}
+              </span>
+              <span id={"system-check-orphan-#{CheckList.slug(key)}"} class="block text-xs text-warning">
+                <%= if @checks_view.degraded? do %>
+                  {gettext("The check is not available just now")}
+                <% else %>
+                  {gettext("Not offered by any application now.")}
+                <% end %>
+              </span>
+            </span>
           </label>
         </div>
       </.form_section>

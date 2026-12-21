@@ -11712,32 +11712,32 @@ msgstr "Это может сделать только тот, кто вправ�
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "The system ticked “%{what}”"
-msgstr "Система отметила «%{what}»"
+msgstr "Система отметила условие «%{what}»"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "The system ticked “%{what}” on"
-msgstr "Система отметила «%{what}» в задаче"
+msgstr "Система отметила условие «%{what}» в задаче"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "The system took back the tick of “%{what}”"
-msgstr "Система сняла отметку «%{what}»"
+msgstr "Система сняла отметку условия «%{what}»"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "The system took back the tick of “%{what}” on"
-msgstr "Система сняла отметку «%{what}» в задаче"
+msgstr "Система сняла отметку условия «%{what}» в задаче"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "took back the system's tick of “%{what}”"
-msgstr "снял(а) отметку системы с «%{what}»"
+msgstr "снял(а) отметку системы с условия «%{what}»"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "took back the system's tick of “%{what}” on"
-msgstr "снял(а) отметку системы с «%{what}» в задаче"
+msgstr "снял(а) отметку системы с условия «%{what}» в задаче"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
@@ -11793,3 +11793,68 @@ msgstr "Сначала: %{list}"
 #, elixir-autogen, elixir-format
 msgid "first: %{list}"
 msgstr "сначала: %{list}"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "System"
+msgstr "Система"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "System, %{when}"
+msgstr "Система, %{when}"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Take back the system's tick"
+msgstr "Снять отметку системы"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Who ticks it"
+msgstr "Кто отмечает"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Check"
+msgstr "Проверка"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "+ Add a system check"
+msgstr "+ Добавить проверку системы"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Checks"
+msgstr "Проверки"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "A check lets a condition of a task be ticked by the system. A check is off until you switch it on here."
+msgstr "Проверка позволяет системе отметить условие задачи. Пока вы не включите её здесь, она выключена."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Could not get the list of checks from: %{apps}. Try again in a moment."
+msgstr "Не удалось получить список проверок от приложения: %{apps}. Попробуйте ещё раз чуть позже."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "The connected applications have not declared any checks."
+msgstr "Подключённые приложения не объявили проверок."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "From: %{app}"
+msgstr "От: %{app}"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Not offered by any application now."
+msgstr "Сейчас ни одно приложение её не предлагает."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Check “%{key}”"
+msgstr "Проверка «%{key}»"

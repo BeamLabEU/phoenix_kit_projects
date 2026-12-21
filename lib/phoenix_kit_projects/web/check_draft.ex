@@ -26,10 +26,13 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
   the library task's form edit conditions the same way.
   """
 
-  alias PhoenixKitProjects.Checks
+  alias PhoenixKitProjects.{CheckCatalog, Checks}
   alias PhoenixKitProjects.Schemas.AssignmentCheck
 
+  @system_events ~w(check_add_system check_mode check_pick check_param)
+
   @type entry :: %{
+          optional(:manual_title) => String.t(),
           key: String.t(),
           uuid: binary() | nil,
           stored_phase: String.t() | nil,
@@ -46,6 +49,16 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
           checked_by_system: boolean(),
           system_hint: String.t() | nil
         }
+
+  @doc """
+  The checks a person may pick for a condition: the ones the site has switched
+  on, `[%{key, name}]` by name.
+  """
+  @spec pickable() :: [%{key: String.t(), name: String.t()}]
+  def pickable do
+    on = MapSet.new(CheckCatalog.enabled_keys())
+    for c <- CheckCatalog.list(), c.key in on, do: %{key: c.key, name: c.name}
+  end
 
   @doc "The entries of a task's stored conditions."
   @spec from_checks([AssignmentCheck.t()]) :: [entry()]
@@ -160,6 +173,8 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
       when it is saved there).
   """
   @spec handle(String.t(), map(), [entry()]) :: {:ok, [entry()]} | {:error, String.t()}
+  def handle(event, params, entries)
+
   def handle("check_add", %{"phase" => phase} = params, entries) do
     title = Map.get(params, "title", "")
 
@@ -202,6 +217,30 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
     end
   end
 
+  # A new condition the system answers (the editor's "+ Add a system check"):
+  # at the end of the phase, the check's own text and default params, the mode
+  # that leaves the answer to the system. Whether the check is one to pick is
+  # the write's to judge (`Checks`: switched on, declared).
+  def handle("check_add_system", %{"phase" => phase, "check_key" => check_key}, entries)
+      when is_binary(check_key) do
+    cond do
+      phase not in AssignmentCheck.phases() or String.trim(check_key) == "" ->
+        {:ok, entries}
+
+      length(entries) >= Checks.limit() ->
+        {:error, Checks.error_message(:limit)}
+
+      true ->
+        entry =
+          phase
+          |> new_entry("", next_key(entries))
+          |> Map.merge(%{mode: "system", check_key: String.trim(check_key), params: %{}})
+          |> with_defaults()
+
+        {:ok, entries ++ [entry]}
+    end
+  end
+
   def handle("check_mode", %{"key" => key, "mode" => mode}, entries)
       when mode in ["manual", "system", "system_or_manual"] do
     {:ok, update(entries, key, &put_mode(&1, mode))}
@@ -211,7 +250,9 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
       when is_binary(check_key) do
     {:ok,
      update(entries, key, fn e ->
-       if e.mode == "manual", do: e, else: %{e | check_key: check_key, params: %{}}
+       if e.mode == "manual",
+         do: e,
+         else: with_defaults(%{e | check_key: String.trim(check_key), params: %{}})
      end)}
   end
 
@@ -219,19 +260,81 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
       when is_binary(param) do
     {:ok,
      update(entries, key, fn e ->
-       if e.mode == "manual", do: e, else: %{e | params: Map.put(e.params, param, value)}
+       if e.mode == "manual",
+         do: e,
+         else: retitle(%{e | params: Map.put(e.params, param, value)})
      end)}
   end
 
   def handle(_event, _params, entries), do: {:ok, entries}
 
+  @doc """
+  `handle/3` for a person who may or may not change what the system answers:
+  without the right the events that make or change one (`check_add_system`,
+  `check_mode`, `check_pick`, `check_param`) are refused, and a condition the
+  system answers is not removed or moved (`{:error, :system_rights}`), as the
+  save would refuse it anyway.
+  """
+  @spec handle(String.t(), map(), [entry()], boolean()) ::
+          {:ok, [entry()]} | {:error, String.t() | :system_rights}
+  def handle(event, _params, _entries, false) when event in @system_events,
+    do: {:error, :system_rights}
+
+  def handle(event, %{"key" => key} = params, entries, false)
+      when event in ["check_remove", "check_move"] do
+    case Enum.find(entries, &(&1.key == key)) do
+      %{mode: mode} when mode != "manual" -> {:error, :system_rights}
+      _ -> handle(event, params, entries)
+    end
+  end
+
+  def handle(event, params, entries, _rights?), do: handle(event, params, entries)
+
   defp update(entries, key, fun),
     do: Enum.map(entries, fn e -> if e.key == key, do: fun.(e), else: e end)
 
-  # A condition made manual has no check; made the system's it keeps the
-  # one it had (the save drops the tick of a condition whose mode changes).
-  defp put_mode(e, "manual"), do: %{e | mode: "manual", check_key: nil, params: %{}}
+  # A condition made manual has no check (its text stays, to be edited); made
+  # the system's it keeps the check it had, or takes the first one switched on
+  # (the save drops the tick of a condition whose mode changes).
+  # The text typed for a manual condition is kept while it is the system's, and
+  # comes back when it is made manual again.
+  defp put_mode(%{mode: "manual"} = e, "manual"), do: e
+
+  defp put_mode(e, "manual") do
+    {typed, e} = Map.pop(e, :manual_title)
+    %{e | mode: "manual", check_key: nil, params: %{}, title: typed || e.title}
+  end
+
+  defp put_mode(%{check_key: nil} = e, mode) do
+    case pickable() do
+      [%{key: key} | _] ->
+        with_defaults(%{
+          Map.put(e, :manual_title, e.title)
+          | mode: mode,
+            check_key: key,
+            params: %{}
+        })
+
+      [] ->
+        %{e | mode: mode}
+    end
+  end
+
   defp put_mode(e, mode), do: %{e | mode: mode}
+
+  # The check's params at their defaults, and the text as they make it.
+  defp with_defaults(%{check_key: key} = e) do
+    retitle(%{e | params: Map.merge(Checks.default_params(key), e.params)})
+  end
+
+  # The text a condition of a check shows is the check's, with its params: shown
+  # as assembled while the form is open, made again by the save.
+  defp retitle(%{check_key: key, params: params} = e) do
+    case Checks.preview_title(key, params) do
+      nil -> if e.title in [nil, ""], do: %{e | title: key}, else: e
+      title -> %{e | title: title}
+    end
+  end
 
   # A condition in the other list is a different confirmation: it comes
   # unticked, as the store will have it — and with its tick again when it is

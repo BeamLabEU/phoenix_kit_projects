@@ -86,13 +86,13 @@ defmodule PhoenixKitProjects.Web.SystemChecksFormTest do
       assert shape(ctx.a) == [{"Keys", "manual", nil, %{}}, @system_row]
     end
 
-    test "a condition removed in the draft is not removed by Save, and the refusal is said",
+    test "a system condition is not removed from the draft, the refusal is said at once",
          ctx do
       {:ok, view, _} = edit(as(ctx, @plain_rights), ctx)
-      render_click(view, "check_remove", %{"key" => ctx.paid.uuid})
-
-      html = save(view)
+      html = render_click(view, "check_remove", %{"key" => ctx.paid.uuid})
       assert html =~ "Only someone who may change the module"
+
+      save(view)
       assert shape(ctx.a) == [{"Keys", "manual", nil, %{}}, @system_row]
     end
 

@@ -779,6 +779,8 @@ browsing the public portal is a visitor.
   files, V27; `resource_uuid` the task)
 - `projects.feature_default_set` (Settings → Project Features;
   `resource_type: "projects_settings"`, `metadata.flag` / `enabled`)
+- `projects.system_check_set` (Settings → Checks, a check switched on or off;
+  `resource_type: "projects_settings"`, `metadata.check_key` / `enabled`)
 - a repeating task's next occurrence is a `projects.assignment_created` with
   `metadata.repeat_of` (the finished task) and `auto: true`, under the actor
   whose write finished it (`Repeats.next/2`, called from `Handoffs`)

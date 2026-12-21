@@ -1141,7 +1141,7 @@ defmodule PhoenixKitProjects.Checks do
     do: repo().rollback(:stale)
 
   defp apply_tick(mode, check, row, opts) do
-    if may_person?(mode, check),
+    if may_person?(mode, check, nil),
       do: write_tick(mode, check, row, opts),
       else: repo().rollback(:system_only)
   end
@@ -1149,13 +1149,13 @@ defmodule PhoenixKitProjects.Checks do
   # What a person may do with a condition: where the system answers, only
   # what the system does not (the table in the module's design). A `system`
   # condition whose check is off or no longer declared is `system_or_manual`.
-  defp may_person?(:clear_system, check),
+  defp may_person?(:clear_system, check, _state),
     do: check.mode != "manual" and CheckCatalog.state(check.check_key) in [:disabled, :undeclared]
 
-  defp may_person?(_mode, %AssignmentCheck{mode: "manual"}), do: true
+  defp may_person?(_mode, %{mode: "manual"}, _state), do: true
 
-  defp may_person?(mode, check) do
-    case {mode, open_mode(check)} do
+  defp may_person?(mode, check, state) do
+    case {mode, open_mode(check, state)} do
       {:tick, "system"} -> false
       {:untick, "system"} -> false
       {:tick, "system_or_manual"} -> true
@@ -1163,14 +1163,71 @@ defmodule PhoenixKitProjects.Checks do
     end
   end
 
-  defp open_mode(%AssignmentCheck{mode: "system", check_key: key}),
+  @doc """
+  Whether a person may press the tick of `check` (`:tick` / `:untick`) as it
+  stands — the rule the write applies (`apply_tick`), for the screens to draw
+  the box pressable or not. A condition of a check that is off or no longer
+  declared is the person's as if `system_or_manual`. `state` is where the check
+  stands when the caller has already asked the catalog (else it is asked).
+  """
+  @spec person_may?(:tick | :untick, map(), CheckCatalog.state() | nil) :: boolean()
+  def person_may?(action, check, state \\ nil)
+
+  def person_may?(action, %{mode: mode} = check, state) when action in [:tick, :untick] do
+    mode in [nil, "manual"] or may_person?(action, check, state)
+  end
+
+  def person_may?(_action, _check, _state), do: true
+
+  @doc """
+  The text of a condition for `check_key` with `params` as the editor shows it
+  before the save: the check's title with the params filled in (a param left
+  out is its default). `nil` when the check is not described.
+  """
+  @spec preview_title(String.t() | nil, map()) :: String.t() | nil
+  def preview_title(check_key, params) when is_binary(check_key) and is_map(params) do
+    case CheckCatalog.describe(check_key) do
+      {:ok, %{title: template, params: _declared}} ->
+        template
+        |> fill(Map.merge(default_params(check_key), params))
+        |> String.slice(0, AssignmentCheck.title_max())
+
+      :error ->
+        nil
+    end
+  end
+
+  def preview_title(_check_key, _params), do: nil
+
+  @doc """
+  The params a new condition of `check_key` starts with: each declared param
+  at its default — or, where it declares none, at what the editor's box shows
+  first (a select's first option, an empty text, a number's lowest value).
+  """
+  @spec default_params(String.t()) :: map()
+  def default_params(check_key) when is_binary(check_key) do
+    case CheckCatalog.describe(check_key) do
+      {:ok, %{params: declared}} ->
+        Map.new(declared, fn d -> {to_string(d.key), Map.get(d, :default, first_value(d))} end)
+
+      :error ->
+        %{}
+    end
+  end
+
+  defp first_value(%{type: :select, options: [{value, _label} | _]}), do: value
+  defp first_value(%{type: :integer} = d), do: Map.get(d, :min, 0)
+  defp first_value(_declared), do: ""
+
+  # Where the check stands may be given (a screen asked once for its list).
+  defp open_mode(%{mode: "system", check_key: key}, state),
     do:
-      if(CheckCatalog.state(key) in [:disabled, :undeclared],
+      if((state || CheckCatalog.state(key)) in [:disabled, :undeclared],
         do: "system_or_manual",
         else: "system"
       )
 
-  defp open_mode(%AssignmentCheck{mode: mode}), do: mode
+  defp open_mode(%{mode: mode}, _state), do: mode
 
   defp write_tick(mode, check, row, opts) do
     set =

@@ -1598,6 +1598,7 @@ defmodule PhoenixKitProjects do
               keywords: "form create preset blocks"
             },
             %{label: "Project Features", tab: "features", keywords: "flags defaults billable"},
+            %{label: "Checks", tab: "checks", keywords: "system condition automatic enable"},
             %{
               label: "Workflow Statuses",
               tab: "statuses",
