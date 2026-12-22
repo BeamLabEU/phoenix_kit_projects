@@ -15,7 +15,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   use Gettext, backend: PhoenixKitProjects.Gettext
   use PhoenixKitProjects.Web.Components
 
-  alias PhoenixKitProjects.{GanttDisplay, L10n, Paths, Projects, ScheduleLayout}
+  alias PhoenixKitProjects.{Authz, GanttDisplay, L10n, Paths, Projects, ScheduleLayout}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Web.Components.AssignmentStatusBadge
@@ -290,12 +290,48 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
     socket = subscribe_tree(socket, [project.uuid])
 
     {events, connectors, project_uuids} = build_gantt(project, lang)
+    events = offered_actions(events, socket.assigns[:phoenix_kit_current_scope], project)
 
     socket
     |> subscribe_tree(project_uuids)
     |> assign(events: events, connectors: connectors, gantt_loading: false)
     |> reflow_display()
   end
+
+  # A bar's "Edit" is drawn only where the viewer may edit that task's
+  # project and this one.
+  defp offered_actions(events, scope, project) do
+    if Authz.assignee_access_state(project) == :off do
+      events
+    else
+      editable = editable_projects(events, scope, project)
+
+      Enum.map(events, fn event ->
+        update_in(event.extra.actions, fn actions ->
+          Enum.reject(actions, &hidden_edit?(&1, editable))
+        end)
+      end)
+    end
+  end
+
+  # The projects of the bars the viewer may edit, asked once each.
+  defp editable_projects(events, scope, project) do
+    if Authz.can?(scope, project, :edit_tasks) do
+      for event <- events,
+          %{phx_value: %{"project" => uuid}} <- event.extra.actions,
+          uniq: true,
+          do: uuid
+    else
+      []
+    end
+    |> Enum.filter(&Authz.can?(scope, &1, :edit_tasks))
+    |> MapSet.new()
+  end
+
+  defp hidden_edit?(%{id: "edit", phx_value: %{"project" => uuid}}, editable),
+    do: not MapSet.member?(editable, uuid)
+
+  defp hidden_edit?(_action, _editable), do: false
 
   # Live updates: a sub-project's tasks and dependencies broadcast on the CHILD
   # project's topic, so subscribing to just the root misses every edit inside a
@@ -648,6 +684,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
           >
           <:cta>
             <.smart_link
+              :if={Authz.offers?(@phoenix_kit_current_scope, @project, :create_tasks)}
               navigate={Paths.new_assignment(@project.uuid)}
               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
               embed_mode={@embed_mode}

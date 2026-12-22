@@ -30,6 +30,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
 
   alias PhoenixKitProjects.{
     Assignees,
+    Authz,
     CalendarDisplay,
     Extensions,
     L10n,
@@ -794,6 +795,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
           >
             <:cta>
               <.smart_link
+                :if={Authz.offers?(@phoenix_kit_current_scope, @project, :create_tasks)}
                 navigate={Paths.new_assignment(@project.uuid)}
                 emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
                 embed_mode={@embed_mode}

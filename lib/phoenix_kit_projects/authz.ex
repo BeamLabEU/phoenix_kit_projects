@@ -139,6 +139,15 @@ defmodule PhoenixKitProjects.Authz do
 
   def can?(_subject, _project, _action, _record, _opts), do: false
 
+  @doc """
+  Whether a control for `action` is drawn on a page of `project`: always
+  where the `assignee_access` flag does not act (the event refuses as it
+  ever did), else `can?/3`.
+  """
+  @spec offers?(term(), map(), atom()) :: boolean()
+  def offers?(subject, project, action),
+    do: assignee_access_state(project) == :off or can?(subject, project, action)
+
   @admin_all_key "projects.admin_all"
 
   @visibilities ~w(private everyone)

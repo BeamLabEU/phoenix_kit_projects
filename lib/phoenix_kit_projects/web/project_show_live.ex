@@ -442,6 +442,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               subproject_child_tasks: %{},
               # The rows' conditions (`load_checks/4`) and the rows whose list is open.
               floor_moves: true,
+              rights: :all,
+              assignee_only: false,
               check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
               checks_open: MapSet.new(),
               # Whether a block may be inserted here (the button), and the
@@ -618,6 +620,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       outline_held: [],
       outline_lines: [],
       outline_can: %{edit: false, delete: false, tick: false, nest: false},
+      rights: :all,
+      assignee_only: false,
       outline_fx: nil,
       outline_dom_id: "pkp-outline",
       is_template: false,
@@ -1305,6 +1309,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <%!-- Off unless switched on (Settings → Header, the boss,
              2026-11-02: it is implied when there is no way to end it). --%>
         <.ongoing_badge
+          link?={offer?(@rights, @project.uuid, :edit_settings)}
           :if={
             not @is_template and is_binary(@project.uuid) and Project.ongoing?(@project) and
               Project.header(@project)["ongoing"]
@@ -1320,6 +1325,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           ledger_totals={assigns[:ledger_totals]}
           open_tasks={max((assigns[:total_tasks] || 0) - (assigns[:done_tasks] || 0), 0)}
           header={Project.header(@project)}
+          can_start?={offer?(@rights, @project.uuid, :edit_settings)}
+          can_log?={offer?(@rights, @project.uuid, :log_time)}
         />
         <%!-- Inline workflow-status picker (the current value). The
              status-list *source* is chosen on the new/edit form (and the
@@ -1333,7 +1340,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           data-header-end
         >
         <form
-          :if={@fx.statuses and @statuses_available and @status_options != []}
+          :if={workflow_select?(assigns)}
           id={"project-status-#{@project.uuid}"}
           phx-change="change_workflow_status"
           class="flex items-center"
@@ -1350,6 +1357,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              per-row action pattern used elsewhere in the module. --%>
         <.table_row_menu id={"project-header-menu-#{@project.uuid}"} trigger_size="sm">
           <.smart_menu_link
+            :if={offer?(@rights, @project.uuid, :edit_settings)}
             navigate={if @is_template, do: Paths.edit_template(@project.uuid), else: Paths.edit_project(@project.uuid)}
             emit={
               if @is_template,
@@ -1365,7 +1373,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             label={gettext("Edit")}
           />
           <.smart_menu_link
-            :if={not @is_template}
+            :if={not @is_template and offer?(@rights, @project.uuid, :manage_members)}
             navigate={Paths.members(@project.uuid)}
             emit={{PhoenixKitProjects.Web.ProjectMembersLive, %{"id" => @project.uuid}}}
             embed_mode={@embed_mode}
@@ -1374,7 +1382,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             label={gettext("Members")}
           />
           <.smart_menu_link
-            :if={not @is_template}
+            :if={not @is_template and not @assignee_only}
             navigate={Paths.api(@project.uuid)}
             emit={{PhoenixKitProjects.Web.ProjectApiLive, %{"id" => @project.uuid}}}
             embed_mode={@embed_mode}
@@ -1383,7 +1391,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             label={gettext("Your API key")}
           />
           <.smart_menu_link
-            :if={not @is_template and @fx_files}
+            :if={not @is_template and @fx_files and not @assignee_only}
             navigate={Paths.files(@project.uuid)}
             emit={{PhoenixKitProjects.Web.ProjectFilesLive, %{"id" => @project.uuid}}}
             embed_mode={@embed_mode}
@@ -1405,7 +1413,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                question has no meaning — same reason its start bar is
                gone. --%>
           <.table_row_menu_button
-            :if={not @is_template and @fx.lifecycle}
+            :if={not @is_template and @fx.lifecycle and offer?(@rights, @project.uuid, :set_health)}
             phx-click="open_health_modal"
             icon="hero-heart"
             label={gettext("Set health")}
@@ -1422,18 +1430,18 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             label={gettext("Invoice effort")}
           />
           <MoveProject.locked_menu_item
-            :if={is_nil(@project.archived_at) and @move_locks[@project.uuid]}
+            :if={is_nil(@project.archived_at) and @move_locks[@project.uuid] && offer?(@rights, @project.uuid, :edit_settings)}
             reason={@move_locks[@project.uuid]}
             label={gettext("Move…")}
           />
           <.table_row_menu_button
-            :if={is_nil(@project.archived_at) and !@move_locks[@project.uuid]}
+            :if={is_nil(@project.archived_at) and !@move_locks[@project.uuid] and offer?(@rights, @project.uuid, :edit_settings)}
             phx-click="move_project_open"
             phx-value-uuid={@project.uuid}
             icon="hero-arrows-right-left"
             label={gettext("Move…")}
           />
-          <%= if not @is_template do %>
+          <%= if not @is_template and offer?(@rights, @project.uuid, :archive_project) do %>
             <.table_row_menu_divider />
             <%= if @project.archived_at do %>
               <.table_row_menu_button
@@ -1755,7 +1763,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # the people already on them are told. Nobody is added, taken off or
   # picked. This is the dialog's own rule, never `Authz.can?/4`: the row's
   # other buttons stay shut to them. Whoever holds a role gets what the
-  # project's settings give that role, and nothing from here.
+  # project's settings give that role, and no hand-over. (The turn itself
+  # passes after any Done no dialog decides about, whoever made it, a role's
+  # floor or not: `Handoffs`.)
 
   defp handover?(socket, %Project{} = project) do
     scope = socket.assigns[:phoenix_kit_current_scope]
@@ -2980,8 +2990,24 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:movable, :any, default: MapSet.new())
   # False for someone who moves only their own tasks (`load_floor_moves/1`).
   attr(:floor_moves, :boolean, default: true)
+  # What may be drawn for this viewer (`load_rights/1`).
+  attr(:rights, :any, default: :all)
 
   defp task_body(assigns) do
+    assigns =
+      assign(assigns,
+        may_log?:
+          MapSet.member?(assigns.movable, assigns.a.uuid) or
+            offer?(assigns.rights, assigns.a.project_uuid, :log_time),
+        may_edit?: offer?(assigns.rights, assigns.a.project_uuid, :edit_tasks),
+        may_track?: offer?(assigns.rights, assigns.a.project_uuid, :update_status)
+      )
+
+    assigns =
+      assign(assigns,
+        may_progress?: assigns.may_track? or MapSet.member?(assigns.movable, assigns.a.uuid)
+      )
+
     ~H"""
     <%!-- Two columns (the boss, 2026-11-02: the second row started further
          left than the first, under the handle): the drag handle runs the
@@ -3126,6 +3152,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   <.table_row_menu_divider />
                 <% end %>
                 <.smart_menu_link
+                  :if={@may_edit?}
                   navigate={Paths.edit_assignment(@a.project_uuid, @a.uuid)}
                   emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "edit", "project_id" => @a.project_uuid, "id" => @a.uuid}}}
                   embed_mode={@embed_mode}
@@ -3144,7 +3171,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   label={gettext("Trace connections")}
                 />
                 <.table_row_menu_button
-                  :if={@fx.ledger and not @is_template}
+                  :if={@fx.ledger and not @is_template and @may_log?}
                   phx-click="open_log_time"
                   phx-value-uuid={@a.uuid}
                   icon="hero-play-circle"
@@ -3186,7 +3213,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                      2026-10-30): the same row becomes a sub-project, its
                      subtasks the sub-project's tasks (`TaskConversion`). --%>
                 <.table_row_menu_button
-                  :if={@fx.subprojects and not @is_template and is_nil(@a.parent_uuid)}
+                  :if={
+                    @fx.subprojects and not @is_template and is_nil(@a.parent_uuid) and @may_edit? and
+                      offer?(@rights, @a.project_uuid, :create_tasks)
+                  }
                   {ConfirmAction.ask("make_subproject",
                     uuid: @a.uuid,
                     title: gettext("Make “%{title}” a sub-project?", title: Assignment.label(@a, L10n.current_content_lang())),
@@ -3206,6 +3236,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 <%!-- Deleting, so "Delete" — "Remove" is for taking
                      something off without deleting it. --%>
                 <.table_row_menu_button
+                  :if={offer?(@rights, @a.project_uuid, :delete_tasks)}
                   {ConfirmAction.ask("remove_assignment",
                     uuid: @a.uuid,
                     title: gettext("Delete task “%{title}”?", title: Assignment.label(@a, L10n.current_content_lang())),
@@ -3312,7 +3343,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             </span>
 
             <%= if @fx.progress and not @is_template do %>
-              <%= if @a.track_progress do %>
+              <%!-- Someone who may not move it reads the number. --%>
+              <span :if={@a.track_progress and not @may_progress?} class="text-xs text-base-content/60">
+                {@a.progress_pct}%
+              </span>
+              <%= if @a.track_progress and @may_progress? do %>
                 <.form for={%{}} id={"progress-#{@a.uuid}"} phx-change="update_progress" class="flex items-center gap-1">
                   <input type="hidden" name="uuid" value={@a.uuid} />
                   <input type="range" name="progress_pct" value={@a.progress_pct} min="0" max="100" step="5" phx-debounce="300" class="range range-xs range-primary w-20" />
@@ -3320,7 +3355,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   <%!-- Turning it off hides the slider: asks first, like
                        every other × on the card (the boss, 2026-11-18). --%>
                   <button
-                    :if={@floor_moves}
+                    :if={@may_track?}
                     type="button"
                     {ConfirmAction.ask("toggle_tracking",
                       uuid: @a.uuid,
@@ -3339,8 +3374,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                     <.icon name="hero-x-mark" class="w-3 h-3" />
                   </button>
                 </.form>
-              <% else %>
-                <button :if={@floor_moves} type="button" phx-click="toggle_tracking" phx-value-uuid={@a.uuid} phx-disable-with={gettext("Saving…")} class="badge badge-ghost badge-sm gap-1 cursor-pointer hover:badge-primary" title={gettext("Track progress as a percentage")}>
+              <% end %>
+              <%= if not @a.track_progress do %>
+                <button :if={@may_track?} type="button" phx-click="toggle_tracking" phx-value-uuid={@a.uuid} phx-disable-with={gettext("Saving…")} class="badge badge-ghost badge-sm gap-1 cursor-pointer hover:badge-primary" title={gettext("Track progress as a percentage")}>
                   <.icon name="hero-chart-bar" class="w-3 h-3" /> {gettext("Track %")}
                 </button>
               <% end %>
@@ -3374,13 +3410,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                    a button on every row (Max, 2026-10-14). --%>
               <% dur = format_duration(@a) %>
               <button
-                :if={@fx.estimates and dur != "—"}
+                :if={@fx.estimates and dur != "—" and @may_edit?}
                 phx-click="edit_duration"
                 phx-value-uuid={@a.uuid}
                 class="badge badge-sm gap-1 cursor-pointer transition-colors badge-outline hover:bg-primary hover:text-primary-content hover:border-primary"
               >
                 <.icon name="hero-clock" class="w-3 h-3" /> {dur}
               </button>
+              <span
+                :if={@fx.estimates and dur != "—" and not @may_edit?}
+                class="badge badge-sm gap-1 badge-outline"
+              >
+                <.icon name="hero-clock" class="w-3 h-3" /> {dur}
+              </span>
             <% end %>
 
             <%!-- Time shows once some is logged; logging it is in the task's
@@ -3391,7 +3433,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             <% ai_logged = Map.get(@ledger_ai_minutes, @a.uuid, 0) %>
             <% logged = max(Map.get(@ledger_minutes, @a.uuid, 0) - ai_logged, 0) %>
             <button
-              :if={@fx.ledger and not @is_template and logged > 0}
+              :if={@fx.ledger and not @is_template and logged > 0 and @may_log?}
               phx-click="open_log_time"
               phx-value-uuid={@a.uuid}
               title={gettext("Time people logged — click to log more")}
@@ -3399,6 +3441,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             >
               <.icon name="hero-user" class="w-3 h-3" /> {format_minutes(logged)}
             </button>
+            <span
+              :if={@fx.ledger and not @is_template and logged > 0 and not @may_log?}
+              class="badge badge-sm gap-1 badge-outline"
+            >
+              <.icon name="hero-user" class="w-3 h-3" /> {format_minutes(logged)}
+            </span>
             <.smart_link
               :if={@fx.ledger and not @is_template and ai_logged > 0 and @comments_enabled}
               navigate={Paths.view_assignment(@a.project_uuid, @a.uuid) <> "?tab=notes"}
@@ -3437,6 +3485,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 />
                 {gettext("depends on:")} {Assignment.label(dep.depends_on, L10n.current_content_lang())}
                 <.dependency_remove_button
+                  :if={@may_edit?}
                   task={@a}
                   depends_on={dep.depends_on}
                   depends_on_uuid={dep.depends_on_uuid}
@@ -4014,7 +4063,54 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         Authz.assignee_access_state(project) == :off or
           Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :update_status)
     )
+    |> load_rights()
   end
+
+  # The actions a control on the page stands for.
+  @drawn_actions ~w(edit_tasks create_tasks delete_tasks edit_settings set_health
+                    archive_project manage_members update_status log_time)a
+
+  # What the page may draw for this viewer, by project uuid: everything where
+  # the flag does not act, else `Authz.can?/3` asked action by action. A
+  # block's rows need the page's right and the block's own, as their events
+  # do. A block not open has only what its row's menu asks of it.
+  # `assignee_only`: here through their own tasks and nothing else.
+  defp load_rights(socket) do
+    %{project: project, assignments: assignments} = socket.assigns
+    scope = socket.assigns[:phoenix_kit_current_scope]
+
+    if Authz.assignee_access_state(project) == :off do
+      assign(socket, rights: :all, assignee_only: false)
+    else
+      page = granted(scope, project, @drawn_actions)
+      shown = shown_projects(socket)
+      blocks = for %{child_project: %Project{} = c} <- assignments, into: %{}, do: {c.uuid, c}
+
+      rights =
+        Map.new(Map.merge(blocks, shown), fn
+          {uuid, _} when uuid == project.uuid ->
+            {uuid, page}
+
+          {uuid, block} ->
+            asked = if Map.has_key?(shown, uuid), do: @drawn_actions, else: [:edit_settings]
+            {uuid, MapSet.intersection(page, granted(scope, block, asked))}
+        end)
+
+      assign(socket,
+        rights: rights,
+        assignee_only: :update_status not in page and is_nil(Authz.effective_role(project, scope))
+      )
+    end
+  end
+
+  defp granted(scope, project, actions),
+    do: for(a <- actions, Authz.can?(scope, project, a), into: MapSet.new(), do: a)
+
+  # Whether the control for `action` on a row of `project_uuid` is drawn.
+  defp offer?(:all, _project_uuid, _action), do: true
+
+  defp offer?(rights, project_uuid, action),
+    do: action in Map.get(rights, project_uuid, MapSet.new())
 
   # Which rows on the page the viewer may move: the Start / Done button is
   # drawn for these only.
@@ -6828,14 +6924,27 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # The action row's workflow-status select renders under exactly these
   # conditions; the header badge yields to it (one status, not two).
   defp workflow_select?(assigns) do
-    assigns.fx.statuses and assigns.statuses_available and assigns.status_options != []
+    assigns.fx.statuses and assigns.statuses_available and assigns.status_options != [] and
+      offer?(assigns.rights, assigns.project.uuid, :update_status)
   end
 
   attr(:project, :map, required: true)
   attr(:embed_mode, :atom, default: nil)
+  attr(:link?, :boolean, default: true)
 
   # "∞ Ongoing" beside the name: a project's popup, opened on the control
   # that makes it so ("Has an end | Ongoing", right under the name).
+  defp ongoing_badge(%{link?: false} = assigns) do
+    ~H"""
+    <span
+      class="badge badge-outline badge-info h-8 px-3 text-sm gap-1 whitespace-nowrap"
+      title={gettext("Ongoing — this project ends only when someone ends it")}
+    >
+      <span aria-hidden="true">∞</span> {gettext("Ongoing")}
+    </span>
+    """
+  end
+
   defp ongoing_badge(assigns) do
     ~H"""
     <.smart_link
@@ -6860,6 +6969,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:ledger_totals, :map, default: nil)
   attr(:open_tasks, :integer, default: 0)
   attr(:header, :map, default: %{})
+  attr(:can_start?, :boolean, default: true)
+  attr(:can_log?, :boolean, default: true)
 
   defp header_progress(assigns) do
     project = assigns.project
@@ -6923,7 +7034,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             </span>
         <% end %>
       <% end %>
-      <%= if @startable? do %>
+      <%= if @startable? and @can_start? do %>
         <span
           :if={@project.start_mode == "scheduled"}
           class="text-sm text-base-content/70 whitespace-nowrap"
@@ -6940,8 +7051,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         </button>
       <% end %>
     <% end %>
+    <span :if={@logged? and not @can_log?} class="badge badge-outline h-8 px-3 text-sm gap-1 whitespace-nowrap">
+      <.icon name="hero-clock" class="w-3 h-3" />
+      {format_minutes(@ledger_totals.time_minutes)}
+    </span>
     <button
-      :if={@logged?}
+      :if={@logged? and @can_log?}
       type="button"
       phx-click="open_log_time"
       id={"project-logged-#{@project.uuid}"}
@@ -8021,7 +8136,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <span class="font-medium text-sm">{health_label(@health["status"])}</span>
           <span :if={@health["note"]} class="text-sm opacity-80 truncate">{@health["note"]}</span>
         </div>
-        <button type="button" class="btn btn-ghost btn-xs ml-auto" phx-click="open_health_modal">
+        <button
+          :if={offer?(@rights, @project.uuid, :set_health)}
+          type="button"
+          class="btn btn-ghost btn-xs ml-auto"
+          phx-click="open_health_modal"
+        >
           {gettext("Update")}
         </button>
       </div>
@@ -8119,7 +8239,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       </div>
         <%!-- On a narrow screen the add buttons are one "+" menu, so the list
              starts on the first screen (a popup's too). --%>
-        <div :if={not @is_template} class="ml-auto sm:hidden">
+        <% can_add? = offer?(@rights, @project.uuid, :create_tasks) %>
+        <div :if={not @is_template and (can_add? or @block_allowed?)} class="ml-auto sm:hidden">
           <.table_row_menu
             id={"project-add-menu-#{@project.uuid}"}
             label={gettext("Add")}
@@ -8127,6 +8248,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           >
             <:trigger><.icon name="hero-plus" class="w-5 h-5" /></:trigger>
             <.smart_menu_link
+              :if={can_add?}
               navigate={Paths.new_assignment(@project.uuid)}
               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
               embed_mode={@embed_mode}
@@ -8134,7 +8256,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               label={gettext("Add task")}
             />
             <.smart_menu_link
-              :if={@fx.subprojects}
+              :if={@fx.subprojects and can_add?}
               navigate={Paths.new_assignment(@project.uuid) <> "?kind=subproject"}
               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid, "kind" => "subproject"}}}
               embed_mode={@embed_mode}
@@ -8152,6 +8274,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         </div>
         <div :if={not @is_template} class="ml-auto hidden sm:flex flex-wrap items-center gap-2">
             <.smart_link
+              :if={can_add?}
               navigate={Paths.new_assignment(@project.uuid)}
               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
               embed_mode={@embed_mode}
@@ -8165,7 +8288,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                  assignee + dependencies. Template sub-projects deep-clone on
                  instantiation. --%>
             <.smart_link
-              :if={@fx.subprojects}
+              :if={@fx.subprojects and can_add?}
               navigate={Paths.new_assignment(@project.uuid) <> "?kind=subproject"}
               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid, "kind" => "subproject"}}}
               embed_mode={@embed_mode}
@@ -8282,7 +8405,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              into the plan meant every count, filter and drag treated a
              stranger's message as work. This opens the decision instead. --%>
         <button
-          :if={@pending_reviews != []}
+          :if={@pending_reviews != [] and offer?(@rights, @project.uuid, :edit_tasks)}
           type="button"
           phx-click="open_review"
           class="btn btn-sm btn-info gap-1"
@@ -8362,6 +8485,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <.empty_state icon="hero-rectangle-stack" title={gettext("No tasks in this project yet.")}>
           <:cta>
             <.smart_link
+              :if={offer?(@rights, @project.uuid, :create_tasks)}
               navigate={Paths.new_assignment(@project.uuid)}
               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
               embed_mode={@embed_mode}
@@ -8414,11 +8538,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                the only initiator (`.pk-drag-handle`), so clicks
                anywhere else on the card still trigger the existing
                status / duration / dep handlers. --%>
+          <% drag? = @list_manual? and offer?(@rights, @project.uuid, :edit_tasks) %>
           <div
             id={"project-show-timeline-#{@project.uuid}"}
             class="flex flex-col gap-0"
-            phx-hook={if @list_manual?, do: "PkpListDrag"}
-            data-sortable={to_string(@list_manual?)}
+            phx-hook={if drag?, do: "PkpListDrag"}
+            data-sortable={to_string(drag?)}
             data-sortable-event="reorder_assignments"
             data-drop-event="list_drop"
             data-nest={
@@ -8498,7 +8623,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                          it. --%>
                     <div class="card-body relative py-3 px-4 gap-3 flex-row rounded-[inherit]" data-pkp-card={a.uuid}>
                       <span data-pkp-rel={a.uuid}></span>
-                      <span class="pk-drag-handle cursor-grab self-stretch -my-3 -ml-2 px-1 flex items-center text-base-content/40 hover:text-base-content hover:bg-base-200/60 rounded-l-[inherit] shrink-0" title={gettext("Drag to reorder")}>
+                      <span :if={offer?(@rights, @project.uuid, :edit_tasks)} class="pk-drag-handle cursor-grab self-stretch -my-3 -ml-2 px-1 flex items-center text-base-content/40 hover:text-base-content hover:bg-base-200/60 rounded-l-[inherit] shrink-0" title={gettext("Drag to reorder")}>
                         <.icon name="hero-bars-3" class="w-4 h-4" />
                       </span>
                       <div class="flex flex-col gap-2 min-w-0 flex-1">
@@ -8582,6 +8707,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             <%!-- Edit name/assignee/dependencies on the same form
                                  tasks use (V127), not a special inline control. --%>
                             <.smart_menu_link
+                              :if={offer?(@rights, @project.uuid, :edit_tasks)}
                               navigate={Paths.edit_assignment(@project.uuid, a.uuid)}
                               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "edit", "project_id" => @project.uuid, "id" => a.uuid}}}
                               embed_mode={@embed_mode}
@@ -8592,12 +8718,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                  keeps it + its tasks, and offers what it takes
                                  along (`Components.MoveProject`). --%>
                             <MoveProject.locked_menu_item
-                              :if={@fx.subprojects and @move_locks[child.uuid]}
+                              :if={@fx.subprojects and @move_locks[child.uuid] && offer?(@rights, child.uuid, :edit_settings)}
                               reason={@move_locks[child.uuid]}
                               label={gettext("Move out…")}
                             />
                             <.table_row_menu_button
-                              :if={@fx.subprojects and !@move_locks[child.uuid]}
+                              :if={@fx.subprojects and !@move_locks[child.uuid] and offer?(@rights, child.uuid, :edit_settings)}
                               phx-click="move_project_open"
                               phx-value-uuid={child.uuid}
                               icon="hero-arrows-right-left"
@@ -8607,7 +8733,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                  tasks come under the row, the project is
                                  archived, nothing is deleted. --%>
                             <.table_row_menu_button
-                              :if={@fx.subprojects and not @is_template and !@move_locks[child.uuid]}
+                              :if={
+                                @fx.subprojects and not @is_template and !@move_locks[child.uuid] and
+                                  offer?(@rights, @project.uuid, :edit_tasks) and
+                                  offer?(@rights, @project.uuid, :create_tasks)
+                              }
                               {ConfirmAction.ask("make_task",
                                 uuid: a.uuid,
                                 title: gettext("Make “%{name}” a task?", name: Project.localized_name(child, sp_lang)),
@@ -8628,6 +8758,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             />
                             <.table_row_menu_divider />
                             <.table_row_menu_button
+                              :if={offer?(@rights, @project.uuid, :delete_tasks)}
                               {ConfirmAction.ask("remove_assignment",
                                 uuid: a.uuid,
                                 title: gettext("Delete sub-project “%{name}”?", name: Project.localized_name(child, sp_lang)),
@@ -8701,6 +8832,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             <.icon name="hero-arrow-right-circle" class="w-3 h-3" />
                             {gettext("depends on:")} {Assignment.label(dep.depends_on, sp_lang)}
                             <.dependency_remove_button
+                              :if={offer?(@rights, a.project_uuid, :edit_tasks)}
                               task={a}
                               depends_on={dep.depends_on}
                               depends_on_uuid={dep.depends_on_uuid}
@@ -8716,6 +8848,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           <p class="text-xs text-base-content/50">
                             {gettext("No tasks in this sub-project yet.")}
                             <.smart_link
+                              :if={offer?(@rights, child.uuid, :create_tasks)}
                               navigate={Paths.new_assignment(child.uuid)}
                               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => child.uuid}}}
                               embed_mode={@embed_mode}
@@ -8754,6 +8887,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                       a={ct}
                                       scope={@phoenix_kit_current_scope}
                                       draggable={false}
+                                      rights={@rights}
                                       is_template={@is_template}
                                       project={child}
                                       fx={@fx}
@@ -8801,7 +8935,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                         }
                       }
                       scope={@phoenix_kit_current_scope}
-                      draggable={@list_manual?}
+                      draggable={drag?}
+                      rights={@rights}
                       is_template={@is_template}
                       project={@project}
                       fx={assigns[:outline_fx] || @fx}
@@ -8963,7 +9098,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 :for={a <- column}
                 id={"board-card-#{a.uuid}"}
                 class={[
-                  "card bg-base-100 border border-base-200 shadow-sm overflow-hidden sortable-item pkp-board-card cursor-grab",
+                  "card bg-base-100 border border-base-200 shadow-sm overflow-hidden pkp-board-card",
+                  offers_moves?(@floor_moves, @movable, a) && "sortable-item cursor-grab",
                   pending_uuid == a.uuid && "ring-2 ring-info opacity-60"
                 ]}
                 data-id={a.uuid}
@@ -9057,6 +9193,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                         <.status_menu_items a={a} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" hints={gate_row(@gate_hints, a)} />
                       </.table_row_menu>
                       <%= cond do %>
+                        <% not offers_moves?(@floor_moves, @movable, a) -> %>
                         <% a.status == "waiting" -> %>
                           <button
                             phx-click="ask_ready"
