@@ -11,7 +11,7 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Features, Projects}
+  alias PhoenixKitProjects.{Features, Members, Projects}
   alias PhoenixKitProjects.Schemas.Assignment
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitStaff.Schemas.Department
@@ -179,6 +179,93 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
 
     refute dialog(lv) =~ @nobody
     refute dialog(lv) =~ "The people of the first step"
+  end
+
+  # Closes their own task, and may not decide about anyone else's: the turn
+  # passes all the same.
+  defp member_under_managers(ctx, context) do
+    root = Projects.get_project(ctx.root.uuid)
+
+    {:ok, _} =
+      Projects.update_project(root, %{
+        "settings" => Map.put(root.settings, "authz", %{"update_status" => "managers"})
+      })
+
+    {:ok, _} = Members.add_member(ctx.root, ctx.a.user_uuid, role: "member")
+
+    put_test_scope(
+      context.conn,
+      fake_scope(user_uuid: ctx.a.user_uuid, permissions: [], roles: [])
+    )
+  end
+
+  # A task after `ctx.task`, on `person`, behind it.
+  defp next_task(ctx, person) do
+    next = task!(ctx.root, "next", [{"person", person.uuid}], %{"status" => "waiting"})
+    {:ok, _} = Projects.add_dependency(next.uuid, ctx.task.uuid)
+    next
+  end
+
+  defp complete(ctx, conn) do
+    lv = page(ctx, conn)
+    render_click(lv, "complete", %{"uuid" => ctx.task.uuid})
+    lv
+  end
+
+  test "a row not theirs to decide still starts, and says who is told", context do
+    ctx = route(context)
+    d = person!(user!("d"), %{name: "Person d"})
+    next = next_task(ctx, d)
+    lv = complete(ctx, member_under_managers(ctx, context))
+    html = dialog(lv)
+
+    assert html =~ "Starts when you confirm — not yours to decide."
+    assert html =~ "Told: Person d"
+    assert html =~ "The people of the first step are told: Person b</span>"
+    refute html =~ "Kept idle"
+    refute html =~ "line-through"
+
+    render_submit(lv, "next_up_confirm", %{"uuid" => ctx.task.uuid})
+    assert Projects.get_assignment(next.uuid).status == "todo"
+    assert [_] = notices(d)
+    assert [_] = notices(ctx.b)
+  end
+
+  test "one that was let go once stays put, and says so", context do
+    ctx = route(context)
+    d = person!(user!("d"), %{name: "Person d"})
+    next = next_task(ctx, d)
+
+    PhoenixKitProjects.Activity.log("projects.assignment_made_idle",
+      resource_type: "assignment",
+      resource_uuid: next.uuid,
+      tell: false,
+      metadata: %{}
+    )
+
+    lv = complete(ctx, member_under_managers(ctx, context))
+
+    assert dialog(lv) =~ "Kept idle — nobody is notified."
+    refute dialog(lv) =~ "Told: Person d"
+
+    render_submit(lv, "next_up_confirm", %{"uuid" => ctx.task.uuid})
+    assert Projects.get_assignment(next.uuid).status == "waiting"
+    assert notices(d) == []
+  end
+
+  @tag first: &__MODULE__.with_leaver/1
+  test "someone who would not be told is not named", context do
+    ctx = route(context)
+    lv = complete(ctx, ctx.conn)
+
+    # The line ends at b. (The leaver's name shows elsewhere on the form, as
+    # whoever the fixture says created the task.)
+    assert dialog(lv) =~ "The people of the first step are told: Person b</span>"
+  end
+
+  def with_leaver(%{b: b}) do
+    gone = person!(user!("gone"), %{name: "Person gone", status: "inactive"})
+    [{"person", b.uuid}, {"person", gone.uuid}]
   end
 
   def department(%{b: b}) do

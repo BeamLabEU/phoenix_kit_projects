@@ -224,5 +224,14 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
     assert has_element?(lv, "[phx-value-event=archive_project]")
     assert has_element?(lv, "[phx-value-event=remove_dependency]")
     assert has_element?(lv, "[data-id=add-task-sheet]")
+
+    # The card's glyph too, for a viewer who may not move cards at all.
+    {:ok, _} =
+      Projects.update_project(ctx.block, %{
+        "settings" => Map.put(ctx.block.settings, "authz", %{"update_status" => "managers"})
+      })
+
+    lv = conn |> open(ctx.block) |> tab("board")
+    assert has_element?(lv, "#board-card-#{ctx.others.uuid} .hero-bars-2")
   end
 end

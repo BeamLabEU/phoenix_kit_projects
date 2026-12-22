@@ -11898,3 +11898,18 @@ msgstr "Уведомление получат люди первого шага: 
 #, elixir-autogen, elixir-format
 msgid "Nobody else is told — the first step is yours."
 msgstr "Больше никто не получит уведомления — первый шаг ваш."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:9925
+#, elixir-autogen, elixir-format
+msgid "Starts when you confirm — not yours to decide."
+msgstr "Начнётся после подтверждения — это решаете не вы."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1894
+#, elixir-autogen, elixir-format
+msgid "Told: %{names}"
+msgstr "Уведомление получат: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1903
+#, elixir-autogen, elixir-format
+msgid "Nobody else is told."
+msgstr "Больше никто не получит уведомления."

@@ -1850,6 +1850,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     }
     |> put_next_up_people(socket, project, mode, a, rows)
     |> put_first_told(socket, mode, rows)
+    |> put_passing(socket, project, mode, rows)
   end
 
   # A block with nobody on its own row is not a task with nobody on it: the
@@ -1864,6 +1865,56 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           do: {row.uuid, first_told(socket, mode, row)}
 
     Map.put(next_up, :first_told, told)
+  end
+
+  # Rows that are not this viewer's to decide about, and start all the same
+  # (`Handoffs`, under `assignee_access`): said as such, with who is told,
+  # never as kept idle. `%{uuid => {:told | :nobody | :held, text}}`.
+  defp put_passing(next_up, socket, project, mode, rows) do
+    passing =
+      if mode in [:complete, :subproject] and Authz.assignee_access?(project) do
+        for row <- rows,
+            get_in(next_up.can, [row.uuid, :release]) != true,
+            row.status == "todo" or not Handoffs.moved_before?(row.uuid),
+            into: %{},
+            do: {row.uuid, told_on_row(socket, project, next_up, row)}
+      else
+        %{}
+      end
+
+    Map.put(next_up, :passing, passing)
+  end
+
+  defp told_on_row(socket, project, next_up, row) do
+    keys = Map.get(next_up.row_keys, row.uuid, [])
+    people = keys |> People.people_for() |> told_people([project], Activity.actor_uuid(socket))
+
+    cond do
+      people != [] ->
+        {:told, gettext("Told: %{names}", names: Enum.map_join(people, ", ", & &1.name))}
+
+      first = next_up.first_told[row.uuid] ->
+        first
+
+      AssigneeSet.keys(row) == [] ->
+        {:nobody, gettext("Nobody is told — nobody is on it.")}
+
+      true ->
+        {:nobody, gettext("Nobody else is told.")}
+    end
+  end
+
+  # Of `people`, those the notice would reach: an account other than the
+  # actor's that may open one of `projects` (`Notices.may_view?/2`, the
+  # sender's own test).
+  defp told_people(people, projects, actor) do
+    Enum.filter(people, fn
+      %{user_uuid: user} when is_binary(user) and user != actor ->
+        Enum.any?(projects, &Notices.may_view?(user, &1))
+
+      _ ->
+        false
+    end)
   end
 
   defp first_told(socket, mode, row) do
@@ -1882,8 +1933,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp told_of(socket, steps) do
     actor = Activity.actor_uuid(socket)
     keys = steps |> Enum.flat_map(&People.assignee_keys/1) |> Enum.uniq()
-    {own, people} = keys |> People.people_for() |> Enum.split_with(&(&1.user_uuid == actor))
-    people = Enum.filter(people, &is_binary(&1.user_uuid))
+    all = People.people_for(keys)
+    own = Enum.filter(all, &(&1.user_uuid == actor))
+
+    projects =
+      steps |> Enum.map(& &1.project_uuid) |> Enum.uniq() |> Enum.map(&Projects.get_project/1)
+
+    people = told_people(all, projects, actor)
 
     cond do
       people != [] -> {:told, first_told_text(keys, people)}
@@ -4197,13 +4253,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     """
   end
 
-  # Under a dialog's row with nobody picked: who hears of it all the same
-  # (`put_first_told/4`).
+  # Under a dialog's row with no picker to show it: who hears of it
+  # (`put_first_told/4`, `put_passing/5`).
   attr(:told, :any, default: nil)
 
-  defp nobody_on_row(%{told: {:held, _}} = assigns), do: ~H""
+  defp who_hears(%{told: {:held, _}} = assigns), do: ~H""
 
-  defp nobody_on_row(%{told: {:told, text}} = assigns) do
+  defp who_hears(%{told: {:told, text}} = assigns) do
     assigns = assign(assigns, text: text)
 
     ~H"""
@@ -4214,7 +4270,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     """
   end
 
-  defp nobody_on_row(assigns) do
+  defp who_hears(assigns) do
     ~H"""
     <p class="text-xs text-warning flex items-center gap-1">
       <.icon name="hero-bell-slash" class="w-3.5 h-3.5" />
@@ -9767,7 +9823,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             aria-label={gettext("Short note")}
             placeholder={gettext("Short note")}
           />
-          <% available = for a <- next_rows, next_up_release?(@next_up, a), do: Assignment.label(a, L10n.current_content_lang()) %>
+          <% available = for a <- next_rows, next_up_release?(@next_up, a) or Map.has_key?(@next_up.passing, a.uuid), do: Assignment.label(a, L10n.current_content_lang()) %>
           <p
             :if={@next_up.mode == :complete and available != []}
             id={"next-up-available-#{@next_up.task_uuid}"}
@@ -9820,8 +9876,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <div :for={a <- next_rows} class="rounded-box border border-base-200 p-3 flex flex-col gap-2">
             <% can = Map.get(@next_up.can, a.uuid, %{release: false, comment: false}) %>
             <% release? = next_up_release?(@next_up, a) %>
+            <% passing = @next_up.passing[a.uuid] %>
             <div class="flex flex-wrap items-center gap-2">
-              <span class={["font-medium flex-1 min-w-0 truncate", not release? && "line-through opacity-50"]}>
+              <span class={["font-medium flex-1 min-w-0 truncate", not release? and is_nil(passing) && "line-through opacity-50"]}>
                 {Assignment.label(a, L10n.current_content_lang())}
               </span>
               <%!-- One button: pressed, the task stays waiting and the row
@@ -9858,15 +9915,22 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 placeholder={gettext("Add a person, team or department")}
                 me_label={nil}
               />
-              <.nobody_on_row
+              <.who_hears
                 :if={Map.get(@next_up.row_keys, a.uuid, []) == []}
                 told={Map.get(@next_up.first_told, a.uuid)}
               />
             <% else %>
-              <p class="text-xs text-base-content/50 flex items-center gap-1">
-                <.icon name="hero-bell-slash" class="w-3.5 h-3.5" />
-                {gettext("Kept idle — nobody is notified.")}
-              </p>
+              <%= if passing do %>
+                <p class="text-xs text-base-content/70">
+                  {gettext("Starts when you confirm — not yours to decide.")}
+                </p>
+                <.who_hears told={passing} />
+              <% else %>
+                <p class="text-xs text-base-content/50 flex items-center gap-1">
+                  <.icon name="hero-bell-slash" class="w-3.5 h-3.5" />
+                  {gettext("Kept idle — nobody is notified.")}
+                </p>
+              <% end %>
             <% end %>
 
             <.description_editor

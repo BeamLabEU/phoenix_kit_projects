@@ -11834,3 +11834,18 @@ msgstr "Esimese sammu inimestele teatatakse: %{names}"
 #, elixir-autogen, elixir-format
 msgid "Nobody else is told — the first step is yours."
 msgstr "Kellelegi teisele ei teatata — esimene samm on sinu oma."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:9925
+#, elixir-autogen, elixir-format
+msgid "Starts when you confirm — not yours to decide."
+msgstr "Algab, kui kinnitad — see pole sinu otsustada."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1894
+#, elixir-autogen, elixir-format
+msgid "Told: %{names}"
+msgstr "Teatatakse: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1903
+#, elixir-autogen, elixir-format
+msgid "Nobody else is told."
+msgstr "Kellelegi teisele ei teatata."

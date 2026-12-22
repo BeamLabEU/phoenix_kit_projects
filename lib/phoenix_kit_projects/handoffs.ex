@@ -479,6 +479,7 @@ defmodule PhoenixKitProjects.Handoffs do
     |> Map.values()
     |> Enum.filter(&clear?(&1.uuid, shape, 0))
     |> Enum.sort_by(& &1.position)
+    |> Enum.map(&Map.put(&1, :project_uuid, project_uuid))
     |> Enum.flat_map(fn
       %{status: "waiting"} = row ->
         cond do
@@ -514,7 +515,9 @@ defmodule PhoenixKitProjects.Handoffs do
     end
   end
 
-  defp moved_before?(uuid) do
+  @doc "Whether the row was let go or put back once: a Done does not release it again."
+  @spec moved_before?(binary()) :: boolean()
+  def moved_before?(uuid) do
     from(e in PhoenixKit.Activity.Entry,
       where: e.resource_type == "assignment" and e.resource_uuid == ^uuid and e.action in @moved
     )
