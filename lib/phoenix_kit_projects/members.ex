@@ -391,17 +391,17 @@ defmodule PhoenixKitProjects.Members do
 
   def admit_users(%Project{is_template: false} = project, user_uuids, opts)
       when is_list(user_uuids) do
-    users =
-      if AssigneeAccess.flagged?(project),
-        do: [],
-        else: user_uuids |> Enum.filter(&is_binary/1) |> Enum.uniq()
-
+    users = user_uuids |> Enum.filter(&is_binary/1) |> Enum.uniq()
     active = assignable_users(users)
     seated = seated_users(project.uuid, users)
 
-    for user <- users,
-        Map.has_key?(active, user),
-        not Map.has_key?(seated, user),
+    wanting =
+      Enum.filter(users, &(Map.has_key?(active, &1) and not Map.has_key?(seated, &1)))
+
+    # The flag is read only when there is someone to admit.
+    wanting = if wanting != [] and AssigneeAccess.flagged?(project), do: [], else: wanting
+
+    for user <- wanting,
         not Notices.may_view?(user, project),
         match?(
           {:ok, _},

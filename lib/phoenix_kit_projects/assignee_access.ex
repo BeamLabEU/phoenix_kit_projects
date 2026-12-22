@@ -17,8 +17,12 @@ defmodule PhoenixKitProjects.AssigneeAccess do
   lists and every other action are as without it. Asked only by
   `PhoenixKitProjects.Authz` (and never for the `:public` context). Every
   answer is read from the database as stored now, so taking someone off a
-  task takes their access with it. An account that is not active gets
-  nothing; any failed read answers no.
+  task takes their access with it. An account that is not active, and a
+  staff record that is not, get nothing; any failed read answers no.
+
+  The API does not read this flag, on purpose: a personal key reaches what
+  its owner's **role** reaches, and this is not a role. Such a key is refused
+  until the API is designed for it.
   """
 
   import Ecto.Query
@@ -59,23 +63,24 @@ defmodule PhoenixKitProjects.AssigneeAccess do
     :exit, _ -> nil
   end
 
-  @doc """
-  Whether the flag acts on `project`. A failed read answers **yes**: this is
-  asked to hold something back (a member's seat, a wider write).
-  """
+  @doc "Whether the flag acts on `project`; a failed read answers no."
   @spec flagged?(map() | binary() | nil) :: boolean()
-  def flagged?(project) do
-    case uuid_of(project) do
-      nil ->
-        false
+  def flagged?(project), do: state(project) == :on
 
-      uuid ->
-        uuid |> line() |> anchor_in() != nil
+  @doc """
+  `flagged?/1` for a caller that holds something back where the flag is on,
+  and must go on holding it when the flag cannot be read.
+  """
+  @spec state(map() | binary() | nil) :: :on | :off | :unknown
+  def state(project) do
+    case uuid_of(project) do
+      nil -> :off
+      uuid -> if uuid |> line() |> anchor_in(), do: :on, else: :off
     end
   rescue
-    e -> failed(e, true)
+    e -> failed(e, :unknown)
   catch
-    :exit, _ -> true
+    :exit, _ -> :unknown
   end
 
   @doc "May the user see `project` for being on a task of its flagged tree?"
@@ -205,7 +210,7 @@ defmodule PhoenixKitProjects.AssigneeAccess do
 
   defp parent_rows(uuids) do
     from(a in Assignment,
-      where: a.uuid in ^uuids,
+      where: a.uuid in ^uuids and a.review_status == "accepted",
       select: {a.uuid, %{uuid: a.uuid, parent_uuid: a.parent_uuid}}
     )
     |> RepoHelper.repo().all()

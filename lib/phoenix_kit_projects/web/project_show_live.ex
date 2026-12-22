@@ -119,6 +119,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias PhoenixKitProjects.Web.InsertBlock
   alias PhoenixKitProjects.Web.ListUi
   alias PhoenixKitProjects.Web.OutlineList
+  alias PhoenixKitProjects.Web.ViewGuard
 
   # Schedule/assignee helpers shared with ProjectGanttLive — imported so the
   # template's bare calls resolve. See PhoenixKitProjects.Web.Helpers.
@@ -467,6 +468,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               invoice_ready?: false
             )
             |> WebHelpers.attach_open_embed_hook()
+            |> ViewGuard.attach()
 
           {:ok,
            socket
@@ -1621,8 +1623,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     scope = socket.assigns[:phoenix_kit_current_scope]
     project = record_project(socket, a)
 
-    with true <- Authz.assignee_access?(project),
-         false <- Authz.can?(scope, project, :update_status),
+    # The cheap answer first: whoever may move any task here reads nothing
+    # more. A flag that cannot be read holds the guard.
+    with false <- Authz.can?(scope, project, :update_status),
+         true <- Authz.assignee_access_state(project) != :off,
          [_ | _] = below <- Outline.would_tick_below(a) do
       mine = Authz.can_each(scope, project, :update_status, below)
       Enum.any?(below, &(not MapSet.member?(mine, &1.uuid)))
@@ -4509,14 +4513,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
-  # The project's own workflow status is not a task's, whatever uuid a
-  # crafted event carries with it.
-  defp task_event?(event), do: event != "change_workflow_status"
+  # Not a task's to give, whatever uuid the event carries: the project's own
+  # workflow status, and whether a task is tracked in percent.
+  @not_task_events ~w(change_workflow_status toggle_tracking)
 
-  # Where the flag is on, no task's assignee grant reaches the project's own
-  # workflow status: it asks the floor alone.
-  defp authz_record("change_workflow_status", %{"uuid" => _} = params, socket) do
-    unless Authz.assignee_access?(socket.assigns.project),
+  defp task_event?(event), do: event not in @not_task_events
+
+  # Where the flag is on, no task's assignee grant reaches these: they ask
+  # the floor alone.
+  defp authz_record(event, %{"uuid" => _} = params, socket) when event in @not_task_events do
+    if Authz.assignee_access_state(socket.assigns.project) == :off,
       do: own_row(socket, params["uuid"])
   end
 

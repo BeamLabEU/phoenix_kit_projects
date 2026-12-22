@@ -437,7 +437,9 @@ defmodule PhoenixKitProjects.Authz do
         |> PhoenixKitProjects.Projects.parent_chain()
         |> Enum.reverse()
         |> Enum.take_while(&(&1.is_template != true))
-        |> Enum.any?(&own_can?(subject, &1, :view, nil))
+        # Roles only: the flag's grant for a project above answers as the one
+        # already asked for this project (the same tree, or a part of it).
+        |> Enum.any?(&role_can?(subject, &1, :view, nil))
     end
   rescue
     _ -> false
@@ -452,7 +454,7 @@ defmodule PhoenixKitProjects.Authz do
   defp project_uuid_of(uuid) when is_binary(uuid), do: uuid
   defp project_uuid_of(_), do: nil
 
-  defp own_can?(subject, project, action, record) do
+  defp role_can?(subject, project, action, record) do
     case subject_user_uuid(subject) do
       nil ->
         false
@@ -465,19 +467,26 @@ defmodule PhoenixKitProjects.Authz do
             # No role at all — but an assignee may still act on their OWN
             # task. Checked here rather than skipped so a task handed to
             # someone outside the project still works, as it always has.
-            relationship_grant?(user_uuid, action, record) or
-              assignee_grant?(user_uuid, project, action, record)
+            relationship_grant?(user_uuid, action, record)
 
           role ->
             meets_floor?(role, floor_for(project, action)) or
-              relationship_grant?(user_uuid, action, record) or
-              assignee_grant?(user_uuid, project, action, record)
+              relationship_grant?(user_uuid, action, record)
         end
     end
   rescue
     _ -> false
   catch
     :exit, _ -> false
+  end
+
+  # The roles' answer, else the `assignee_access` flag's.
+  defp own_can?(subject, project, action, record) do
+    role_can?(subject, project, action, record) or
+      case subject_user_uuid(subject) do
+        nil -> false
+        user_uuid -> assignee_grant?(user_uuid, project, action, record)
+      end
   end
 
   @doc """
@@ -525,6 +534,10 @@ defmodule PhoenixKitProjects.Authz do
   @doc "Whether `assignee_access` acts on `project` (`AssigneeAccess.flagged?/1`)."
   @spec assignee_access?(map() | binary() | nil) :: boolean()
   def assignee_access?(project), do: AssigneeAccess.flagged?(project)
+
+  @doc "`AssigneeAccess.state/1`: `assignee_access?/1`, saying when it cannot tell."
+  @spec assignee_access_state(map() | binary() | nil) :: :on | :off | :unknown
+  def assignee_access_state(project), do: AssigneeAccess.state(project)
 
   @doc "`assignee_may?/4` for many rows of one project, as a set of uuids."
   @spec assignee_each(term(), map() | nil, atom(), [map()]) :: MapSet.t(binary())

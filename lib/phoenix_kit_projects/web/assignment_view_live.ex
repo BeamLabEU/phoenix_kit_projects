@@ -29,6 +29,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   require Logger
 
   alias PhoenixKitProjects.Web.Components.AssignmentStatusBadge
+  alias PhoenixKitProjects.Web.ViewGuard
 
   alias PhoenixKitProjects.{
     Assignees,
@@ -111,7 +112,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         Extensions.enabled?(project, "tasks")
 
     if ok? do
-      if connected?(socket) and is_nil(socket.assigns[:subscribed]) do
+      first? = connected?(socket) and is_nil(socket.assigns[:subscribed])
+
+      if first? do
         ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(project.uuid))
         # A library task's rename goes to the task topics only.
         ProjectsPubSub.subscribe(ProjectsPubSub.topic_tasks())
@@ -119,6 +122,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
       socket
       |> assign(subscribed: true, project: project, assignment: assignment, not_found?: false)
+      |> then(&if(first?, do: ViewGuard.attach(&1), else: &1))
       |> assign_view(scope)
       |> assign_title(project, assignment, scope)
       |> ask_system_checks()

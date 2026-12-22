@@ -342,15 +342,15 @@ defmodule PhoenixKitProjects.People do
   The assignee keys that reach a user — the reverse of `user_uuids_for/1`:
   their own person, the teams they are in, and the departments that are
   their person's primary one or one of those teams'. `[]` for an account
-  that is not active, one with no person, a trashed person, or a failed
-  read.
+  that is not active, one with no person, a person who is not active
+  (inactive or trashed), or a failed read.
   """
   @spec keys_of_user(binary()) :: [{String.t(), binary()}]
   def keys_of_user(user_uuid) when is_binary(user_uuid) do
     persons =
       from(p in Person,
         join: u in assoc(p, :user),
-        where: p.user_uuid == ^user_uuid and p.status != @trashed and u.is_active == true,
+        where: p.user_uuid == ^user_uuid and p.status == "active" and u.is_active == true,
         select: {p.uuid, p.primary_department_uuid}
       )
       |> RepoHelper.repo().all()
