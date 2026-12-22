@@ -134,7 +134,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
             />
             <div class="min-w-0 flex-1 py-2.5">
               <span class={["text-sm break-words", c.checked_at && "text-base-content/70"]}>
-                {c.title}
+                {Checks.shown_title(c)}
               </span>
               <.system_badge :if={system?(c)} id={"#{@id}-system-#{c.uuid}"} mode={c.mode} />
               <p :if={c.checked_at} id={"#{@id}-who-#{c.uuid}"} class="text-xs text-base-content/60">
@@ -235,7 +235,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
       role="checkbox"
       id={@id}
       aria-checked={to_string(@ticked?)}
-      aria-label={@check.title}
+      aria-label={Checks.shown_title(@check)}
       aria-disabled={@locked? && "true"}
       title={@locked? && Checks.error_message(:system_only)}
       phx-click={if @locked?, do: nil, else: if(@ticked?, do: "untick_check", else: "tick_check")}
@@ -442,7 +442,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
                 id={"check-system-text-#{@dom}-#{e.key}"}
                 class="min-w-0 flex-1 basis-full py-2 text-sm break-words sm:basis-auto"
               >
-                {e.title}
+                {Checks.shown_title(e)}
                 <.system_badge id={"check-system-badge-#{@dom}-#{e.key}"} mode={e.mode} />
               </div>
             <% end %>

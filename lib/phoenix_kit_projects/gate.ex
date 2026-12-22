@@ -215,6 +215,7 @@ defmodule PhoenixKitProjects.Gate do
         assignment_uuid: check.assignment_uuid,
         mode: check.mode,
         check_key: check.check_key,
+        params: check.params,
         hint_code: check.system_hint,
         check_state: check_state(check)
       }

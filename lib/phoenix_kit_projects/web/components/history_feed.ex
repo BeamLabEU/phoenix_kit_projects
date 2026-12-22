@@ -278,19 +278,19 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   # The system's own tick and the one a person takes back from it (V32): the
   # line says who did it, since no person is named.
   defp compact_activity("projects.check_ticked", %{meta: %{"via" => "system"}} = e),
-    do: gettext("The system ticked “%{what}”", what: e.meta["title"] || "")
+    do: gettext("The system ticked “%{what}”", what: check_title(e.meta))
 
   defp compact_activity("projects.check_unticked", %{meta: %{"via" => "system"}} = e),
-    do: gettext("The system took back the tick of “%{what}”", what: e.meta["title"] || "")
+    do: gettext("The system took back the tick of “%{what}”", what: check_title(e.meta))
 
   defp compact_activity("projects.check_unticked", %{meta: %{"via" => "manual_override"}} = e),
-    do: gettext("took back the system's tick of “%{what}”", what: e.meta["title"] || "")
+    do: gettext("took back the system's tick of “%{what}”", what: check_title(e.meta))
 
   defp compact_activity("projects.check_ticked", e),
-    do: gettext("ticked “%{what}”", what: e.meta["title"] || "")
+    do: gettext("ticked “%{what}”", what: check_title(e.meta))
 
   defp compact_activity("projects.check_unticked", e),
-    do: gettext("unticked “%{what}”", what: e.meta["title"] || "")
+    do: gettext("unticked “%{what}”", what: check_title(e.meta))
 
   defp compact_activity("projects.checks_changed", _), do: gettext("changed the conditions")
 
@@ -402,19 +402,19 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp activity_sentence("projects.assignment_removed", _), do: gettext("removed the task")
 
   defp activity_sentence("projects.check_ticked", %{meta: %{"via" => "system"}} = e),
-    do: gettext("The system ticked “%{what}” on", what: e.meta["title"] || "")
+    do: gettext("The system ticked “%{what}” on", what: check_title(e.meta))
 
   defp activity_sentence("projects.check_unticked", %{meta: %{"via" => "system"}} = e),
-    do: gettext("The system took back the tick of “%{what}” on", what: e.meta["title"] || "")
+    do: gettext("The system took back the tick of “%{what}” on", what: check_title(e.meta))
 
   defp activity_sentence("projects.check_unticked", %{meta: %{"via" => "manual_override"}} = e),
-    do: gettext("took back the system's tick of “%{what}” on", what: e.meta["title"] || "")
+    do: gettext("took back the system's tick of “%{what}” on", what: check_title(e.meta))
 
   defp activity_sentence("projects.check_ticked", e),
-    do: gettext("ticked “%{what}” on", what: e.meta["title"] || "")
+    do: gettext("ticked “%{what}” on", what: check_title(e.meta))
 
   defp activity_sentence("projects.check_unticked", e),
-    do: gettext("unticked “%{what}” on", what: e.meta["title"] || "")
+    do: gettext("unticked “%{what}” on", what: check_title(e.meta))
 
   defp activity_sentence("projects.checks_changed", _), do: gettext("changed the conditions of")
 
@@ -770,4 +770,18 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp tone(%{action: "projects.assignment_ready"}), do: "bg-primary/15 text-primary"
   defp tone(%{action: "projects.assignment_made_ready"}), do: "bg-info/15 text-info"
   defp tone(_), do: "bg-base-200 text-base-content/70"
+
+  @doc false
+  # A system condition's words in the reader's language, where the line
+  # kept which check it was (lines written before that keep their title).
+  def check_title(%{"check_key" => key} = meta) when is_binary(key) do
+    PhoenixKitProjects.Checks.shown_title(%{
+      mode: "system",
+      check_key: key,
+      params: meta["params"],
+      title: meta["title"] || ""
+    })
+  end
+
+  def check_title(meta), do: meta["title"] || ""
 end

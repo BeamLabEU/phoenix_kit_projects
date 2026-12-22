@@ -1200,6 +1200,29 @@ defmodule PhoenixKitProjects.Checks do
   def preview_title(_check_key, _params), do: nil
 
   @doc """
+  The title a reader is shown: of a condition the system answers, made from
+  its check and `params` in the reader's language (the stored words are in
+  whoever added it's); of any other, and when the check is not declared or
+  cannot say, the stored title.
+  """
+  @spec shown_title(map()) :: String.t() | nil
+  def shown_title(%{title: stored} = check) do
+    with mode when mode not in [nil, "manual"] <- Map.get(check, :mode),
+         key when is_binary(key) <- Map.get(check, :check_key),
+         {:ok, template} <- CheckCatalog.title_template(key) do
+      template
+      |> fill(Map.merge(default_params(key), Map.get(check, :params) || %{}))
+      |> String.slice(0, AssignmentCheck.title_max())
+    else
+      _ -> stored
+    end
+  rescue
+    _ -> stored
+  catch
+    _kind, _reason -> stored
+  end
+
+  @doc """
   The params a new condition of `check_key` starts with: each declared param
   at its default — or, where it declares none, at what the editor's box shows
   first (a select's first option, an empty text, a number's lowest value).
@@ -1256,6 +1279,12 @@ defmodule PhoenixKitProjects.Checks do
     %{project_uuid: row.project_uuid, task: row |> repo().preload(:task) |> Assignment.label()}
   end
 
+  # What a history line needs to title a system condition for its reader.
+  defp check_meta(%{check_key: key} = check) when is_binary(key),
+    do: %{"check_key" => key, "params" => check.params}
+
+  defp check_meta(_check), do: %{}
+
   defp log_tick(mode, check, meta, opts) do
     action = if mode == :tick, do: "projects.check_ticked", else: "projects.check_unticked"
     via = if mode == :clear_system, do: "manual_override"
@@ -1273,6 +1302,7 @@ defmodule PhoenixKitProjects.Checks do
           "phase" => check.phase,
           "title" => check.title
         }
+        |> Map.merge(check_meta(check))
         |> via(via, Keyword.get(opts, :key_uuid))
     )
 
@@ -1929,14 +1959,16 @@ defmodule PhoenixKitProjects.Checks do
         resource_type: "assignment",
         resource_uuid: updated.assignment_uuid,
         tell: false,
-        metadata: %{
-          "task" => Assignment.label(Map.fetch!(rows, row.uuid)),
-          "project_uuid" => row.project_uuid,
-          "check_uuid" => check.uuid,
-          "phase" => check.phase,
-          "title" => check.title,
-          "via" => "system"
-        }
+        metadata:
+          %{
+            "task" => Assignment.label(Map.fetch!(rows, row.uuid)),
+            "project_uuid" => row.project_uuid,
+            "check_uuid" => check.uuid,
+            "phase" => check.phase,
+            "title" => check.title,
+            "via" => "system"
+          }
+          |> Map.merge(check_meta(check))
       )
     end
 

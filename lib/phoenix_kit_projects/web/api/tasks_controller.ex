@@ -1177,7 +1177,7 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
             Json.error_body(
               409,
               "refused",
-              Projects.refusal_text(reasons, :unrestricted, hints: false),
+              Projects.refusal_text(reasons, :unrestricted, hints: false, localize: false),
               %{reasons: Json.refusal_reasons(reasons)}
             )
 

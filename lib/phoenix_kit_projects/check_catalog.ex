@@ -441,6 +441,25 @@ defmodule PhoenixKitProjects.CheckCatalog do
     {:ok, %{title: title, params: params}}
   end
 
+  @doc false
+  # The title of the check `key` in the reader's language, its `%{param}`
+  # holes unfilled; `:error` when the check is not declared or its
+  # translation failed (the caller then keeps what was stored).
+  def title_template(key) when is_binary(key) do
+    case override() do
+      nil ->
+        with check when not is_nil(check) <- get(key),
+             {%{title: title}, false} <- localize(check) do
+          {:ok, title}
+        else
+          _ -> :error
+        end
+
+      mod ->
+        with {:ok, %{title: title}} <- mod.describe(key), do: {:ok, title}
+    end
+  end
+
   defp override, do: Application.get_env(:phoenix_kit_projects, :check_catalog)
 
   # ── Translating a check's texts ─────────────────────────────────────

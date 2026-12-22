@@ -6540,12 +6540,20 @@ defmodule PhoenixKitProjects.Projects do
   A condition the system answers says why it is still open, in the host's own
   words (`CheckCatalog.reason_text/1`, in the locale of the calling process);
   `hints: false` leaves that out — the API gives the code and no text.
+
+  The names are said in the reader's language (`localize_refusals/1`);
+  `localize: false` keeps the stored ones, as the API does.
   """
   @spec refusal_text([Gate.reason()], term(), keyword()) :: String.t()
   def refusal_text(reasons, viewer, opts \\ []) when is_list(reasons) do
     hints? = Keyword.get(opts, :hints, true)
 
-    {checks, order} = reasons |> mask_refusals(viewer) |> Enum.split_with(&(&1.kind == :check))
+    reasons = mask_refusals(reasons, viewer)
+
+    reasons =
+      if Keyword.get(opts, :localize, true), do: localize_refusals(reasons), else: reasons
+
+    {checks, order} = Enum.split_with(reasons, &(&1.kind == :check))
     {hidden, order} = Enum.split_with(order, &Map.get(&1, :hidden, false))
     # A person cannot tick a condition the system answers: it is told what it
     # waits for, not to tick it.
@@ -6566,6 +6574,37 @@ defmodule PhoenixKitProjects.Projects do
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" ")
+  end
+
+  @doc """
+  The reasons with their words in the calling process's language: an open
+  row's `label` from its task's or sub-project's translations (one read for
+  all of them), a system condition's `title` from its check
+  (`Checks.shown_title/1`). A masked reason (no uuid) stays as it is.
+  """
+  @spec localize_refusals([map()]) :: [map()]
+  def localize_refusals(reasons) when is_list(reasons) do
+    lang = PhoenixKitProjects.L10n.current_content_lang()
+    labels = refusal_labels(for(%{kind: :order, uuid: uuid} <- reasons, do: uuid), lang)
+
+    Enum.map(reasons, fn
+      %{kind: :order, uuid: uuid} = reason ->
+        %{reason | label: labels[uuid] || reason.label}
+
+      %{kind: :check} = reason ->
+        %{reason | title: PhoenixKitProjects.Checks.shown_title(reason)}
+
+      reason ->
+        reason
+    end)
+  end
+
+  defp refusal_labels([], _lang), do: %{}
+
+  defp refusal_labels(uuids, lang) do
+    from(a in Assignment, where: a.uuid in ^uuids, preload: [:task, :child_project])
+    |> repo().all()
+    |> Map.new(&{&1.uuid, Assignment.label(&1, lang)})
   end
 
   @doc """

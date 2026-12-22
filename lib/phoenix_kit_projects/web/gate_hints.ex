@@ -132,6 +132,15 @@ defmodule PhoenixKitProjects.Web.GateHints do
   defp render(reasons, project, rows, scope) do
     all = reasons |> Map.values() |> Enum.flat_map(&Map.values/1) |> List.flatten()
     open = Projects.open_projects(all, scope)
+    # The words of every reason in the viewer's language, read once.
+    words = all |> Projects.localize_refusals() |> Map.new(&{reason_id(&1), &1})
+
+    reasons =
+      Map.new(reasons, fn {uuid, steps} ->
+        {uuid,
+         Map.new(steps, fn {step, list} -> {step, Enum.map(list, &words[reason_id(&1)])} end)}
+      end)
+
     parent_auto? = Outline.parent_auto?(project)
     by_parent = Enum.group_by(rows, & &1.parent_uuid)
     rows_by_uuid = Map.new(rows, &{&1.uuid, &1})
@@ -154,6 +163,8 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
     %{rows: texts, parents: parents}
   end
+
+  defp reason_id(%{kind: kind, uuid: uuid}), do: {kind, uuid}
 
   defp hint(reasons, %Project{uuid: project_uuid}, open),
     do: %{text: caption(reasons, open), disabled?: Enum.any?(reasons, &own?(&1, project_uuid))}
