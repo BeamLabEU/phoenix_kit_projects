@@ -1360,8 +1360,15 @@ agreed on is what is built, and where they corrected it is marked.
   is no change. `Web.Mentions` replaces `use PhoenixKit.Mentions.Live` in
   the two forms: the same typeahead, but a picked project or task inserts
   `#KEY-42`. Neither direction asks who is looking — see the moduledoc for
-  why that leaks nothing. A comment typed in the comments module's own box
-  does not pass through here and keeps the long token.
+  why that leaks nothing. The comments module's box does the same through
+  its `text_transform` attr (comments ≥ the release carrying it; an older
+  one ignores the attr and keeps the long token): every thread this module
+  embeds, except the public portal's, passes `&RefText.comment_text/2`
+  (`:write` expands, `:edit` collapses the edit box and a `#` picked in the
+  rich editor; a pick in the plain textarea still inserts the token, which is
+  stored as is). The reopen reason and the hand-off notes the page writes
+  through `create_comment/4` (and the API's reopen reason) are expanded
+  where they are written.
 - **One key per project, sub-projects included** (all four seats): a
   sub-project can be moved out or under another project, and its refs must
   not change when it does. A sub-project's row on the parent's list is

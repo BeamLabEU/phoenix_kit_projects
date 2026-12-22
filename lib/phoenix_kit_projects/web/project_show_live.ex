@@ -2218,7 +2218,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           {:ok, _},
           "assignment"
           |> PhoenixKitComments.create_comment(a.uuid, actor, %{
-            content: note,
+            content: PhoenixKitProjects.RefText.expand(note),
             metadata: %{"handoff_note" => true}
           })
           |> notify_mentions(actor)
@@ -2431,7 +2431,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             {:ok, _},
             "assignment"
             |> PhoenixKitComments.create_comment(uuid, actor, %{
-              content: text,
+              content: PhoenixKitProjects.RefText.expand(text),
               metadata: %{"handoff_note" => true}
             })
             |> notify_mentions(actor)
@@ -3397,6 +3397,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             <.live_component
               module={PhoenixKitComments.Web.CommentsComponent}
               id={"side-panel-comments-#{@project.uuid}"}
+              text_transform={&PhoenixKitProjects.RefText.comment_text/2}
               composer_start_open={true}
               resource_type="project"
               resource_uuid={@project.uuid}
@@ -5320,7 +5321,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          ) do
       case "assignment"
            |> PhoenixKitComments.create_comment(a.uuid, actor, %{
-             content: reason,
+             content: PhoenixKitProjects.RefText.expand(reason),
              metadata: %{"reopen_reason" => true}
            })
            |> notify_mentions(actor) do
@@ -8260,6 +8261,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <.live_component
             module={PhoenixKitComments.Web.CommentsComponent}
             id={"comments-tab-project-#{@project.uuid}"}
+            text_transform={&PhoenixKitProjects.RefText.comment_text/2}
             composer_start_open={true}
             resource_type="project"
             resource_uuid={@project.uuid}

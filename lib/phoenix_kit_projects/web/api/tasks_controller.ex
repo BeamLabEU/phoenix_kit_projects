@@ -1222,7 +1222,7 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
     if is_binary(person) and PhoenixKitProjects.Extensions.enabled?(a.project_uuid, "discussions") and
          Code.ensure_loaded?(PhoenixKitComments) and PhoenixKitComments.enabled?() do
       PhoenixKitComments.create_comment("assignment", a.uuid, person, %{
-        content: reason,
+        content: PhoenixKitProjects.RefText.expand(reason),
         metadata: %{"reopen_reason" => true},
         attribution: %{mode: "personal", label: key.name}
       })
