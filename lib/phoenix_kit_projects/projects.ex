@@ -6585,11 +6585,20 @@ defmodule PhoenixKitProjects.Projects do
   @spec localize_refusals([map()]) :: [map()]
   def localize_refusals(reasons) when is_list(reasons) do
     lang = PhoenixKitProjects.L10n.current_content_lang()
-    labels = refusal_labels(for(%{kind: :order, uuid: uuid} <- reasons, do: uuid), lang)
+
+    labels =
+      refusal_labels(
+        for(
+          %{kind: :order, uuid: uuid} <- reasons,
+          match?({:ok, _}, Ecto.UUID.cast(uuid)),
+          do: uuid
+        ),
+        lang
+      )
 
     Enum.map(reasons, fn
-      %{kind: :order, uuid: uuid} = reason ->
-        %{reason | label: labels[uuid] || reason.label}
+      %{kind: :order, uuid: uuid, label: label} = reason ->
+        %{reason | label: labels[uuid] || label}
 
       %{kind: :check} = reason ->
         %{reason | title: PhoenixKitProjects.Checks.shown_title(reason)}
@@ -6605,6 +6614,9 @@ defmodule PhoenixKitProjects.Projects do
     from(a in Assignment, where: a.uuid in ^uuids, preload: [:task, :child_project])
     |> repo().all()
     |> Map.new(&{&1.uuid, Assignment.label(&1, lang)})
+  rescue
+    # A refusal is still said, with the stored names.
+    _ -> %{}
   end
 
   @doc """

@@ -11866,8 +11866,8 @@ msgstr "Przypisane osoby mogą otwierać i wykonywać swoje zadania"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Note (optional)"
-msgstr "Notatka (opcjonalnie)"
+msgid "Short note"
+msgstr "Krótka notatka"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

@@ -11802,8 +11802,8 @@ msgstr "Täitjad saavad avada ja oma ülesandeid teha"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Note (optional)"
-msgstr "Märkus (valikuline)"
+msgid "Short note"
+msgstr "Lühike märkus"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

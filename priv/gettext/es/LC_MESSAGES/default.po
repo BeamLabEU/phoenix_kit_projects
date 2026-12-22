@@ -11802,8 +11802,8 @@ msgstr "Los asignados pueden abrir y trabajar en sus tareas"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Note (optional)"
-msgstr "Nota (opcional)"
+msgid "Short note"
+msgstr "Nota breve"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

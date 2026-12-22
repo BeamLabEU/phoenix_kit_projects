@@ -11802,8 +11802,8 @@ msgstr "Zugewiesene können öffnen und ihre Aufgaben bearbeiten"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Note (optional)"
-msgstr "Notiz (optional)"
+msgid "Short note"
+msgstr "Kurze Notiz"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

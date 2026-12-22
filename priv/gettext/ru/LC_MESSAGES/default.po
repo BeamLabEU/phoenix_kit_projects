@@ -11866,8 +11866,8 @@ msgstr "Исполнители могут открывать и вести св�
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Note (optional)"
-msgstr "Заметка (необязательно)"
+msgid "Short note"
+msgstr "Краткая заметка"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

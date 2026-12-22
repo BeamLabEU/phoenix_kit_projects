@@ -9150,8 +9150,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             maxlength="2000"
             autocomplete="off"
             class="input input-bordered w-full max-sm:min-h-11"
-            aria-label={gettext("Note (optional)")}
-            placeholder={gettext("Note (optional)")}
+            aria-label={gettext("Short note")}
+            placeholder={gettext("Short note")}
           />
           <% available = for a <- next_rows, next_up_release?(@next_up, a), do: Assignment.label(a, L10n.current_content_lang()) %>
           <p

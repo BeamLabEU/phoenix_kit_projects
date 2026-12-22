@@ -11802,8 +11802,8 @@ msgstr "Les personnes assignées peuvent ouvrir et traiter leurs tâches"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Note (optional)"
-msgstr "Note (facultative)"
+msgid "Short note"
+msgstr "Courte note"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

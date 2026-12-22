@@ -11799,7 +11799,7 @@ msgstr ""
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Note (optional)"
+msgid "Short note"
 msgstr ""
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex

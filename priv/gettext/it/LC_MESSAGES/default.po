@@ -11802,8 +11802,8 @@ msgstr "Gli assegnatari possono aprire e svolgere le proprie attività"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Note (optional)"
-msgstr "Nota (facoltativa)"
+msgid "Short note"
+msgstr "Breve nota"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
