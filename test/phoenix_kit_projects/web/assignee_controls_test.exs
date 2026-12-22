@@ -203,6 +203,8 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
       assert has_element?(lv, "[phx-value-event=remove_dependency]")
       refute has_element?(lv, "[phx-value-event=remove_assignment]")
       refute has_element?(lv, "[phx-value-event=archive_project]")
+      # Reading the roster stays with a role, whoever manages it.
+      assert has_element?(lv, "a[href$='/members']")
     end
   end
 

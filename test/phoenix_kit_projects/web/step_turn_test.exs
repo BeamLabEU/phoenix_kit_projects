@@ -15,7 +15,7 @@ defmodule PhoenixKitProjects.Web.StepTurnTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{ApiKeys, Projects}
+  alias PhoenixKitProjects.{ApiKeys, Members, Projects}
   alias PhoenixKitProjects.Test.Repo
 
   defp step!(project, title, person, status),
@@ -249,6 +249,84 @@ defmodule PhoenixKitProjects.Web.StepTurnTest do
       assert status(late) == "todo"
       assert [notice] = notices(ctx.c)
       assert notice.metadata["note"] == "Key is under the mat"
+    end
+  end
+
+  # Someone with a role in the block only: no dialog about the parent's rows
+  # ever opens for them, so what follows the block is released at once.
+  test "the Done's comment reaches the step that follows the block in another project", ctx0 do
+    ctx = route(ctx0)
+    member = user!("member")
+    {:ok, _} = Members.add_member(ctx.block, member.uuid, role: "member")
+
+    conn =
+      put_test_scope(ctx0.conn, fake_scope(user_uuid: member.uuid, permissions: [], roles: []))
+
+    {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.block.uuid}")
+    render_click(lv, "complete", %{"uuid" => ctx.s1.uuid})
+    # Closed by someone else while the dialog stands: this Done now ends the block.
+    finish!(ctx.s2)
+    confirm(lv, ctx.s1, %{"done_note" => "Key is under the mat"})
+
+    assert status(ctx.tail) == "todo"
+    assert [notice] = notices(ctx.c)
+    assert notice.metadata["note"] == "Key is under the mat"
+  end
+
+  test "and the first step of a block that follows the block", ctx0 do
+    ctx = route(ctx0)
+    {after_a, after_link} = subproject!(ctx.root, "B")
+    b1 = step!(after_a, "b1", ctx.a, "waiting")
+    {:ok, _} = Projects.add_dependency(after_link.uuid, ctx.link.uuid)
+    member = user!("member")
+    {:ok, _} = Members.add_member(ctx.block, member.uuid, role: "member")
+
+    conn =
+      put_test_scope(ctx0.conn, fake_scope(user_uuid: member.uuid, permissions: [], roles: []))
+
+    {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.block.uuid}")
+    render_click(lv, "complete", %{"uuid" => ctx.s1.uuid})
+    finish!(ctx.s2)
+    confirm(lv, ctx.s1, %{"done_note" => "Key is under the mat"})
+
+    assert status(b1) == "todo"
+    assert Enum.any?(notices(ctx.a), &(&1.metadata["note"] == "Key is under the mat"))
+  end
+
+  describe "a block a person holds" do
+    setup context, do: route(context)
+
+    test "a step closed inside it releases and tells nobody", ctx do
+      {:ok, _} = Projects.update_assignment_status(ctx.link, %{status: "waiting"})
+
+      close(:write, ctx, ctx.s1)
+
+      assert status(ctx.s2) == "waiting"
+      assert notices(ctx.b) == []
+    end
+
+    test "nor inside a block within it", ctx do
+      {inner, inner_link} = subproject!(ctx.block, "B")
+      i1 = step!(inner, "i1", ctx.a, "todo")
+      i2 = inner |> step!("i2", ctx.b, "waiting") |> after!(i1)
+      {:ok, _} = Projects.update_assignment_status(ctx.link, %{status: "waiting"})
+      assert status(inner_link) == "todo"
+
+      close(:write, ctx, i1)
+
+      assert status(i2) == "waiting"
+    end
+
+    test "a block within it that comes due is not opened", ctx do
+      {inner, inner_link} = subproject!(ctx.block, "B")
+      i1 = step!(inner, "i1", ctx.c, "waiting")
+      after!(inner_link, ctx.s1)
+      {:ok, _} = Projects.update_assignment_status(ctx.link, %{status: "waiting"})
+
+      close(:write, ctx, ctx.s1)
+
+      assert status(i1) == "waiting"
+      assert notices(ctx.c) == []
     end
   end
 

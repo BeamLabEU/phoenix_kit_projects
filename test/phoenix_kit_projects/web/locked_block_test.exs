@@ -8,7 +8,7 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
 
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.Projects
+  alias PhoenixKitProjects.{Members, Projects}
 
   setup %{conn: conn} do
     PhoenixKitProjects.Extensions.Registry.refresh()
@@ -31,6 +31,8 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
       conn: put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid)),
       route: route,
       x: x,
+      one: one,
+      two: two,
       one_link: one_link,
       two_link: two_link,
       inner_link: inner_link
@@ -80,6 +82,72 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
              lv,
              "#board-column-waiting-#{ctx.route.uuid} #board-card-#{ctx.two_link.uuid}"
            )
+  end
+
+  defp drop(lv, link, column, order),
+    do:
+      render_hook(lv, "board_move", %{
+        "moved_id" => link.uuid,
+        "status" => column,
+        "ordered_ids" => Enum.map(order, & &1.uuid)
+      })
+
+  defp board(ctx) do
+    lv = page(ctx)
+    render_click(lv, "switch_tab", %{"tab" => "board"})
+    lv
+  end
+
+  defp stored(link), do: Projects.get_assignment(link.uuid)
+
+  test "reordering a held block's card writes no status", ctx do
+    # A second held block, so the column has an order to change.
+    {three, three_link} = subproject!(ctx.route, "Three")
+    task!(three, "t")
+    {:ok, _} = Projects.add_dependency(three_link.uuid, ctx.one_link.uuid)
+    lv = board(ctx)
+
+    html = drop(lv, ctx.two_link, "waiting", [three_link, ctx.two_link])
+
+    assert stored(ctx.two_link).status == "todo"
+    assert stored(three_link).position < stored(ctx.two_link).position
+    refute html =~ "This task cannot move there."
+    refute_push_event(lv, "pkp-board:revert", %{})
+  end
+
+  test "a held card dragged to \"Can be started\" goes back and says why", ctx do
+    lv = board(ctx)
+
+    html = drop(lv, ctx.two_link, "todo", [ctx.two_link])
+
+    assert stored(ctx.two_link).status == "todo"
+    assert html =~ "Close these first: One"
+    assert_push_event(lv, "pkp-board:revert", %{})
+  end
+
+  test "what it waits for is said in the reader's language", ctx do
+    {:ok, _} =
+      Projects.update_project(ctx.one, %{"translations" => %{"et" => %{"name" => "Üks"}}})
+
+    {:ok, lv, _} =
+      live(with_request_locale(ctx.conn, "et"), "/en/admin/projects/#{ctx.route.uuid}")
+
+    assert has_element?(lv, "#block-waits-#{ctx.two_link.uuid}", "Üks")
+  end
+
+  test "a name in a project the viewer cannot open is not said", ctx do
+    flag!(ctx.route)
+    member = user!("member")
+    {:ok, _} = Members.add_member(ctx.two, member.uuid, role: "member")
+
+    conn =
+      put_test_scope(ctx.conn, fake_scope(user_uuid: member.uuid, permissions: [], roles: []))
+
+    {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.two.uuid}")
+
+    waits = lv |> element("#block-waits-#{ctx.inner_link.uuid}") |> render()
+    assert waits =~ "outside this project"
+    refute waits =~ "One"
   end
 
   test "once its predecessor is done it can be started", ctx do

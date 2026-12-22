@@ -1377,7 +1377,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             label={gettext("Edit")}
           />
           <.smart_menu_link
-            :if={not @is_template and offer?(@rights, @project.uuid, :manage_members)}
+            :if={not @is_template and not @assignee_only}
             navigate={Paths.members(@project.uuid)}
             emit={{PhoenixKitProjects.Web.ProjectMembersLive, %{"id" => @project.uuid}}}
             embed_mode={@embed_mode}
@@ -4075,8 +4075,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   # The block rows on the page that read "can be started" while the strict
-  # order holds them: `%{uuid => what they wait on}`. Display only; the
-  # stored status is not touched.
+  # order holds them: `%{uuid => %{reasons, caption}}`. Display only; the
+  # stored status is not touched. The caption names what a viewer may open,
+  # in their language, as a held step's does.
   defp load_locked_blocks(%{assigns: %{project: %{is_template: true}}} = socket),
     do: assign(socket, locked_blocks: %{})
 
@@ -4097,8 +4098,27 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           Map.merge(acc, Order.blockers(rows, ctx))
       end
 
-    assign(socket, locked_blocks: locked)
+    assign(socket, locked_blocks: held_captions(socket, locked))
   end
+
+  defp held_captions(_socket, locked) when map_size(locked) == 0, do: %{}
+
+  defp held_captions(socket, locked) do
+    reasons = Map.new(locked, fn {uuid, rows} -> {uuid, Enum.map(rows, &order_reason/1)} end)
+
+    open =
+      reasons
+      |> Map.values()
+      |> Enum.concat()
+      |> Projects.open_projects(socket.assigns[:phoenix_kit_current_scope])
+
+    Map.new(reasons, fn {uuid, list} ->
+      caption = list |> Projects.localize_refusals() |> GateHints.caption(open)
+      {uuid, %{reasons: list, caption: caption}}
+    end)
+  end
+
+  defp order_reason(blocker), do: Map.put(blocker, :kind, :order)
 
   # The status a row reads as.
   defp read_status(locked, %{uuid: uuid, status: status}),
@@ -4106,19 +4126,17 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # What a held block waits for, as a held step's button says it.
   attr(:uuid, :string, required: true)
-  attr(:blockers, :list, required: true)
+  attr(:held, :map, default: nil)
 
   defp block_waits(assigns) do
     ~H"""
     <span
-      :if={@blockers != []}
+      :if={@held}
       id={"block-waits-#{@uuid}"}
       class="inline-flex max-w-full items-start gap-1 text-warning max-sm:basis-full"
     >
       <.icon name="hero-lock-closed" class="w-3.5 h-3.5 shrink-0 mt-px" />
-      <span class="min-w-0 [overflow-wrap:anywhere]">
-        {gettext("waiting for: %{list}", list: Enum.map_join(@blockers, ", ", &(&1.label || "?")))}
-      </span>
+      <span class="min-w-0 [overflow-wrap:anywhere]">{@held.caption}</span>
     </span>
     """
   end
@@ -4696,11 +4714,25 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         Projects.collect_finished_subprojects(fn -> gated_handle_event(event, params, socket) end)
       end)
 
+    held = with_done_note(held, event, params)
+
     case reply do
       {:noreply, socket} -> {:noreply, after_step(socket, finished, held)}
       {:reply, map, socket} -> {:reply, map, after_step(socket, finished, held)}
     end
   end
+
+  # The comment typed in the Done dialog goes to whatever that Done let go,
+  # in whichever project: the block's own write, and the completion that
+  # follows it.
+  defp with_done_note(held, "next_up_confirm", params) do
+    case done_note(params) do
+      "" -> held
+      note -> Enum.map(held, &Map.put(&1, :note, note))
+    end
+  end
+
+  defp with_done_note(held, _event, _params), do: held
 
   # What became ready with this step goes on at once, unless the dialog this
   # step opens asks about it. A waiting row asked about simply stays so. A
@@ -5051,13 +5083,23 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # was dropped, or a dialog asks about it first (the release, next up, the
   # subtasks question), or the step refused or did nothing — a waiting
   # sub-project row has no "reopen" — and the card goes back.
-  defp board_outcome(socket, uuid, to) do
+  defp board_outcome(socket, uuid, to, held?) do
     cond do
       board_pending_uuid(socket.assigns) == uuid -> :pending
-      match?(%Assignment{status: ^to}, scoped_assignment(socket, uuid)) -> :ok
+      landed?(socket, scoped_assignment(socket, uuid), to, held?) -> :ok
       true -> :error
     end
   end
+
+  defp landed?(_socket, nil, _to, _held?), do: false
+
+  # A held card was only ever written nothing: it is where it was dropped
+  # only in the column it reads as. Any other may have just been written
+  # into `to`, whatever the order now holds it as.
+  defp landed?(socket, row, to, held?),
+    do:
+      read_status(socket.assigns.locked_blocks, row) == to or
+        (not held? and row.status == to)
 
   # A drop that did not land: the card goes back where it was picked up.
   # The client moved it already, and the reload alone cannot undo that —
@@ -5111,14 +5153,20 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         # Only where the status popup would let it go: a sub-project that
         # follows its tasks is released or held back by hand, the rest is
         # its tasks' doing.
+        # A held block stands in the column it reads as, not in its stored
+        # status's: dropped there it is only reordered, and it does not
+        # leave that column by being dragged.
+        held = Map.get(socket.assigns.locked_blocks, assignment.uuid)
+
         socket =
           cond do
-            assignment.status == status -> socket
+            read_status(socket.assigns.locked_blocks, assignment) == status -> socket
+            held -> put_flash(socket, :error, refusal_text(socket, held.reasons))
             status not in status_choices(socket, assignment) -> socket
             true -> delegate_board_move(socket, assignment, status)
           end
 
-        case board_outcome(socket, uuid, status) do
+        case board_outcome(socket, uuid, status, held != nil) do
           :ok ->
             # Then WHERE it was dropped. The card landing somewhere other
             # than where it was let go reads as a bug, whatever the data
@@ -8852,7 +8900,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                         <span class="contents" data-row-status>
                           <.row_status a={a} shown={read_status(@locked_blocks, a)} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
                         </span>
-                        <.block_waits uuid={a.uuid} blockers={Map.get(@locked_blocks, a.uuid, [])} />
+                        <.block_waits uuid={a.uuid} held={@locked_blocks[a.uuid]} />
                         <.row_action a={a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
                         <span class="badge badge-secondary badge-sm gap-1 shrink-0">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
