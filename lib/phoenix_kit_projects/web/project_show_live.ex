@@ -5599,6 +5599,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            |> load_movable()
            |> load_checks()
            |> load_gate_hints()
+           |> load_floor_moves()
            |> load_ledger()}
         end
 

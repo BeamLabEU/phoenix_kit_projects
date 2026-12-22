@@ -171,6 +171,18 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
       end
     end
 
+    test "a manager keeps them inside a block they open", %{conn: conn} do
+      ctx = tree()
+      {:ok, _} = Members.add_member(ctx.route, ctx.user.uuid, role: "manager")
+      {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "manager")
+      lv = open(assignee(conn, ctx), ctx.route, ctx.block_link)
+
+      assert has_element?(
+               lv,
+               "#assignment-menu-#{ctx.others.uuid} [phx-value-event=remove_assignment]"
+             )
+    end
+
     test "a member keeps the actions their role has, and only those", %{conn: conn} do
       ctx = tree()
       {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
