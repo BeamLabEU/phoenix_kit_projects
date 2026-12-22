@@ -318,7 +318,7 @@ defmodule PhoenixKitProjects.Notices do
               # otherwise be the sender's (the dialect of their page).
               "notification_text" => line(action, subject, actor, meta, lang),
               "notification_icon" => icon(action),
-              "notification_link" => host_link(subject, link(action, subject, meta)),
+              "notification_link" => host_link(subject, link(action, subject, meta), lang),
               # Item 20 (2026-11-20): the email's subject and Telegram's
               # first line, and the button's label. A label, never a
               # sentence built from pieces.
@@ -806,29 +806,58 @@ defmodule PhoenixKitProjects.Notices do
   defp link(action, subject, _meta), do: link(action, subject)
 
   # The host's own page for this notice, else `fallback` (`notice_path/2`'s
-  # contract). Asked in a process of its own, so a slow or broken host costs
-  # the notice nothing but the wait.
+  # contract). Asked in the reader's language, in a process of its own that
+  # is NOT linked to this one: a slow or broken host, its own linked
+  # processes included, costs the notice nothing but the wait.
   @notice_path :phoenix_kit_project_notice_path
   @notice_path_wait 1_000
 
-  defp host_link(subject, fallback) do
+  defp host_link(subject, fallback, lang) do
     case Enum.filter(Registry.config_providers(), &function_exported?(&1, @notice_path, 2)) do
       [] -> fallback
-      providers -> ask_hosts(providers, subject, fallback)
+      providers -> ask_hosts(providers, subject, fallback, lang)
     end
   end
 
-  defp ask_hosts(providers, subject, fallback) do
-    task = Task.async(fn -> first_path(providers, subject) end)
+  defp ask_hosts(providers, subject, fallback, lang) do
+    writer = self()
+    callers = [writer | Process.get(:"$callers", [])]
+    answer = make_ref()
 
-    case Task.yield(task, @notice_path_wait) || Task.shutdown(task, :brutal_kill) do
-      {:ok, path} -> if local_path?(path), do: path, else: fallback
-      _ -> fallback
+    {pid, monitor} =
+      spawn_monitor(fn ->
+        Process.put(:"$callers", callers)
+        path = RecipientLocale.in_locale(lang, fn -> first_path(providers, subject) end)
+        send(writer, {answer, path})
+      end)
+
+    receive do
+      {^answer, path} ->
+        Process.demonitor(monitor, [:flush])
+        if local_path?(path), do: path, else: fallback
+
+      {:DOWN, ^monitor, :process, _, _} ->
+        fallback
+    after
+      @notice_path_wait ->
+        Process.exit(pid, :kill)
+
+        receive do
+          {:DOWN, ^monitor, :process, _, _} -> :ok
+        end
+
+        # An answer sent just before the kill must not stay in the mailbox.
+        receive do
+          {^answer, _late} -> :ok
+        after
+          0 -> :ok
+        end
+
+        fallback
     end
   end
 
   # The first answer that is not nil, a provider that fails passed over.
-  # Nothing gets out: the task is linked to the writer.
   defp first_path(providers, subject) do
     {root, assignment} = notice_subject(subject)
 

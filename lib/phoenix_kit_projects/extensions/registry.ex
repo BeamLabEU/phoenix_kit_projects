@@ -28,8 +28,9 @@ defmodule PhoenixKitProjects.Extensions.Registry do
   first provider to answer replaces the link of the notice, nothing else in
   it. The answer must be a path of this site (`/…`, not `//…`). No export,
   nil, a raise, an answer that takes longer than a second or anything else
-  leaves the module's own link. It is asked in a process of its own, once per
-  recipient.
+  leaves the module's own link. It is asked once per recipient, with the
+  recipient's Gettext locale set, in a process of its own that is not linked
+  to the writer.
 
   The catalog structure is memoized in `:persistent_term` (the dashboards
   Registry pattern). Module **enablement** and **permission** are re-checked

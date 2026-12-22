@@ -18,6 +18,8 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
       case Application.get_env(:phoenix_kit_projects, :test_notice_path) do
         :raise -> raise "no"
         :slow -> Process.sleep(2_000) && "/late"
+        :locale -> "/" <> Gettext.get_locale()
+        :linked_crash -> spawn_link(fn -> exit(:boom) end) && Process.sleep(500) && "/late"
         path -> path
       end
     end
@@ -74,6 +76,22 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
     assert_received {:asked, root, task}
     assert root == ctx.top.uuid
     assert task == ctx.mine.uuid
+  end
+
+  test "the path is asked in the reader's language", ctx do
+    Repo.update_all(
+      from(u in PhoenixKit.Users.Auth.User, where: u.uuid == ^ctx.user.uuid),
+      set: [custom_fields: %{"preferred_locale" => "et"}]
+    )
+
+    answer(:locale)
+    assert link(ctx, Projects.get_assignment(ctx.mine.uuid)) == "/et"
+  end
+
+  test "a process the host linked that crashes does not reach the writer", ctx do
+    own = own_link(ctx)
+    answer(:linked_crash)
+    assert link(ctx, Projects.get_assignment(ctx.mine.uuid)) == own
   end
 
   test "no provider leaves the module's link", ctx do

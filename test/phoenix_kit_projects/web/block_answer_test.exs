@@ -86,21 +86,25 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
       {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.one.uuid}")
       render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
       render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid})
-      Map.put(ctx, :lv, lv)
+      Map.merge(ctx, %{lv: lv, conn: conn})
     end
 
     test "nothing inside is released or told before the answer", ctx do
       assert status(ctx.one_link) == "done"
+      assert status(ctx.two_link) == "waiting"
       assert status(ctx.visit) == "waiting"
       assert notices(ctx.b) == []
+
+      # Nothing of any kind reaches the people inside.
+      refute Repo.exists?(
+               from(e in PhoenixKit.Activity.Entry, where: e.target_uuid == ^ctx.b.user_uuid)
+             )
     end
 
     test "Confirm opens it, the comment reaching the people inside", ctx do
-      render_submit(ctx.lv, "next_up_confirm", %{
-        "uuid" => ctx.one_link.uuid,
-        "notes" => %{ctx.two_link.uuid => "Gate code 4711"}
-      })
+      confirm(ctx.lv, ctx, "Gate code 4711")
 
+      assert status(ctx.two_link) == "todo"
       assert status(ctx.visit) == "todo"
       assert [notice] = notices(ctx.b)
       assert notice.metadata["note"] == "Gate code 4711"
@@ -115,11 +119,121 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
       assert notices(ctx.b) == []
     end
 
-    test "Cancel holds it", ctx do
+    test "Cancel leaves it waiting, to be released from the status menu", ctx do
       render_click(ctx.lv, "next_up_close", %{})
-
+      assert status(ctx.two_link) == "waiting"
       assert status(ctx.visit) == "waiting"
       assert notices(ctx.b) == []
+
+      release(ctx)
+    end
+
+    test "a reload leaves the same", ctx do
+      GenServer.stop(ctx.lv.pid)
+      {:ok, _lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.one.uuid}")
+      assert status(ctx.two_link) == "waiting"
+      assert notices(ctx.b) == []
+
+      release(ctx)
+    end
+
+    test "the predecessor reopened meanwhile: Confirm does not open it", ctx do
+      reopen!(ctx.x)
+      confirm(ctx.lv, ctx, "")
+
+      assert status(ctx.two_link) == "waiting"
+      assert status(ctx.visit) == "waiting"
+      assert notices(ctx.b) == []
+    end
+
+    for answer <- [:confirm, :cancel] do
+      test "a block already open is not held again (#{answer})", ctx do
+        confirm(ctx.lv, ctx, "")
+        assert status(ctx.visit) == "todo"
+        told = length(notices(ctx.b))
+
+        reopen!(ctx.x)
+        {:ok, lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.one.uuid}")
+        render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
+        render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid})
+
+        case unquote(answer) do
+          :confirm -> confirm(lv, ctx, "")
+          :cancel -> render_click(lv, "next_up_close", %{})
+        end
+
+        assert status(ctx.two_link) == "todo"
+        assert status(ctx.visit) == "todo"
+        assert length(notices(ctx.b)) == told
+      end
+    end
+  end
+
+  defp confirm(lv, ctx, note) do
+    render_submit(lv, "next_up_confirm", %{
+      "uuid" => ctx.one_link.uuid,
+      "notes" => %{ctx.two_link.uuid => note}
+    })
+  end
+
+  # From the route's page, as the status menu does it.
+  defp release(ctx) do
+    {:ok, lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.route.uuid}")
+
+    render_click(lv, "set_status", %{
+      "uuid" => ctx.two_link.uuid,
+      "status" => "todo",
+      "from" => "waiting"
+    })
+
+    # "Ready to start" asks first.
+    render_submit(lv, "next_up_confirm", %{
+      "uuid" => ctx.two_link.uuid,
+      "notes" => %{ctx.two_link.uuid => "Now"}
+    })
+
+    assert status(ctx.visit) == "todo"
+    assert [notice] = notices(ctx.b)
+    assert notice.metadata["note"] == "Now"
+  end
+
+  describe "a comment in the task's own Done dialog" do
+    setup :route
+
+    test "reaches the people in the block that follows it", %{conn: conn} = ctx do
+      y = step!(ctx.two, "y", ctx.a)
+      {inner, inner_link} = block!(ctx.two, "Inner")
+      z = step!(inner, "z", ctx.b)
+      after!(inner_link, y)
+      finish!(ctx.x)
+      before = length(notices(ctx.b))
+
+      conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
+      {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.two.uuid}")
+      render_click(lv, "complete", %{"uuid" => y.uuid})
+
+      render_submit(lv, "next_up_confirm", %{
+        "uuid" => y.uuid,
+        "notes" => %{inner_link.uuid => "Use the back door"}
+      })
+
+      assert status(z) == "todo"
+      assert length(notices(ctx.b)) == before + 1
+      assert Enum.any?(notices(ctx.b), &(&1.metadata["note"] == "Use the back door"))
+    end
+  end
+
+  describe "entering a held block" do
+    setup :route
+
+    test "never raises", ctx do
+      block = %{link_uuid: ctx.two_link.uuid, child_uuid: ctx.two.uuid}
+
+      Repo.transaction(fn ->
+        {:error, _} = SQL.query(Repo, "SELECT * FROM no_such_table", [])
+        assert Handoffs.enter([block]) == :ok
+        Repo.rollback(:done)
+      end)
     end
   end
 

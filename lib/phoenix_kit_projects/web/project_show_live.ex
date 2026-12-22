@@ -2303,7 +2303,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     may? =
       if next_up.handover?,
         do: &(hands_over? and &1.uuid in next_up.uuids),
-        else: &may_release_next_up?(scope, project, &1)
+        else: &(still_its_turn?(next_up, &1) and may_release_next_up?(scope, project, &1))
 
     write = fn ->
       with :ok <- apply_next_up_people(socket, project, a, rows, next_up) do
@@ -2312,22 +2312,30 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
 
     Handoffs.with_overrides(next_up_overrides(next_up, notes), fn ->
-      Handoffs.batch(fn ->
-        result = in_one_write(socket, write)
-        if match?({:ok, _, _}, result), do: enter_answered(next_up)
-        result
-      end)
+      # A block this very Done made ready is entered inside the confirm, so
+      # the comment written on it reaches the people in it.
+      {result, held} =
+        Handoffs.holding_blocks(fn ->
+          Handoffs.batch(fn -> in_one_write(socket, write) end)
+        end)
+
+      # Only those the dialog listed: one further on may be what the next
+      # dialog asks about.
+      {listed, further} = Enum.split_with(held, &(&1.link_uuid in next_up.uuids))
+
+      if match?({:ok, _, _}, result) do
+        Handoffs.enter(listed)
+        Handoffs.hold_back(further)
+      end
+
+      result
     end)
   end
 
-  # The blocks this dialog held, but for those kept idle. Inside the confirm,
-  # so the comment goes to the people in them.
-  defp enter_answered(next_up) do
-    next_up
-    |> Map.get(:held, [])
-    |> Enum.reject(&(&1.link_uuid in next_up.idle))
-    |> Handoffs.enter()
-  end
+  # A held block's predecessor may have been reopened while the dialog was
+  # open: then the block stays waiting.
+  defp still_its_turn?(next_up, row),
+    do: row.uuid not in Map.get(next_up, :parked, []) or Handoffs.in_turn?(row)
 
   # Before anything moves: the people ADDED in a picker become assignees of
   # that task (the normal write path, so `Members.admit_assignees/3` adds
@@ -4509,29 +4517,59 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   # A block whose turn came with this step is entered at once, unless the
-  # dialog this step opens asks about it: then its answer decides (Confirm
-  # enters it, "Keep idle" and Cancel do not).
+  # dialog this step opens asks about it. Then its row is STORED as waiting
+  # until the answer: Confirm releases it, which opens it; "Keep idle",
+  # Cancel, a reload or a lost connection leave a row that reads "waiting"
+  # and can be released from its status menu, to the same effect.
   defp after_step(socket, finished, held) do
     asked_before = socket.assigns[:next_up]
 
     socket =
       if finished == [], do: socket, else: offer_subproject_next_up(socket, finished)
 
-    case socket.assigns[:next_up] do
-      %{mode: :subproject} = next_up when next_up != asked_before ->
-        {asked, now} =
-          Enum.split_with(held, fn %{link_uuid: uuid} ->
-            uuid in next_up.uuids and get_in(next_up.can, [uuid, :release]) == true
-          end)
+    next_up = socket.assigns[:next_up]
 
-        Handoffs.enter(now)
-        socket = assign(socket, next_up: Map.put(next_up, :held, asked))
-        if now == [], do: socket, else: load_assignments(socket)
+    parked =
+      case next_up do
+        %{mode: :subproject} when next_up != asked_before ->
+          for %{link_uuid: uuid} <- held,
+              uuid in next_up.uuids,
+              get_in(next_up.can, [uuid, :release]) == true,
+              park_block(socket, uuid),
+              do: uuid
 
-      _ ->
-        Handoffs.enter(held)
-        if held == [], do: socket, else: load_assignments(socket)
+        _ ->
+          []
+      end
+
+    Handoffs.enter(Enum.reject(held, &(&1.link_uuid in parked)))
+
+    cond do
+      parked != [] ->
+        rows = next_up.rows && fresh_next_up_rows(next_up.uuids)
+        next_up = next_up |> Map.put(:rows, rows) |> Map.put(:parked, parked)
+        socket |> assign(next_up: next_up) |> load_assignments()
+
+      held != [] ->
+        load_assignments(socket)
+
+      true ->
+        socket
     end
+  end
+
+  # A failure to store it leaves the block to be entered: the Done stands.
+  defp park_block(socket, link_uuid) do
+    case Projects.get_assignment(link_uuid) do
+      %Assignment{status: "todo"} = link -> set_readiness(socket, link, "waiting") == :ok
+      _ -> false
+    end
+  rescue
+    error ->
+      Logger.warning("[Projects] holding a block failed: #{inspect(error.__struct__)}")
+      false
+  catch
+    :exit, _ -> false
   end
 
   # The first finished sub-project whose unlocked rows are still not

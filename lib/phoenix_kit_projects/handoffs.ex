@@ -116,7 +116,7 @@ defmodule PhoenixKitProjects.Handoffs do
   # so the turn enters the block for them: the steps nothing stands before
   # are released, in the blocks inside it too, and their people told. Two
   # ways in. The block's row BECOMES READY, its last predecessor closed
-  # (`open_ready_blocks/2`; a copy of a template is born "can be started",
+  # (`ready_blocks/3`; a copy of a template is born "can be started",
   # so no status of its own moves). Or a waiting block row is released, by
   # the hand-over dialog or by hand (`open_blocks/1`).
 
@@ -127,15 +127,25 @@ defmodule PhoenixKitProjects.Handoffs do
             projects.assignment_ready projects.assignment_started
             projects.assignment_completed projects.assignment_reopened)
 
-  @typedoc "A block whose turn has come and waits for a dialog's answer."
-  @type held_block :: %{link_uuid: binary(), child_uuid: binary()}
+  @typedoc """
+  A block whose turn has come and waits for the page: its row in the parent
+  (`link_uuid`), the block, and the row's own "your turn" notice, unsent.
+  """
+  @type held_block :: %{
+          required(:link_uuid) => binary(),
+          required(:child_uuid) => binary(),
+          optional(:status) => String.t(),
+          optional(:notice) => [{map(), map()}],
+          optional(:actor) => binary() | nil
+        }
 
   @doc """
-  Runs `fun` and returns `{result, held}`: the blocks that became ready
-  while it ran, none of them entered yet. A page that will ask about the
-  next block wraps the step in it, keeps the ones its dialog is about and
-  enters the rest at once (`enter/1`). Outside a wrapper a ready block is
-  entered straight away.
+  Runs `fun` and returns `{result, held}`: the blocks under
+  `assignee_access` that became ready while it ran, none of them entered or
+  told yet. A page that may ask about the next block wraps the step in it,
+  stores the ones its dialog asks about as "waiting" and enters the rest at
+  once (`enter/1`). Outside a wrapper a ready block is entered straight
+  away.
   """
   @spec holding_blocks((-> result)) :: {result, [held_block()]} when result: term()
   def holding_blocks(fun) when is_function(fun, 0) do
@@ -151,24 +161,63 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   @doc """
+  Gives blocks a nested `holding_blocks/1` collected back to the one around
+  it; with none, enters them.
+  """
+  @spec hold_back([held_block()]) :: :ok
+  def hold_back(blocks) do
+    case Process.get(@held) do
+      held when is_list(held) ->
+        Process.put(@held, held ++ blocks)
+        :ok
+
+      _ ->
+        enter(blocks)
+    end
+  end
+
+  @doc """
   Enters held blocks, unless their row has been put back to waiting
   meanwhile. One pass: a person on two of the first steps is told once.
+  A failure is logged, never raised.
   """
   @spec enter([held_block()]) :: :ok
   def enter([]), do: :ok
 
   def enter(blocks) when is_list(blocks) do
     batch(fn -> Enum.each(blocks, &enter_block/1) end)
+    :ok
   end
 
-  defp enter_block(%{link_uuid: link_uuid, child_uuid: child}) do
+  @doc """
+  Whether nothing stands before `row` now, in its project or in the blocks
+  above it (dependencies and parents, whatever the strict order says).
+  False on a failed read.
+  """
+  @spec in_turn?(map()) :: boolean()
+  def in_turn?(%{project_uuid: project_uuid} = row) do
+    in_turn(project_uuid, [row]) != []
+  rescue
+    _ -> false
+  catch
+    :exit, _ -> false
+  end
+
+  defp enter_block(%{link_uuid: link_uuid, child_uuid: child} = block) do
     case Projects.get_assignment(link_uuid) do
       %Assignment{status: status} when status in ["todo", "in_progress"] ->
+        tell(Map.get(block, :notice, []), "projects.assignment_ready", Map.get(block, :actor))
         open_block(link_uuid, child, nil)
 
       _ ->
         :ok
     end
+  rescue
+    error ->
+      Logger.warning("[Projects] entering a block failed: #{inspect(error.__struct__)}")
+      :ok
+  catch
+    :exit, _ -> :ok
   end
 
   # Nothing here raises into the writer, and a failure never leaves the
@@ -215,7 +264,7 @@ defmodule PhoenixKitProjects.Handoffs do
   # one is left to the hand-over dialog; a ready one stays ready however
   # often its predecessor is reopened and closed, and a step is released
   # once in its life (`moved_before?/1`), so nothing is done or told twice.
-  defp open_ready_blocks(project_uuid, changes, shape) do
+  defp ready_blocks(project_uuid, changes, shape) do
     ready =
       for(
         %{to: "done", uuid: uuid} <- changes,
@@ -225,15 +274,59 @@ defmodule PhoenixKitProjects.Handoffs do
       )
       |> Enum.uniq_by(& &1.uuid)
 
-    blocks =
-      project_uuid
-      |> in_turn(ready)
-      |> Enum.map(&%{link_uuid: &1.uuid, child_uuid: &1.child_project_uuid})
+    project_uuid
+    |> in_turn(ready)
+    |> Enum.map(&%{link_uuid: &1.uuid, child_uuid: &1.child_project_uuid, status: &1.status})
+  end
 
-    case Process.get(@held) do
-      held when is_list(held) -> Process.put(@held, held ++ blocks)
-      _ -> enter(blocks)
+  # Those of `blocks` a page holding them may ask about: not started, under
+  # the flag, entering them would still release something (a block opened
+  # earlier must not be shown as waiting again), and a page is there to ask.
+  defp askable(blocks) do
+    if is_list(Process.get(@held)),
+      do:
+        Enum.filter(blocks, fn block ->
+          block.status == "todo" and AssigneeAccess.flagged?(block.child_uuid) and
+            releases?(block.child_uuid)
+        end),
+      else: []
+  end
+
+  defp releasable?(project_uuid, uuid) do
+    case Projects.get_assignment(uuid) do
+      %Assignment{} = a -> not held_by_order?(project_uuid, a) and not moved_before?(uuid)
+      nil -> false
     end
+  end
+
+  # Whether `release_first/2` would let at least one step go.
+  defp releases?(project_uuid) do
+    shape = load(project_uuid)
+
+    shape.rows
+    |> Map.values()
+    |> Enum.filter(&clear?(&1.uuid, shape, 0))
+    |> Enum.any?(fn
+      %{status: "waiting", uuid: uuid} ->
+        releasable?(project_uuid, uuid)
+
+      row ->
+        entered?(row, shape) and releases?(row.child_project_uuid)
+    end)
+  end
+
+  defp enter_or_hold(blocks, asking, notices, actor) do
+    if asking != [] do
+      held =
+        Enum.map(asking, fn block ->
+          mine = Enum.filter(notices, fn {row, _} -> row.uuid == block.link_uuid end)
+          block |> Map.put(:notice, mine) |> Map.put(:actor, actor)
+        end)
+
+      Process.put(@held, (Process.get(@held) || []) ++ held)
+    end
+
+    enter(blocks -- asking)
   end
 
   # Of `rows`, those nothing stands before in the blocks above either: a step
@@ -377,9 +470,20 @@ defmodule PhoenixKitProjects.Handoffs do
       |> Enum.each(fn {change, _} -> log_auto(change, shape, actor) end)
 
       mine = Enum.map(pairs, &elem(&1, 0))
-      wake(mine, shape, actor)
+      blocks = ready_blocks(project_uuid, mine, shape)
+      asking = askable(blocks)
+      asking_uuids = MapSet.new(asking, & &1.link_uuid)
+
+      # A block row the page may ask about says nothing yet: whether it is
+      # its people's turn is the dialog's answer.
+      {later, now} =
+        Enum.split_with(wake(mine, shape), fn {row, _} ->
+          MapSet.member?(asking_uuids, row.uuid)
+        end)
+
+      tell(now, "projects.assignment_ready", actor)
       hold(mine, shape, actor)
-      open_ready_blocks(project_uuid, mine, shape)
+      enter_or_hold(blocks, asking, later, actor)
 
       # The rows above exist now: the project's History reloads with them
       # (the status broadcast went out before they were written).
@@ -487,7 +591,8 @@ defmodule PhoenixKitProjects.Handoffs do
     |> Enum.reject(&is_nil/1)
   end
 
-  defp wake(changes, shape, actor) do
+  # The "your turn" notices `changes` call for, as `[{row, meta}]`.
+  defp wake(changes, shape) do
     changes
     |> Enum.filter(&(&1.to == "done"))
     |> Enum.flat_map(fn %{uuid: uuid} ->
@@ -512,7 +617,6 @@ defmodule PhoenixKitProjects.Handoffs do
     end)
     |> Kernel.++(released(changes, shape))
     |> Enum.uniq_by(fn {row, _} -> row.uuid end)
-    |> tell("projects.assignment_ready", actor)
   end
 
   # A waiting task released ("ready to start") tells its people it is their
