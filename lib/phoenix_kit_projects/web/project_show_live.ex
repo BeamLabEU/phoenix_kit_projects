@@ -1714,22 +1714,37 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     project = next_up_project(socket, a.project_uuid)
     handover? = handover?(socket, project)
 
-    rows =
-      if handover? do
-        handover_rows(a.project_uuid, a.uuid)
-      else
-        # Only what this page draws: a task inside an expanded sub-project is
-        # its own project's business.
-        shown = Map.new(socket.assigns[:assignments] || [], &{&1.uuid, &1})
+    # A step of a block open on this page hands the turn on inside the
+    # block: under the flag its dialog names what the block's own page would.
+    inside? =
+      a.project_uuid != socket.assigns.project.uuid and Authz.assignee_access?(project)
 
-        a.project_uuid
-        |> Handoffs.would_ready(a.uuid)
-        |> Enum.flat_map(&List.wrap(Map.get(shown, &1.uuid)))
+    rows =
+      cond do
+        handover? ->
+          handover_rows(a.project_uuid, a.uuid)
+
+        inside? ->
+          a.project_uuid
+          |> Handoffs.would_ready(a.uuid)
+          |> Enum.map(& &1.uuid)
+          |> fresh_next_up_rows()
+
+        true ->
+          # Only what this page draws: a task inside an expanded sub-project
+          # is its own project's business.
+          shown = Map.new(socket.assigns[:assignments] || [], &{&1.uuid, &1})
+
+          a.project_uuid
+          |> Handoffs.would_ready(a.uuid)
+          |> Enum.flat_map(&List.wrap(Map.get(shown, &1.uuid)))
       end
 
-    socket
-    |> build_next_up(:complete, a, rows, params["force"] == "1", project, handover?)
-    |> put_handover_rows(rows)
+    next_up =
+      build_next_up(socket, :complete, a, rows, params["force"] == "1", project, handover?)
+
+    # Rows that need not be on the page are kept by the dialog.
+    if handover? or inside?, do: %{next_up | rows: rows}, else: next_up
   end
 
   # ── Handing over ────────────────────────────────────────────────────
@@ -1759,10 +1774,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> fresh_next_up_rows()
     |> Enum.filter(&(&1.status == "waiting"))
   end
-
-  # A hand-over's rows need not be on the page: the dialog keeps them.
-  defp put_handover_rows(%{handover?: true} = next_up, rows), do: %{next_up | rows: rows}
-  defp put_handover_rows(next_up, _rows), do: next_up
 
   # Asked again at Confirm: a row the finished task no longer unlocks (or
   # one the client never was offered) is not released.
@@ -2312,25 +2323,47 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
 
     Handoffs.with_overrides(next_up_overrides(next_up, notes), fn ->
-      # A block this very Done made ready is entered inside the confirm, so
-      # the comment written on it reaches the people in it.
+      # What this very Done made ready in its own project is seen to inside
+      # the confirm, so the comments written here go with it.
       {result, held} =
         Handoffs.holding_blocks(fn ->
           Handoffs.batch(fn -> in_one_write(socket, write) end)
         end)
 
-      # Only those the dialog listed: one further on may be what the next
-      # dialog asks about.
-      {listed, further} = Enum.split_with(held, &(&1.link_uuid in next_up.uuids))
-
-      if match?({:ok, _, _}, result) do
-        Handoffs.enter(listed)
-        Handoffs.hold_back(further)
-      end
+      if match?({:ok, _, _}, result), do: answered(held, next_up, a)
 
       result
     end)
   end
+
+  # What the dialog asked about is as it answered. The rest goes on at once;
+  # what lies further up may be what the next dialog asks about.
+  defp answered(held, next_up, a) do
+    offered = offered_uuids(next_up)
+    here = a && a.project_uuid
+    note = Map.get(next_up, :done_note, "")
+
+    {now, further} =
+      held
+      |> Enum.reject(&(Map.get(&1, :step_uuid) in offered))
+      |> Enum.split_with(fn
+        %{step_uuid: _, project_uuid: project_uuid} -> project_uuid == here
+        %{link_uuid: uuid} -> uuid in next_up.uuids
+      end)
+
+    now
+    |> Enum.map(fn
+      %{step_uuid: _} = step when note != "" -> Map.put(step, :note, note)
+      other -> other
+    end)
+    |> Handoffs.enter()
+
+    Handoffs.hold_back(further)
+  end
+
+  # The rows a dialog lets its viewer release or keep.
+  defp offered_uuids(%{uuids: uuids, can: can}),
+    do: Enum.filter(uuids, &(get_in(can, [&1, :release]) == true))
 
   # A held block's predecessor may have been reopened while the dialog was
   # open: then the block stays waiting.
@@ -4516,8 +4549,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
-  # A block whose turn came with this step is entered at once, unless the
-  # dialog this step opens asks about it. Then its row is STORED as waiting
+  # What became ready with this step goes on at once, unless the dialog this
+  # step opens asks about it. A waiting row asked about simply stays so. A
+  # block born "can be started" has its row STORED as waiting
   # until the answer: Confirm releases it, which opens it; "Keep idle",
   # Cancel, a reload or a lost connection leave a row that reads "waiting"
   # and can be released from its status menu, to the same effect.
@@ -4529,12 +4563,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
     next_up = socket.assigns[:next_up]
 
+    offered =
+      if next_up != nil and next_up != asked_before, do: offered_uuids(next_up), else: []
+
+    held = Enum.reject(held, &(Map.get(&1, :step_uuid) in offered))
+
     parked =
       case next_up do
-        %{mode: :subproject} when next_up != asked_before ->
+        %{mode: :subproject} ->
           for %{link_uuid: uuid} <- held,
-              uuid in next_up.uuids,
-              get_in(next_up.can, [uuid, :release]) == true,
+              uuid in offered,
               park_block(socket, uuid),
               do: uuid
 
@@ -4542,7 +4580,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           []
       end
 
-    Handoffs.enter(Enum.reject(held, &(&1.link_uuid in parked)))
+    Handoffs.enter(Enum.reject(held, &(Map.get(&1, :link_uuid) in parked)))
 
     cond do
       parked != [] ->

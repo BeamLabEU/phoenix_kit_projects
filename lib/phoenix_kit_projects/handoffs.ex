@@ -110,7 +110,7 @@ defmodule PhoenixKitProjects.Handoffs do
     end
   end
 
-  # ── Into a block ────────────────────────────────────────────────────
+  # ── Into a block, and on to the next step ───────────────────────────
   #
   # Under `assignee_access` the people in a block cannot release its steps,
   # so the turn enters the block for them: the steps nothing stands before
@@ -119,6 +119,11 @@ defmodule PhoenixKitProjects.Handoffs do
   # (`ready_blocks/3`; a copy of a template is born "can be started",
   # so no status of its own moves). Or a waiting block row is released, by
   # the hand-over dialog or by hand (`open_blocks/1`).
+  #
+  # The turn passes to ordinary steps the same way, whoever closes and
+  # wherever: a waiting row whose last open predecessor was just done is
+  # released (`pass_on/1`). A page that may offer it in a dialog holds it
+  # instead, and the dialog's answer decides.
 
   @held :projects_handoff_held_blocks
   # What a step's history says once it has been let go or put back: such a
@@ -139,15 +144,26 @@ defmodule PhoenixKitProjects.Handoffs do
           optional(:actor) => binary() | nil
         }
 
-  @doc """
-  Runs `fun` and returns `{result, held}`: the blocks under
-  `assignee_access` that became ready while it ran, none of them entered or
-  told yet. A page that may ask about the next block wraps the step in it,
-  stores the ones its dialog asks about as "waiting" and enters the rest at
-  once (`enter/1`). Outside a wrapper a ready block is entered straight
-  away.
+  @typedoc """
+  A waiting row whose turn has come and waits for the page: the row, its
+  project, and the comment to send with its release.
   """
-  @spec holding_blocks((-> result)) :: {result, [held_block()]} when result: term()
+  @type held_step :: %{
+          required(:step_uuid) => binary(),
+          required(:project_uuid) => binary(),
+          optional(:note) => String.t() | nil
+        }
+
+  @type held :: held_block() | held_step()
+
+  @doc """
+  Runs `fun` and returns `{result, held}`: the blocks and waiting rows under
+  `assignee_access` whose turn came while it ran, none of them entered,
+  released or told yet. A page that may ask about them wraps the step in
+  it, leaves to its dialog what the dialog asks about and enters the rest
+  at once (`enter/1`). Outside a wrapper it happens straight away.
+  """
+  @spec holding_blocks((-> result)) :: {result, [held()]} when result: term()
   def holding_blocks(fun) when is_function(fun, 0) do
     previous = Process.get(@held)
     Process.put(@held, [])
@@ -161,10 +177,10 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   @doc """
-  Gives blocks a nested `holding_blocks/1` collected back to the one around
-  it; with none, enters them.
+  Gives back what a nested `holding_blocks/1` collected to the one around
+  it; with none, enters it.
   """
-  @spec hold_back([held_block()]) :: :ok
+  @spec hold_back([held()]) :: :ok
   def hold_back(blocks) do
     case Process.get(@held) do
       held when is_list(held) ->
@@ -177,15 +193,16 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   @doc """
-  Enters held blocks, unless their row has been put back to waiting
-  meanwhile. One pass: a person on two of the first steps is told once.
-  A failure is logged, never raised.
+  Enters held blocks and releases held rows, unless what held them up has
+  changed meanwhile: a block row put back to waiting, a predecessor
+  reopened. One pass: a person on two of the steps is told once. A failure
+  is logged, never raised.
   """
-  @spec enter([held_block()]) :: :ok
+  @spec enter([held()]) :: :ok
   def enter([]), do: :ok
 
   def enter(blocks) when is_list(blocks) do
-    batch(fn -> Enum.each(blocks, &enter_block/1) end)
+    batch(fn -> Enum.each(blocks, &enter_one/1) end)
     :ok
   end
 
@@ -203,7 +220,25 @@ defmodule PhoenixKitProjects.Handoffs do
     :exit, _ -> false
   end
 
-  defp enter_block(%{link_uuid: link_uuid, child_uuid: child} = block) do
+  defp enter_one(%{step_uuid: uuid, project_uuid: project_uuid} = step) do
+    shape = load(project_uuid)
+
+    with %{status: "waiting"} = row <- Map.get(shape.rows, uuid),
+         true <- clear?(uuid, shape, 0),
+         [_] <- in_turn(project_uuid, [row]) do
+      release_step(project_uuid, row, Map.get(step, :note))
+    end
+
+    :ok
+  rescue
+    error ->
+      Logger.warning("[Projects] releasing a step failed: #{inspect(error.__struct__)}")
+      :ok
+  catch
+    :exit, _ -> :ok
+  end
+
+  defp enter_one(%{link_uuid: link_uuid, child_uuid: child} = block) do
     case Projects.get_assignment(link_uuid) do
       %Assignment{status: status} when status in ["todo", "in_progress"] ->
         tell(Map.get(block, :notice, []), "projects.assignment_ready", Map.get(block, :actor))
@@ -232,7 +267,7 @@ defmodule PhoenixKitProjects.Handoffs do
     :exit, _ -> :ok
   end
 
-  # Released by someone (`:direct`): written while the batch still collects,
+  # What the changes open. Released by someone (`:direct`): written while the batch still collects,
   # so each person is told once; nested releases come round this loop.
   defp open_blocks(seen) do
     changes = Process.get(@batch) || []
@@ -242,7 +277,11 @@ defmodule PhoenixKitProjects.Handoffs do
         :ok
 
       new ->
-        Enum.each(new, &open_released/1)
+        Enum.each(new, fn change ->
+          open_released(change)
+          pass_on(change)
+        end)
+
         open_blocks(length(changes))
     end
   end
@@ -259,6 +298,40 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   defp open_released(_change), do: :ok
+
+  # The waiting rows this one was the last to hold up: released at once, or
+  # handed to the page that is there to ask about them.
+  defp pass_on({%{to: "done", uuid: uuid, project_uuid: project_uuid}, _cause}) do
+    if AssigneeAccess.flagged?(project_uuid) do
+      shape = load(project_uuid)
+
+      rows =
+        uuid
+        |> waiting_on(shape)
+        |> Enum.filter(&(&1.status == "waiting" and clear?(&1.uuid, shape, 0)))
+        |> Enum.uniq_by(& &1.uuid)
+        |> Enum.sort_by(& &1.position)
+
+      project_uuid
+      |> in_turn(rows)
+      |> release_or_hold(project_uuid)
+    end
+
+    :ok
+  end
+
+  defp pass_on(_change), do: :ok
+
+  defp release_or_hold(rows, project_uuid) do
+    case Process.get(@held) do
+      held when is_list(held) ->
+        steps = Enum.map(rows, &%{step_uuid: &1.uuid, project_uuid: project_uuid})
+        Process.put(@held, held ++ steps)
+
+      _ ->
+        Enum.each(rows, &release_step(project_uuid, &1, nil))
+    end
+  end
 
   # The block rows the tasks just done were the last to hold. A "waiting"
   # one is left to the hand-over dialog; a ready one stays ready however

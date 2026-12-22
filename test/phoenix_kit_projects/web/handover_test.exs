@@ -51,10 +51,13 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
     Projects.get_assignment(row.uuid)
   end
 
-  # A role in the project keeps the role's own rules (D9): a floor that
-  # refuses the next person's task refuses it, flag or not.
+  # A role in the project keeps the role's own rules (D9): no hand-over, and
+  # a floor that refuses the next person's task offers them no say in it.
+  # The turn still passes, as after any Done no dialog decides about.
   for role <- ["member", "viewer"] do
-    test "a #{role} under \"managers update status\" hands nothing over", %{conn: conn} do
+    test "a #{role} under \"managers update status\" decides nothing about the next task", %{
+      conn: conn
+    } do
       ctx = tree!(:person)
       next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
       {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: unquote(role))
@@ -66,11 +69,12 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
 
       lv = root_page(conn, ctx)
       done(lv, ctx.mine)
+      refute has_element?(lv, "#" <> ProjectShowLive.row_picker_id(next.uuid))
       confirm(lv, ctx.mine)
 
       assert status(ctx.mine) == "done"
-      assert status(next) == "waiting"
-      assert ready(ctx.other.user_uuid) == []
+      assert status(next) == "todo"
+      assert [_] = ready(ctx.other.user_uuid)
     end
   end
 
@@ -248,6 +252,13 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
       test "a confirm about the block with no dialog of the page's is refused",
            %{conn: conn} = ctx do
         {:ok, _} = Projects.update_assignment_status(ctx.block_link, %{status: "done"})
+
+        # That write passed the turn on; put it back for the crafted confirm.
+        {:ok, _} =
+          ctx.following.uuid
+          |> Projects.get_assignment()
+          |> Projects.update_assignment_status(%{status: "waiting"})
+
         lv = root_page(conn, ctx)
 
         confirm(lv, ctx.block_link)

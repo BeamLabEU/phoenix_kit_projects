@@ -190,7 +190,8 @@ defmodule PhoenixKitProjects.Web.TemplateRouteTest do
     end
 
     assert statuses(ctx)["visit"] == "todo"
-    assert told(ctx) == ["visit"]
+    # The API has no dialog: the step inside the block is passed on too.
+    assert told(ctx) == ["sign", "visit"]
   end
 
   # As the pages and the API do it: the row, then what rolls up from it.
