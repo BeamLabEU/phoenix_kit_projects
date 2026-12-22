@@ -11863,3 +11863,18 @@ msgstr "Sprawdzenie „%{key}”"
 #, elixir-autogen, elixir-format
 msgid "Assignees can open and work their tasks"
 msgstr "Przypisane osoby mogą otwierać i wykonywać swoje zadania"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Note (optional)"
+msgstr "Notatka (opcjonalnie)"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Can start next: %{tasks}"
+msgstr "Następnie można rozpocząć: %{tasks}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Notify / add a comment"
+msgstr "Powiadom / dodaj komentarz"

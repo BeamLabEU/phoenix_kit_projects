@@ -11799,3 +11799,18 @@ msgstr "Contrôle « %{key} »"
 #, elixir-autogen, elixir-format
 msgid "Assignees can open and work their tasks"
 msgstr "Les personnes assignées peuvent ouvrir et traiter leurs tâches"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Note (optional)"
+msgstr "Note (facultative)"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Can start next: %{tasks}"
+msgstr "Peuvent ensuite commencer : %{tasks}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Notify / add a comment"
+msgstr "Prévenir / ajouter un commentaire"

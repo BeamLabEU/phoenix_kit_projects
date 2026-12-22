@@ -16,9 +16,6 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessLiveTest do
 
   @base "/api/projects/v1"
 
-  defp worker_scope(user),
-    do: fake_scope(user_uuid: user.uuid, permissions: ["projects"], roles: [])
-
   defp page(conn, ctx, project) do
     {:ok, lv, html} =
       conn |> put_test_scope(worker_scope(ctx.user)) |> live("/en/admin/projects/#{project.uuid}")

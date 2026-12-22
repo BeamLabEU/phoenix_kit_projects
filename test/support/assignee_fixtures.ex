@@ -140,4 +140,13 @@ defmodule PhoenixKitProjects.AssigneeFixtures do
       sub_inherits: sub_inherits
     })
   end
+
+  @doc "The page scope of `user`: the module's permission and no role."
+  def worker_scope(user),
+    do:
+      PhoenixKitProjects.LiveCase.fake_scope(
+        user_uuid: user.uuid,
+        permissions: ["projects"],
+        roles: []
+      )
 end

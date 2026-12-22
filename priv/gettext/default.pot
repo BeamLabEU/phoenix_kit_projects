@@ -11796,3 +11796,18 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Assignees can open and work their tasks"
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Note (optional)"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Can start next: %{tasks}"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Notify / add a comment"
+msgstr ""

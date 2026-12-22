@@ -11799,3 +11799,18 @@ msgstr "Kontroll „%{key}“"
 #, elixir-autogen, elixir-format
 msgid "Assignees can open and work their tasks"
 msgstr "Täitjad saavad avada ja oma ülesandeid teha"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Note (optional)"
+msgstr "Märkus (valikuline)"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Can start next: %{tasks}"
+msgstr "Järgmisena saab alustada: %{tasks}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Notify / add a comment"
+msgstr "Teavita / lisa kommentaar"

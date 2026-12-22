@@ -449,6 +449,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               # What holds the next step of a row back, said in advance
               # (`Web.GateHints`).
               gate_hints: GateHints.empty(),
+              movable: MapSet.new(),
               move_locks: %{},
               # Work-ledger state (Step 10): totals strip + per-task logged
               # chips, filled by load_ledger/1 below (nil/empty when the
@@ -664,6 +665,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       block_allowed?: false,
       insert_block: nil,
       gate_hints: GateHints.empty(),
+      movable: MapSet.new(),
       move_locks: %{},
       ledger_totals: nil,
       ledger_minutes: %{},
@@ -1121,6 +1123,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     )
     |> load_checks()
     |> load_gate_hints()
+    |> load_movable()
     |> load_block_right()
     |> assign_pending_reviews(project_uuid)
     |> apply_list_lens()
@@ -1320,7 +1323,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <%!-- The status picker and ⋮ travel together: on a narrow line
              (an order page's embed) the ⋮ wrapped onto a line by itself
              (the walk-through, 2026-10-31). --%>
-        <div class="inline-flex items-center gap-1 shrink-0" data-header-end>
+        <div
+          class="inline-flex items-center gap-1 shrink-0 max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11"
+          data-header-end
+        >
         <form
           :if={@fx.statuses and @statuses_available and @status_options != []}
           id={"project-status-#{@project.uuid}"}
@@ -1332,7 +1338,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             value={@project.current_status_slug}
             options={Enum.map(@status_options, &{&1.label, &1.slug})}
             prompt={gettext("No status")}
-            class="select-sm h-8 text-sm"
+            class="select-sm h-8 max-sm:h-11 text-sm"
           />
         </form>
         <%!-- Edit + (Un)archive go into a kebab dropdown to match the
@@ -2131,6 +2137,36 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp next_up_note(_), do: ""
 
+  # The Done dialog's two notes (the line, and the fuller one folded under
+  # it) are one note.
+  defp done_note(params) do
+    [params["done_note_line"], params["done_note"]]
+    |> Enum.map(&next_up_note/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join("\n\n")
+    |> next_up_note()
+  end
+
+  attr(:folded, :boolean, required: true)
+  attr(:id, :string, required: true)
+  slot(:inner_block, required: true)
+
+  # A disclosure around the dialog's extras, or nothing around them. The
+  # fields stay in the form either way, and it stays open over re-renders.
+  defp next_up_fold(%{folded: true} = assigns) do
+    ~H"""
+    <details id={@id} phx-mounted={JS.ignore_attributes(["open"])}>
+      <summary class="cursor-pointer select-none text-sm font-medium min-h-11 flex items-center gap-2">
+        <.icon name="hero-chat-bubble-left-ellipsis" class="w-4 h-4" />
+        {gettext("Notify / add a comment")}
+      </summary>
+      <div class="flex flex-col gap-3 pt-2">{render_slot(@inner_block)}</div>
+    </details>
+    """
+  end
+
+  defp next_up_fold(assigns), do: ~H"{render_slot(@inner_block)}"
+
   # Confirm. `:complete` — the rows kept idle go back to waiting first (a
   # released one is never told), then the completion, then the releases;
   # `:release` — the one task. One hand-off pass (`Handoffs.batch/1`), so
@@ -2787,6 +2823,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # What holds the row's next step back (`Web.GateHints`); nil where a caller
   # judges nothing in advance.
   attr(:gate, :map, default: nil)
+  # The rows the viewer may move (`load_movable/1`).
+  attr(:movable, :any, default: MapSet.new())
 
   defp task_body(assigns) do
     ~H"""
@@ -2814,7 +2852,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       </span>
       <div class="flex flex-col gap-2 min-w-0 flex-1">
       <%!-- Title row --%>
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2" data-row-title>
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <button
                 :if={@ol && @ol.count}
@@ -2866,7 +2904,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   {PhoenixKitProjects.Web.AssignmentViewLive, view_session(@a)}
                 }
                 embed_mode={@embed_mode}
-                class="font-medium truncate min-w-0 link link-hover"
+                class="font-medium min-w-0 link link-hover break-words max-sm:line-clamp-2 sm:truncate"
                 data-pkp-open
               >
                 {TaskSchema.localized_title(@a.task, L10n.current_content_lang())}
@@ -2874,7 +2912,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               <% end %>
             </div>
 
-            <div class="flex items-center gap-1 shrink-0">
+            <div class="flex items-center gap-1 shrink-0 max-sm:justify-end max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11">
               <%!-- The ID copies itself; the rest of the card opens the task
                    (Max, 2026-11-26). --%>
               <.ref_chip
@@ -3040,6 +3078,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                feature-gated via @fx (Step 4 enforcement threading). --%>
           <div class="flex flex-wrap items-center gap-2 text-xs">
               <.row_status a={@a} fx={@fx} is_template={@is_template} hints={gate_row(@gate, @a)} />
+            <.row_action a={@a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate, @a)} />
               <.check_counter
                 :if={@ck}
                 id={"check-counter-#{@a.uuid}"}
@@ -3369,6 +3408,69 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   attr(:a, :map, required: true)
+  attr(:fx, :map, required: true)
+  attr(:movable, :any, required: true)
+  attr(:is_template, :boolean, default: false)
+  attr(:hints, :map, default: %{})
+
+  # The row's next step as a button of its own beside the status chip: the
+  # chip menu's own event, so a button drawn from a status the task has
+  # left is refused as the menu's pick is.
+  defp row_action(assigns) do
+    step = unless assigns.is_template, do: next_step(assigns.a, assigns.fx)
+
+    assigns =
+      assign(assigns,
+        step: MapSet.member?(assigns.movable, assigns.a.uuid) && step,
+        hint: step && assigns.hints[step]
+      )
+
+    ~H"""
+    <%= if @step do %>
+      <button
+        type="button"
+        id={"row-#{if @step == "in_progress", do: "start", else: "done"}-#{@a.uuid}"}
+        phx-click="set_status"
+        phx-value-uuid={@a.uuid}
+        phx-value-status={@step}
+        phx-value-from={@a.status}
+        phx-disable-with="…"
+        disabled={@hint != nil and @hint.disabled?}
+        aria-describedby={@hint && "row-step-hint-#{@a.uuid}"}
+        class={[
+          "btn btn-xs max-sm:min-h-11 max-sm:px-4 shrink-0",
+          if(@step == "in_progress", do: "btn-warning", else: "btn-success")
+        ]}
+      >
+        {if @step == "in_progress",
+          do: AssignmentStatusBadge.action_label(:start),
+          else: AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(@a))}
+      </button>
+      <span
+        :if={@hint}
+        id={"row-step-hint-#{@a.uuid}"}
+        class="order-last basis-full text-xs text-warning [overflow-wrap:anywhere]"
+      >
+        {@hint.text}
+      </span>
+    <% end %>
+    """
+  end
+
+  # What the button does now: start what is not started (where the project
+  # has that step), else close; nothing for a closed row, or a sub-project's
+  # that moves with its tasks.
+  defp next_step(%{status: status} = a, fx) when status in ~w(waiting todo in_progress) do
+    cond do
+      Assignment.subproject?(a) and fx[:subproject_auto] == true -> nil
+      fx[:in_progress] == true and status != "in_progress" -> "in_progress"
+      true -> "done"
+    end
+  end
+
+  defp next_step(_row, _fx), do: nil
+
+  attr(:a, :map, required: true)
   attr(:can_edit, :boolean, default: false)
 
   # The deadline chip opens a small form: the day, a typed time, Save or
@@ -3688,12 +3790,60 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # are done and that did not close: one context for the page, from the rows
   # it already holds. The server judges the step all the same.
   defp load_gate_hints(socket) do
-    %{project: project, assignments: assignments} = socket.assigns
+    %{project: project, assignments: assignments, subproject_child_tasks: child_tasks} =
+      socket.assigns
 
-    assign(socket,
-      gate_hints:
-        GateHints.build(project, assignments, socket.assigns[:phoenix_kit_current_scope])
+    scope = socket.assigns[:phoenix_kit_current_scope]
+    projects = shown_projects(socket)
+
+    hints =
+      child_tasks
+      |> Map.values()
+      |> Enum.reduce(GateHints.build(project, assignments, scope), fn
+        [%{project_uuid: uuid} | _] = rows, acc ->
+          case Map.get(projects, uuid) do
+            %Project{} = child ->
+              more = GateHints.build(child, rows, scope)
+
+              %{
+                rows: Map.merge(acc.rows, more.rows),
+                parents: Map.merge(acc.parents, more.parents)
+              }
+
+            _ ->
+              acc
+          end
+
+        _, acc ->
+          acc
+      end)
+
+    assign(socket, gate_hints: hints)
+  end
+
+  # The page's project and the expanded sub-projects, by uuid: the projects
+  # whose rows are on the page.
+  defp shown_projects(socket) do
+    %{project: project, assignments: assignments} = socket.assigns
+    expanded = socket.assigns[:expanded_subprojects] || MapSet.new()
+
+    Map.new(
+      [{project.uuid, project}] ++
+        for(
+          %{child_project: %Project{} = child, uuid: uuid} <- assignments,
+          MapSet.member?(expanded, uuid),
+          do: {child.uuid, child}
+        )
     )
+  end
+
+  # Which rows on the page the viewer may move: the Start / Done button is
+  # drawn for these only.
+  defp load_movable(socket) do
+    %{assignments: assignments, subproject_child_tasks: child_tasks} = socket.assigns
+    rows = assignments ++ Enum.flat_map(Map.values(child_tasks), & &1)
+
+    assign(socket, movable: movable_rows(socket, rows, shown_projects(socket)))
   end
 
   # The hints of one row (`%{step => hint}`, `Web.GateHints`), none for a row not judged.
@@ -3745,20 +3895,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp assign_checks(socket, rows) do
     %{assignments: assignments, subproject_child_tasks: child_tasks} = socket.assigns
-    expanded = socket.assigns[:expanded_subprojects] || MapSet.new()
 
     by_row = rows |> Enum.map(& &1.uuid) |> Checks.list_many()
     with_checks = Enum.filter(rows, &Map.has_key?(by_row, &1.uuid))
-
-    projects =
-      Map.new(
-        [{socket.assigns.project.uuid, socket.assigns.project}] ++
-          for(
-            %{child_project: %Project{} = child, uuid: uuid} <- assignments,
-            MapSet.member?(expanded, uuid),
-            do: {child.uuid, child}
-          )
-      )
 
     assign(socket,
       check_view: %{
@@ -3770,7 +3909,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             MapSet.new(),
             &MapSet.union(&2, Checks.closed_uuids(&1))
           ),
-        tickable: tickable_rows(socket, with_checks, projects),
+        tickable: movable_rows(socket, with_checks, shown_projects(socket)),
         # The settings right, asked once for the page: the "take back the
         # system's tick" button is drawn for it (the event asks again).
         can_clear?: Authz.settings?(socket.assigns[:phoenix_kit_current_scope])
@@ -3783,9 +3922,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # an expanded sub-project by BOTH this project's floor (no record) and the
   # sub-project's own rules. The project's answer is read once per project,
   # the assignees of all its rows together (`Authz.can_each/4`).
-  defp tickable_rows(_socket, [], _projects), do: MapSet.new()
+  defp movable_rows(_socket, [], _projects), do: MapSet.new()
 
-  defp tickable_rows(socket, rows, projects) do
+  defp movable_rows(socket, rows, projects) do
     scope = socket.assigns[:phoenix_kit_current_scope]
     page = socket.assigns.project
 
@@ -4829,7 +4968,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           |> deny(gettext("You don't have permission to do that here."))
 
         true ->
-          next_up = Map.put(next_up, :done_note, next_up_note(params["done_note"]))
+          next_up = Map.put(next_up, :done_note, done_note(params))
           socket = assign(socket, next_up: nil)
 
           case confirm_next_up(socket, a, next_up, params["notes"]) do
@@ -5102,6 +5241,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                )
            )
            |> load_checks()
+           |> load_gate_hints()
+           |> load_movable()
            |> load_ledger()}
         end
 
@@ -7704,7 +7845,40 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           variant={:border}
         />
       </div>
-        <div :if={not @is_template} class="ml-auto flex flex-wrap items-center gap-2">
+        <%!-- On a narrow screen the add buttons are one "+" menu, so the list
+             starts on the first screen (a popup's too). --%>
+        <div :if={not @is_template} class="ml-auto sm:hidden">
+          <.table_row_menu
+            id={"project-add-menu-#{@project.uuid}"}
+            label={gettext("Add")}
+            trigger_class="btn btn-primary btn-square size-11 min-h-11"
+          >
+            <:trigger><.icon name="hero-plus" class="w-5 h-5" /></:trigger>
+            <.smart_menu_link
+              navigate={Paths.new_assignment(@project.uuid)}
+              emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
+              embed_mode={@embed_mode}
+              icon="hero-plus"
+              label={gettext("Add task")}
+            />
+            <.smart_menu_link
+              :if={@fx.subprojects}
+              navigate={Paths.new_assignment(@project.uuid) <> "?kind=subproject"}
+              emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid, "kind" => "subproject"}}}
+              embed_mode={@embed_mode}
+              icon="hero-folder-plus"
+              label={gettext("Add sub-project")}
+            />
+            <.table_row_menu_button
+              :if={@fx.subprojects and @block_allowed?}
+              id={"project-add-menu-block-#{@project.uuid}"}
+              phx-click="insert_block_open"
+              icon="hero-square-3-stack-3d"
+              label={gettext("Insert a block")}
+            />
+          </.table_row_menu>
+        </div>
+        <div :if={not @is_template} class="ml-auto hidden sm:flex flex-wrap items-center gap-2">
             <.smart_link
               navigate={Paths.new_assignment(@project.uuid)}
               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
@@ -8062,7 +8236,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       <% sp_expanded? = MapSet.member?(@expanded_subprojects, a.uuid) %>
 
                       <%!-- Sub-project title row --%>
-                      <div class="flex items-center justify-between gap-2">
+                      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2" data-row-title>
                         <div class="flex items-center gap-2 min-w-0">
                           <button
                             type="button"
@@ -8090,13 +8264,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             emit={{PhoenixKitProjects.Web.ProjectShowLive, %{"id" => child.uuid}}}
                             embed_mode={@embed_mode}
                             popup={false}
-                            class="font-medium truncate min-w-0 link link-hover"
+                            class="font-medium min-w-0 link link-hover break-words max-sm:line-clamp-2 sm:truncate"
                           >
                             {Project.localized_name(child, sp_lang)}
                           </.smart_link>
                         </div>
 
-                        <div class="flex items-center gap-1 shrink-0">
+                        <div class="flex items-center gap-1 shrink-0 max-sm:justify-end max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11">
                           <%!-- A sub-project is known by its OWN key, not by
                                the number its row has in this list. --%>
                           <.ref_chip :if={not @is_template} ref={child.key} class="opacity-70" />
@@ -8214,6 +8388,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       <%!-- Rolled-up meta (read-only — driven by the child) --%>
                       <div class="flex flex-wrap items-center gap-2 text-xs">
                         <.row_status a={a} fx={@fx} is_template={@is_template} hints={gate_row(@gate_hints, a)} />
+                        <.row_action a={a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
                         <span class="badge badge-secondary badge-sm gap-1 shrink-0">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
                         </span>
@@ -8313,6 +8488,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                       embed_mode={@embed_mode}
                                       editing_duration_uuid={@editing_duration_uuid}
                                       comments_enabled={false}
+                                      movable={@movable}
+                                      gate={@gate_hints}
                                       assignment_comment_counts={@assignment_comment_counts}
                                       ledger_minutes={@ledger_minutes}
                                       ledger_ai_minutes={assigns[:ledger_ai_minutes] || %{}}
@@ -8373,6 +8550,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       ck={@check_view}
                       ck_open={@checks_open}
                       gate={@gate_hints}
+                      movable={@movable}
                     />
                   <% end %>
                 </div>
@@ -8962,6 +9140,28 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <%!-- Done always asks (the boss, 2026-11-18): what was done, and
                who to tell — the task's creator to start with; anyone added
                is assigned to the task too. --%>
+          <%!-- The short finish: a line of note and what comes next; who is
+               told, the longer comment and each next task sit folded. --%>
+          <input
+            :if={@next_up.mode == :complete}
+            type="text"
+            id={"next-up-note-#{@next_up.task_uuid}"}
+            name="done_note_line"
+            maxlength="2000"
+            autocomplete="off"
+            class="input input-bordered w-full max-sm:min-h-11"
+            aria-label={gettext("Note (optional)")}
+            placeholder={gettext("Note (optional)")}
+          />
+          <% available = for a <- next_rows, next_up_release?(@next_up, a), do: Assignment.label(a, L10n.current_content_lang()) %>
+          <p
+            :if={@next_up.mode == :complete and available != []}
+            id={"next-up-available-#{@next_up.task_uuid}"}
+            class="text-sm text-base-content/70 break-words"
+          >
+            {gettext("Can start next: %{tasks}", tasks: Enum.join(available, ", "))}
+          </p>
+          <.next_up_fold folded={@next_up.mode == :complete} id={"next-up-more-#{@next_up.task_uuid}"}>
           <div :if={@next_up.mode == :complete} class="flex flex-col gap-3">
             <.description_editor
               id={"pkp-dialog-done-#{@next_up.task_uuid}"}
@@ -9069,6 +9269,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <p :if={not @comments_enabled} class="text-xs text-base-content/60">
             {gettext("Discussions are off for this project, so a comment goes out with the notification only and is not kept on the task.")}
           </p>
+          </.next_up_fold>
           <div class="modal-action">
             <button type="button" phx-click="next_up_close" class="btn btn-ghost btn-sm">
               {gettext("Cancel")}
