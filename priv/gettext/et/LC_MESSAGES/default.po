@@ -11824,3 +11824,13 @@ msgstr "Jäta ülesanne ootele, teavita või kommenteeri"
 #, elixir-autogen, elixir-format
 msgid "Only the people on this task can move it."
 msgstr "Seda ülesannet saavad liigutada ainult sellel olevad inimesed."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
+#, elixir-autogen, elixir-format
+msgid "The people of the first step are told: %{names}"
+msgstr "Esimese sammu inimestele teatatakse: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
+#, elixir-autogen, elixir-format
+msgid "Nobody else is told — the first step is yours."
+msgstr "Kellelegi teisele ei teatata — esimene samm on sinu oma."

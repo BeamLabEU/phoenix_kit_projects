@@ -11821,3 +11821,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Only the people on this task can move it."
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
+#, elixir-autogen, elixir-format
+msgid "The people of the first step are told: %{names}"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
+#, elixir-autogen, elixir-format
+msgid "Nobody else is told — the first step is yours."
+msgstr ""

@@ -1849,7 +1849,63 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       idle: []
     }
     |> put_next_up_people(socket, project, mode, a, rows)
+    |> put_first_told(socket, mode, rows)
   end
+
+  # A block with nobody on its own row is not a task with nobody on it: the
+  # people of its first steps are told when it is released. What the dialog
+  # says for each such row: `%{uuid => {:told | :nobody | :held, text}}`.
+  defp put_first_told(next_up, socket, mode, rows) do
+    told =
+      for %Assignment{child_project_uuid: child} = row <- rows,
+          is_binary(child),
+          Authz.assignee_access?(child),
+          into: %{},
+          do: {row.uuid, first_told(socket, mode, row)}
+
+    Map.put(next_up, :first_told, told)
+  end
+
+  defp first_told(socket, mode, row) do
+    # Released by hand while the strict order still holds it: nothing inside
+    # opens yet, so nothing is claimed either way.
+    if mode == :release and held_block?(row),
+      do: {:held, nil},
+      else: told_of(socket, Handoffs.first_steps(row.child_project_uuid))
+  end
+
+  defp held_block?(row) do
+    Order.enabled_map([row.project_uuid])[row.project_uuid] == true and
+      not Order.clear?(row, %{project_uuid: row.project_uuid, order: Order.load(row.project_uuid)})
+  end
+
+  defp told_of(socket, steps) do
+    actor = Activity.actor_uuid(socket)
+    keys = steps |> Enum.flat_map(&People.assignee_keys/1) |> Enum.uniq()
+    {own, people} = keys |> People.people_for() |> Enum.split_with(&(&1.user_uuid == actor))
+    people = Enum.filter(people, &is_binary(&1.user_uuid))
+
+    cond do
+      people != [] -> {:told, first_told_text(keys, people)}
+      own != [] -> {:nobody, gettext("Nobody else is told — the first step is yours.")}
+      true -> {:nobody, gettext("Nobody is told — nobody is on it.")}
+    end
+  end
+
+  # Departments are named as such when nothing else is on the steps. No name
+  # to mask: who may open this project may open the blocks under it
+  # (`:view` is inherited).
+  defp first_told_text(keys, people) do
+    if Enum.all?(keys, &match?({"department", _}, &1)),
+      do: first_told_names(Enum.map(keys, &People.key_name/1)),
+      else: first_told_names(Enum.map(people, & &1.name))
+  end
+
+  defp first_told_names(names),
+    do:
+      gettext("The people of the first step are told: %{names}",
+        names: names |> Enum.reject(&is_nil/1) |> Enum.join(", ")
+      )
 
   # Who each picker of the dialog starts with (the boss, 2026-11-18: the
   # assignee picker replaces the tick boxes). Done: the task's creator (the
@@ -4138,6 +4194,35 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <.icon name="hero-lock-closed" class="w-3.5 h-3.5 shrink-0 mt-px" />
       <span class="min-w-0 [overflow-wrap:anywhere]">{@held.caption}</span>
     </span>
+    """
+  end
+
+  # Under a dialog's row with nobody picked: who hears of it all the same
+  # (`put_first_told/4`).
+  attr(:told, :any, default: nil)
+
+  defp nobody_on_row(%{told: {:held, _}} = assigns), do: ~H""
+
+  defp nobody_on_row(%{told: {:told, text}} = assigns) do
+    assigns = assign(assigns, text: text)
+
+    ~H"""
+    <p class="text-xs text-base-content/70 flex items-start gap-1">
+      <.icon name="hero-bell" class="w-3.5 h-3.5 shrink-0 mt-px" />
+      <span class="min-w-0 [overflow-wrap:anywhere]">{@text}</span>
+    </p>
+    """
+  end
+
+  defp nobody_on_row(assigns) do
+    ~H"""
+    <p class="text-xs text-warning flex items-center gap-1">
+      <.icon name="hero-bell-slash" class="w-3.5 h-3.5" />
+      {case @told do
+        {:nobody, text} -> text
+        nil -> gettext("Nobody is told — nobody is on it.")
+      end}
+    </p>
     """
   end
 
@@ -9098,7 +9183,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <.icon name="hero-plus" class="w-4 h-4" /> {gettext("Add a task")}
       </button>
       <.quick_add_composer
-        :if={@fx.tasks and not @is_template and not @outline_can.edit}
+        :if={
+          @fx.tasks and not @is_template and not @outline_can.edit and
+            offer?(@rights, @project.uuid, :create_tasks)
+        }
         id={"quick-add-#{@project.uuid}"}
         project_uuid={@project.uuid}
         embed_mode={@embed_mode}
@@ -9218,7 +9306,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               >
                 <div class="card-body p-3 gap-2" data-pkp-card-open>
                   <div class="flex items-start gap-2">
-                    <.icon name="hero-bars-2" class="w-3.5 h-3.5 shrink-0 mt-0.5 text-base-content/30" />
+                    <.icon
+                      :if={offers_moves?(@floor_moves, @movable, a)}
+                      name="hero-bars-2"
+                      class="w-3.5 h-3.5 shrink-0 mt-0.5 text-base-content/30"
+                    />
                     <.smart_link
                       navigate={Paths.view_assignment(a.project_uuid, a.uuid)}
                       emit={
@@ -9766,13 +9858,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 placeholder={gettext("Add a person, team or department")}
                 me_label={nil}
               />
-              <p
+              <.nobody_on_row
                 :if={Map.get(@next_up.row_keys, a.uuid, []) == []}
-                class="text-xs text-warning flex items-center gap-1"
-              >
-                <.icon name="hero-bell-slash" class="w-3.5 h-3.5" />
-                {gettext("Nobody is told — nobody is on it.")}
-              </p>
+                told={Map.get(@next_up.first_told, a.uuid)}
+              />
             <% else %>
               <p class="text-xs text-base-content/50 flex items-center gap-1">
                 <.icon name="hero-bell-slash" class="w-3.5 h-3.5" />

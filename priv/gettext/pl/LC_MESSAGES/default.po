@@ -11888,3 +11888,13 @@ msgstr "Wstrzymaj zadanie, powiadom lub skomentuj"
 #, elixir-autogen, elixir-format
 msgid "Only the people on this task can move it."
 msgstr "Tylko osoby z tego zadania mogą je przenieść."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
+#, elixir-autogen, elixir-format
+msgid "The people of the first step are told: %{names}"
+msgstr "Powiadomienie dostaną osoby z pierwszego kroku: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
+#, elixir-autogen, elixir-format
+msgid "Nobody else is told — the first step is yours."
+msgstr "Nikt inny nie dostanie powiadomienia — pierwszy krok jest twój."

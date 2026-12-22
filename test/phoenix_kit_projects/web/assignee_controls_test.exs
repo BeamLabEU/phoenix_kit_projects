@@ -15,6 +15,7 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
 
   # Each of these acts on the plan, the project or other people's work.
   @controls [
+    "[id^=quick-add-]",
     "[data-id=add-task-sheet]",
     "[id^=project-add-menu-]",
     "a[href*='/assignments/new']",
@@ -114,6 +115,10 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
       refute has_element?(lv, "#board-card-#{ctx.others.uuid}.sortable-item")
       refute has_element?(lv, "#board-card-#{ctx.others.uuid} [phx-click=complete]")
       refute has_element?(lv, "#board-card-#{ctx.others.uuid} [phx-click=ask_ready]")
+
+      # Nor the glyph that says a card can be dragged.
+      assert has_element?(lv, "#board-card-#{ctx.mine.uuid} .hero-bars-2")
+      refute has_element?(lv, "#board-card-#{ctx.others.uuid} .hero-bars-2")
     end
 
     for {view, id} <- [

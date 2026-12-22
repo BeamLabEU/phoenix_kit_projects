@@ -11824,3 +11824,13 @@ msgstr "Aufgabe warten lassen, benachrichtigen oder kommentieren"
 #, elixir-autogen, elixir-format
 msgid "Only the people on this task can move it."
 msgstr "Nur die Personen dieser Aufgabe können sie verschieben."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
+#, elixir-autogen, elixir-format
+msgid "The people of the first step are told: %{names}"
+msgstr "Die Personen des ersten Schritts werden benachrichtigt: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
+#, elixir-autogen, elixir-format
+msgid "Nobody else is told — the first step is yours."
+msgstr "Sonst wird niemand benachrichtigt — der erste Schritt ist deiner."

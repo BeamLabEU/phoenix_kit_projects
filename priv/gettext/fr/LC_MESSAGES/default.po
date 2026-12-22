@@ -11824,3 +11824,13 @@ msgstr "Laisser une tâche en attente, prévenir ou commenter"
 #, elixir-autogen, elixir-format
 msgid "Only the people on this task can move it."
 msgstr "Seules les personnes de cette tâche peuvent la déplacer."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
+#, elixir-autogen, elixir-format
+msgid "The people of the first step are told: %{names}"
+msgstr "Les personnes de la première étape sont prévenues : %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
+#, elixir-autogen, elixir-format
+msgid "Nobody else is told — the first step is yours."
+msgstr "Personne d’autre n’est prévenu : la première étape est la vôtre."

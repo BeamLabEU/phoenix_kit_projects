@@ -455,6 +455,43 @@ defmodule PhoenixKitProjects.Handoffs do
     end)
   end
 
+  @doc """
+  The waiting steps that opening the block `project_uuid` would release,
+  those of the blocks opened with it included — whose people are told
+  (`release_first/2`'s rows, read without writing). Empty without the flag.
+  Never raises: empty on a failure.
+  """
+  @spec first_steps(binary()) :: [map()]
+  def first_steps(project_uuid) do
+    if AssigneeAccess.flagged?(project_uuid), do: steps_in(project_uuid), else: []
+  rescue
+    error ->
+      Logger.warning("[Projects] first-steps read failed: #{inspect(error.__struct__)}")
+      []
+  catch
+    :exit, _ -> []
+  end
+
+  defp steps_in(project_uuid) do
+    shape = load(project_uuid)
+
+    shape.rows
+    |> Map.values()
+    |> Enum.filter(&clear?(&1.uuid, shape, 0))
+    |> Enum.sort_by(& &1.position)
+    |> Enum.flat_map(fn
+      %{status: "waiting"} = row ->
+        cond do
+          moved_before?(row.uuid) -> []
+          is_binary(row.child_project_uuid) -> [row | first_steps(row.child_project_uuid)]
+          true -> [row]
+        end
+
+      row ->
+        if entered?(row, shape), do: first_steps(row.child_project_uuid), else: []
+    end)
+  end
+
   # The history line is this release's own: nobody else logs it.
   defp release_step(project_uuid, %{uuid: uuid, label: label}, note) do
     if note do
