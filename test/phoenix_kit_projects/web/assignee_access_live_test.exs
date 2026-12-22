@@ -9,7 +9,7 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessLiveTest do
 
   use PhoenixKitProjects.LiveCase, async: false
 
-  alias PhoenixKitProjects.{ApiKeys, Checks, Ledger, Members, Projects}
+  alias PhoenixKitProjects.{ApiKeys, Checks, Health, Ledger, Members, Projects}
   alias PhoenixKitProjects.Web.ProjectShowLive
 
   import PhoenixKitProjects.AssigneeFixtures
@@ -27,6 +27,20 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessLiveTest do
     {lv, _} = page(conn, ctx, ctx.route)
     render_click(lv, "toggle_subproject", %{"uuid" => ctx.block_link.uuid})
     lv
+  end
+
+  # The two refusals above that write nothing a list shows: the same params,
+  # sent by someone with the rights, do write.
+  test "control: the health and typed-line events are the real ones", %{conn: conn} do
+    ctx = tree!(:person)
+    admin = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
+    {:ok, lv, _} = live(admin, "/en/admin/projects/#{ctx.route.uuid}")
+
+    render_click(lv, "save_health", %{"status" => "concerned", "note" => "Late"})
+    render_click(lv, "outline_add", %{"after" => ctx.root_task.uuid, "text" => "Added"})
+
+    assert Health.get(Projects.get_project(ctx.route.uuid))["status"] == "concerned"
+    assert length(Projects.list_assignments(ctx.route.uuid)) == 3
   end
 
   defp status(row), do: Projects.get_assignment(row.uuid).status
@@ -107,17 +121,18 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessLiveTest do
               {"remove_assignment", %{"uuid" => ctx.mine.uuid}},
               {"reorder_assignments", %{"ordered_ids" => [ctx.root_task.uuid]}},
               {"save_deadline", %{"uuid" => ctx.mine.uuid, "date" => "2030-01-01"}},
-              {"save_health", %{"health" => "red"}},
+              {"save_health", %{"status" => "concerned", "note" => "Sneaked in"}},
               {"confirm_start_project", %{"start_at" => "2030-01-01T10:00"}},
               {"archive_project", %{}},
               {"make_subproject", %{"uuid" => ctx.mine.uuid}},
               {"insert_block_open", %{}},
-              {"outline_add", %{"title" => "Sneaked in"}}
+              {"outline_add", %{"after" => ctx.root_task.uuid, "text" => "Sneaked in"}}
             ] do
           render_click(lv, event, params)
         end
 
         assert Projects.get_assignment(ctx.mine.uuid).deadline == nil
+        assert Health.get(Projects.get_project(ctx.route.uuid)) == nil
         assert Projects.get_project(ctx.route.uuid).archived_at == nil
         assert Projects.get_project(ctx.route.uuid).started_at == nil
 
