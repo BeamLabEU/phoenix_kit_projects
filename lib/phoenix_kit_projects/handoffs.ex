@@ -37,9 +37,8 @@ defmodule PhoenixKitProjects.Handoffs do
   require Logger
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.AssigneeAccess
-  alias PhoenixKitProjects.Gate
-  alias PhoenixKitProjects.{Activity, Actor, AssigneeSet, Notices, Outline, People, Projects}
+  alias PhoenixKitProjects.{Activity, Actor, AssigneeAccess, AssigneeSet, Gate, Notices}
+  alias PhoenixKitProjects.{Outline, People, Projects}
   alias PhoenixKitProjects.Schemas.{Assignment, Dependency, Project}
 
   @type change :: %{uuid: binary(), project_uuid: binary(), from: term(), to: term()}

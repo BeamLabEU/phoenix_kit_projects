@@ -53,8 +53,7 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     Members,
     Paths,
     People,
-    Projects,
-    People
+    Projects
   }
 
   alias PhoenixKitProjects.Hours.{Format, Period, Report}
