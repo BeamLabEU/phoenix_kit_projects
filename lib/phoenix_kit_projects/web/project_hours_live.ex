@@ -348,7 +348,8 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
   defp project_uuids(%{assigns: %{mode: :project, project: nil}}), do: []
 
   defp project_uuids(%{assigns: %{mode: :project, project: project} = a}) do
-    visible = Hours.visible_project_uuids(a[:phoenix_kit_current_scope])
+    scope = a[:phoenix_kit_current_scope]
+    visible = granted_tree(scope, project, Hours.visible_project_uuids(scope))
     scoped_project_uuids(project.uuid, a.subprojects, visible)
   end
 
@@ -362,6 +363,18 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     else
       visible
     end
+  end
+
+  # The tab of a project someone may open for being on a task of it
+  # (`assignee_access`) shows that project and what is under it: those are not
+  # among the projects the lists know them by.
+  defp granted_tree(_scope, _project, :all), do: :all
+
+  defp granted_tree(scope, project, visible) do
+    if project.uuid not in visible and Authz.assignee_access?(project) and
+         Authz.can?(scope, project, :view),
+       do: visible ++ Hours.project_uuids(project.uuid, true),
+       else: visible
   end
 
   defp scoped_project_uuids(project_uuid, subprojects?, :all),
@@ -440,19 +453,35 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     (uuids ++ Enum.map(rows, & &1.project.uuid))
     |> Hours.projects_by_uuid()
     |> Map.new(fn {uuid, project} ->
+      may_log? = Authz.can?(scope, project, :log_time)
+      own = if may_log?, do: nil, else: own_tasks(scope, project)
+
       {uuid,
        %{
+         # Someone here for their own tasks only (`assignee_access`) logs on
+         # those and nothing else: nil for everyone whose right is the
+         # project's.
+         own_tasks: own,
          # Logging needs the project's work ledger ON as well as the
          # right to log: the site-wide page shows many projects, and one
          # whose ledger is off takes no entries here either (the project
          # page and the API refuse the same).
-         log: Authz.can?(scope, project, :log_time) and Features.on?(project, "ledger"),
+         log: (may_log? or own != nil) and Features.on?(project, "ledger"),
          manage: Authz.can?(scope, project, :edit_tasks),
          # Entering time for somebody else is its own row in the project's
          # "who can" panel.
          for_others: Authz.can?(scope, project, :log_time_for_others)
        }}
     end)
+  end
+
+  # The tasks of `project` the flag lets the viewer log on, or nil for none.
+  defp own_tasks(scope, project) do
+    if Authz.assignee_access?(project) do
+      rows = Projects.list_assignments(project.uuid)
+      own = Authz.assignee_each(scope, project, :log_time, rows)
+      if MapSet.size(own) > 0, do: own
+    end
   end
 
   defp resolve_offset(socket) do
@@ -744,6 +773,7 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
          {:ok, minutes} <- minutes(params["duration"]),
          {:ok, actor} <- log_actor(socket, project_uuid, params["person"]),
          {:ok, task_uuid} <- log_task(project_uuid, params["task"]),
+         :ok <- own_task(socket, project_uuid, task_uuid),
          {:ok, times} <- log_times(params, minutes, socket.assigns.offset),
          {:ok, _entry} <-
            Ledger.log_time(
@@ -879,7 +909,18 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
            socket.assigns[:log_form],
          {:ok, project_uuid} <- log_project(socket, %{"project" => project}) do
       {tasks, more?} =
-        Hours.search_tasks([project_uuid], q, limit, L10n.current_content_lang())
+        case own_task_uuids(socket, project_uuid) do
+          nil ->
+            Hours.search_tasks([project_uuid], q, limit, L10n.current_content_lang())
+
+          own ->
+            # Their own tasks are few: searched among the first of the
+            # project's matches.
+            {tasks, _more?} =
+              Hours.search_tasks([project_uuid], q, 50, L10n.current_content_lang())
+
+            {Enum.filter(tasks, &MapSet.member?(own, &1.uuid)), false}
+        end
 
       {Enum.map(tasks, &task_row/1), more?}
     else
@@ -1151,6 +1192,22 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
   # Empty means the project itself — only where the project keeps time on
   # the project as a whole (its `project_time` flag, off unless the site or
   # the project turns it on), as the project page's Log time asks.
+  defp own_task_uuids(socket, project_uuid),
+    do: get_in(socket.assigns.perms, [project_uuid, :own_tasks])
+
+  # Whoever logs on their own tasks only logs on one of them.
+  defp own_task(socket, project_uuid, task_uuid) do
+    case own_task_uuids(socket, project_uuid) do
+      nil ->
+        :ok
+
+      own ->
+        if MapSet.member?(own, task_uuid),
+          do: :ok,
+          else: {:error, gettext("You don't have permission to log time here.")}
+    end
+  end
+
   defp log_task(project_uuid, blank) when blank in [nil, ""] do
     if feature_on?(project_uuid, "project_time"),
       do: {:ok, nil},
@@ -1230,7 +1287,9 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     project = Projects.get_project(entry.project_uuid)
 
     Authz.can?(scope, project, :edit_tasks) or
-      (Authz.can?(scope, project, :log_time) and mine?(socket, entry))
+      (mine?(socket, entry) and
+         (Authz.can?(scope, project, :log_time) or
+            Authz.assignee_may?(scope, project, :log_time, %{uuid: entry.assignment_uuid})))
   end
 
   # Whether a row is the viewer's own, for the menu: the same rule as
@@ -2090,8 +2149,12 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
   defp row_amendable?(assigns, row) do
     perms = Map.get(assigns.perms, row.project.uuid, %{})
 
+    own = perms[:own_tasks]
+
     row.entry.kind == "time" and row.entry.uuid not in assigns.invoiced and
-      (perms[:manage] == true or (perms[:log] == true and row_mine?(assigns, row)))
+      (perms[:manage] == true or
+         (perms[:log] == true and row_mine?(assigns, row) and
+            (is_nil(own) or MapSet.member?(own, row.entry.assignment_uuid))))
   end
 
   # The loaded rows under their group's heading, in the order they came:

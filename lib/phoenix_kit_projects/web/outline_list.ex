@@ -126,6 +126,9 @@ defmodule PhoenixKitProjects.Web.OutlineList do
     style = style(project, fx, assignments)
 
     can = rights(socket)
+    # Only the box: the rights themselves also drive the list's writes, and
+    # a tick of one's own task is judged by the page's `complete` event.
+    can = Map.put(can, :tick_own, tick_own?(socket, can))
 
     socket =
       assign(socket,
@@ -1123,7 +1126,7 @@ defmodule PhoenixKitProjects.Web.OutlineList do
       class="rounded-box border border-base-200 bg-base-100 px-2 py-1"
       data-lines={Jason.encode!(@lines)}
       data-can-edit={if @can.edit, do: "1", else: "0"}
-      data-can-tick={if @can.tick, do: "1", else: "0"}
+      data-can-tick={if @can.tick or Map.get(@can, :tick_own, false), do: "1", else: "0"}
       data-can-nest={if Map.get(@can, :nest, true), do: "1", else: "0"}
       data-delete={if line_option(@project, "delete", true), do: "1", else: "0"}
       data-handles={if line_option(@project, "handles", false), do: "1", else: "0"}
@@ -1300,6 +1303,17 @@ defmodule PhoenixKitProjects.Web.OutlineList do
       tick: fx[:tasks] == true and Authz.can?(scope, project, :update_status),
       nest: fx[:subtasks] != false
     }
+  end
+
+  # Whether someone without the project's tick has tasks of their own to tick
+  # (`assignee_access`). The flag is read only for them.
+  defp tick_own?(_socket, %{tick: true}), do: false
+
+  defp tick_own?(socket, _can) do
+    movable = socket.assigns[:movable] || MapSet.new()
+
+    socket.assigns.fx[:tasks] == true and MapSet.size(movable) > 0 and
+      Authz.assignee_access?(socket.assigns.project)
   end
 
   # The new parent and everything above it unfold, as the drag's drop does:
