@@ -37,6 +37,7 @@ defmodule PhoenixKitProjects.Handoffs do
   require Logger
 
   alias PhoenixKit.RepoHelper
+  alias PhoenixKitProjects.AssigneeAccess
   alias PhoenixKitProjects.{Activity, Actor, AssigneeSet, Notices, Outline, People, Projects}
   alias PhoenixKitProjects.Schemas.{Assignment, Dependency, Project}
 
@@ -69,7 +70,8 @@ defmodule PhoenixKitProjects.Handoffs do
 
     case Process.get(@batch) do
       buffered when is_list(buffered) -> Process.put(@batch, buffered ++ tagged)
-      _ -> run(tagged)
+      # A write of its own is a batch of one: what it opens is told with it.
+      _ -> batch(fn -> Process.put(@batch, tagged) end)
     end
 
     :ok
@@ -102,9 +104,68 @@ defmodule PhoenixKitProjects.Handoffs do
             :erlang.raise(kind, reason, __STACKTRACE__)
         end
 
+      open_blocks(0)
       run(Process.delete(@batch) || [])
       result
     end
+  end
+
+  # ── A released block ────────────────────────────────────────────────
+  #
+  # Under `assignee_access` the people in a block cannot release its steps,
+  # so releasing the block's row releases those nothing stands before, in the
+  # blocks inside it too (their rows are released the same way, and come
+  # round this loop). Written while the batch still collects, so each person
+  # is told once. Only a release someone decided (`:direct`): a status that
+  # follows the block's own tasks releases nothing.
+  defp open_blocks(seen) do
+    changes = Process.get(@batch) || []
+
+    case Enum.drop(changes, seen) do
+      [] ->
+        :ok
+
+      new ->
+        Enum.each(new, &open_block/1)
+        open_blocks(length(changes))
+    end
+  end
+
+  defp open_block({%{from: "waiting", to: to, uuid: uuid, project_uuid: project_uuid}, :direct})
+       when to in ["todo", "in_progress"] do
+    with %Assignment{child_project_uuid: child} when is_binary(child) <-
+           Projects.get_assignment(uuid),
+         true <- AssigneeAccess.flagged?(project_uuid) do
+      release_first(child, get_in(Process.get(@overrides) || %{}, [uuid, :note]))
+    end
+  rescue
+    error ->
+      Logger.warning("[Projects] opening a block failed: #{inspect(error.__struct__)}")
+  catch
+    :exit, _ -> :ok
+  end
+
+  defp open_block(_change), do: :ok
+
+  # The waiting steps of `project_uuid` nothing stands before. The block's
+  # note goes along.
+  defp release_first(project_uuid, note) do
+    shape = load(project_uuid)
+
+    shape.rows
+    |> Map.values()
+    |> Enum.filter(&(&1.status == "waiting" and clear?(&1.uuid, shape, 0)))
+    |> Enum.sort_by(& &1.position)
+    |> Enum.each(fn %{uuid: uuid} ->
+      if note do
+        overrides = Process.get(@overrides) || %{}
+        Process.put(@overrides, Map.put_new(overrides, uuid, %{note: note}))
+      end
+
+      with %Assignment{status: "waiting"} = a <- Projects.get_assignment(uuid) do
+        Projects.update_assignment_status(a, %{status: "todo"})
+      end
+    end)
   end
 
   @doc """
@@ -223,7 +284,10 @@ defmodule PhoenixKitProjects.Handoffs do
     closed = below ++ above
     after_shape = Enum.reduce(closed, shape, &put_in(&2, [:rows, &1, :status], "done"))
 
+    # A subtask done before unlocked its rows then; they are not offered
+    # again. The task asked about always counts: the confirm asks after it.
     closed
+    |> Enum.filter(&(&1 == uuid or get_in(shape.rows, [&1, :status]) != "done"))
     |> Enum.flat_map(&waiting_on(&1, after_shape))
     |> Enum.reject(&(&1.uuid in closed))
     |> Enum.filter(&(&1.status in ["waiting", "todo"] and clear?(&1.uuid, after_shape, 0)))
