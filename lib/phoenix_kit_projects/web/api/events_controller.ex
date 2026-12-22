@@ -68,6 +68,7 @@ defmodule PhoenixKitProjects.Web.Api.EventsController do
       ends_at: e.ends_at,
       all_day: e.all_day,
       location: e.location,
+      cancelled_at: Map.get(e, :cancelled_at),
       inserted_at: e.inserted_at,
       updated_at: e.updated_at
     }

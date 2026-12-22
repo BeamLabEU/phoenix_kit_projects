@@ -220,7 +220,7 @@ defmodule PhoenixKitProjects.Web.Api.BriefingController do
   defp upcoming_events(project) do
     if Extensions.enabled?(project, "events") do
       project.uuid
-      |> ProjectEvents.list_for_project(from: DateTime.utc_now(), limit: 5)
+      |> ProjectEvents.list_for_project(from: DateTime.utc_now(), limit: 5, cancelled: false)
       |> Enum.map(&EventsController.event_json/1)
     else
       []

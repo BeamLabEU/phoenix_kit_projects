@@ -18,7 +18,8 @@ defmodule PhoenixKitProjects.ProjectEvents do
   @doc """
   Events for a project ordered by start. Options: `:from` (`starts_at` at
   or after), `:until` (at or before), `:before` (strictly before — the
-  API's `until`), `:limit`.
+  API's `until`), `:limit`, `cancelled: false` (leave out the events
+  called off).
   """
   @spec list_for_project(binary(), keyword()) :: [ProjectEvent.t()]
   def list_for_project(project_uuid, opts \\ []) do
@@ -29,6 +30,7 @@ defmodule PhoenixKitProjects.ProjectEvents do
     |> maybe_bound(:from, Keyword.get(opts, :from))
     |> maybe_bound(:until, Keyword.get(opts, :until))
     |> maybe_bound(:before, Keyword.get(opts, :before))
+    |> maybe_live_only(Keyword.get(opts, :cancelled))
     |> maybe_limit(Keyword.get(opts, :limit))
     |> RepoHelper.repo().all()
   rescue
@@ -74,6 +76,46 @@ defmodule PhoenixKitProjects.ProjectEvents do
       # A moved event says where it moved FROM: the feed then reads
       # "moved from 13:00 to 14:00", not just "updated".
       moved_from: event.starts_at
+    )
+  end
+
+  @doc """
+  Calls an event off (`cancelled_at`, V31). The row stays — it says the
+  day was planned and did not happen — and is logged and announced like
+  any change. Calling off an event already called off changes nothing.
+  """
+  @spec cancel(ProjectEvent.t(), keyword()) ::
+          {:ok, ProjectEvent.t()} | {:error, Ecto.Changeset.t()}
+  def cancel(event, opts \\ [])
+
+  def cancel(%ProjectEvent{cancelled_at: %DateTime{}} = event, _opts), do: {:ok, event}
+
+  def cancel(%ProjectEvent{} = event, opts) do
+    event
+    |> Ecto.Changeset.change(cancelled_at: DateTime.utc_now() |> DateTime.truncate(:second))
+    |> RepoHelper.repo().update()
+    |> tap_event(
+      "projects.event_cancelled",
+      :project_event_updated,
+      Keyword.get(opts, :actor_uuid)
+    )
+  end
+
+  @doc "Puts a called-off event back on. A live event is left as it is."
+  @spec restore(ProjectEvent.t(), keyword()) ::
+          {:ok, ProjectEvent.t()} | {:error, Ecto.Changeset.t()}
+  def restore(event, opts \\ [])
+
+  def restore(%ProjectEvent{cancelled_at: nil} = event, _opts), do: {:ok, event}
+
+  def restore(%ProjectEvent{} = event, opts) do
+    event
+    |> Ecto.Changeset.change(cancelled_at: nil)
+    |> RepoHelper.repo().update()
+    |> tap_event(
+      "projects.event_restored",
+      :project_event_updated,
+      Keyword.get(opts, :actor_uuid)
     )
   end
 
@@ -158,6 +200,9 @@ defmodule PhoenixKitProjects.ProjectEvents do
   defp maybe_bound(query, :from, dt), do: where(query, [e], e.starts_at >= ^dt)
   defp maybe_bound(query, :until, dt), do: where(query, [e], e.starts_at <= ^dt)
   defp maybe_bound(query, :before, dt), do: where(query, [e], e.starts_at < ^dt)
+
+  defp maybe_live_only(query, false), do: where(query, [e], is_nil(e.cancelled_at))
+  defp maybe_live_only(query, _), do: query
 
   defp maybe_limit(query, nil), do: query
   defp maybe_limit(query, n) when is_integer(n) and n > 0, do: limit(query, ^n)

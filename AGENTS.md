@@ -780,7 +780,7 @@ browsing the public portal is a visitor.
 - `projects.staff_person_created` (a staff record made from the assignee
   picker), `projects.project_access_updated`
 - `projects.member_added/role_changed/removed`, `projects.health_updated`,
-  `projects.event_created/updated/deleted` — the four notification sub-types
+  `projects.event_created/updated/cancelled/restored/deleted` — the four notification sub-types
   fan out through core's activity→notification bridge whenever their entries
   carry a `target_uuid` (the affected user).
 
@@ -788,7 +788,7 @@ browsing the public portal is a visitor.
 
 Owns a versioned chain: `PhoenixKitProjects.Migrations.Schema` via
 `migration_module/0`, marker `pkp_schema:<N>` as a `COMMENT ON TABLE` on
-`phoenix_kit_projects`, currently **V30** (V27: `phoenix_kit_project_assignment_files`,
+`phoenix_kit_projects`, currently **V31** (V27: `phoenix_kit_project_assignment_files`,
 a task's own files — `assignment_uuid` / `file_uuid` both `ON DELETE CASCADE`,
 `inline` for an image placed in the description; V28: `repeat_rule JSONB` on
 assignments; V29: `phoenix_kit_project_assignment_assignees`, several
@@ -797,8 +797,10 @@ mirror, and `down` refuses while a task has several; V30:
 `phoenix_kit_project_assignees` and `phoenix_kit_project_task_assignees`, the
 same for a project — a sub-project is one — and a library task's defaults,
 backfilled from the single columns for a holder with exactly one and none
-otherwise; `down` rebuilds the mirror and refuses while a holder has several).
-⚠️ `ExpectedSchema` was extended by hand for V27–V30: core's
+otherwise; `down` rebuilds the mirror and refuses while a holder has several;
+V31: `cancelled_at TIMESTAMPTZ` on `phoenix_kit_project_events`, an event
+called off).
+⚠️ `ExpectedSchema` was extended by hand for V27–V31: core's
 generator cannot build this chain without the staff/entities prerequisites —
 regenerate it with core when that is possible. `mix phoenix_kit.update` applies it
 in hosts by comparing `current_version/0` against
@@ -1820,6 +1822,42 @@ extension calls `Extensions.calendar_changed/1`
 (`{:projects, :project_calendar_changed, _}` on the project topic). The
 briefing gained `client.planned` (the provider's list with
 `status=planned`); `GET /events` stays the project's own events.
+
+### The events slice: called off, what happened, "Add to project…" (2026-12-22)
+
+The panel's next slice from 2026-10-05, built:
+
+- **Called off** (V31 `cancelled_at`): `ProjectEvents.cancel/2` / `restore/2`
+  keep the row (the day was planned and did not happen) and log
+  `projects.event_cancelled` / `_restored` to every member like any event
+  change. On the Events tab and the project Calendar a called-off event is
+  greyed and marked ✕, and it leaves Upcoming; the briefing's events skip it
+  (`list_for_project(…, cancelled: false)`); `GET /events` carries
+  `cancelled_at`.
+- **Log what happened**: an event that is over (`ProjectEvent.over_at/1`)
+  and not called off offers it in its detail, for a viewer with `:log_time`
+  on a project that keeps time on itself (`ledger` + `project_time`). The
+  form is prefilled with the event's length (an hour without an end) and its
+  title; the entry is `Ledger.log_time/3` with `metadata.event_uuid`, dated
+  from the event's start (an all-day one at noon of its first day; an end
+  never later than now), and the
+  detail lists what was logged against the event. Events stay the plan:
+  nothing turns an event into a record.
+- **"Add to project…"** beside "Add task" on the project page, in place of
+  the "Add sub-project" button: Sub-project, every contributed tab that
+  declares `add:` (the Events tab's "Event"; see `Extensions.Extension`),
+  and "Time on the project". A tab pick re-mounts that tab under a new
+  `live_render` id with `"intent" => "add"` in its session.
+- **Log time takes a day**: the project page's Log time has a date (the
+  viewer's today by default, never later); an earlier day is stamped
+  `ended_at` at its noon in the viewer's zone, the Hours page's rule.
+- **Legacy timed events** (typed before 0.32.0 read times in the viewer's
+  zone, stored as if typed in UTC): never a migration — a site's operator
+  runs `mix phoenix_kit_projects.shift_legacy_event_times --tz <zone>
+  --before <when the fix went live there>` (dry run; `--apply` to move;
+  `--except` for rows made right). `LegacyEventTimes` holds the rules; the
+  run is recorded in the setting `projects_legacy_event_times_shifted`, and
+  a `--force`d run leaves alone every row a recorded run moved or spared.
 
 ## Hours (2026-10-10)
 

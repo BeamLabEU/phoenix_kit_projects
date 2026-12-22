@@ -327,4 +327,59 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
                [[nil]]
     end
   end
+
+  # V31: an event called off. Same sandboxed up/down as V30.
+  describe "V31 (an event's cancelled_at)" do
+    defmodule UpV31 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.up(prefix: "public")
+      def down, do: :ok
+    end
+
+    defmodule DownV31 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.down(prefix: "public", version: 30)
+      def down, do: :ok
+    end
+
+    defp run_v31!(module) do
+      TestRepo.query!("SET CONSTRAINTS ALL IMMEDIATE")
+      version = System.unique_integer([:positive]) + 10_000_000
+      Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
+    end
+
+    defp cancelled_column? do
+      TestRepo.query!("""
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'phoenix_kit_project_events'
+        AND column_name = 'cancelled_at'
+      """).num_rows == 1
+    end
+
+    test "up adds the column and keeps a called-off mark on a replay; down drops it" do
+      project = fixture_project()
+
+      {:ok, event} =
+        PhoenixKitProjects.ProjectEvents.create(project, %{
+          title: "Visit",
+          starts_at: ~U[2026-12-01 00:00:00Z]
+        })
+
+      {:ok, _} = PhoenixKitProjects.ProjectEvents.cancel(event)
+      assert cancelled_column?()
+
+      run_v31!(UpV31)
+      assert PhoenixKitProjects.ProjectEvents.get(project.uuid, event.uuid).cancelled_at
+
+      run_v31!(DownV31)
+      refute cancelled_column?()
+
+      run_v31!(UpV31)
+      assert cancelled_column?()
+    end
+  end
 end

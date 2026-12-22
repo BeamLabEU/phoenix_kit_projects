@@ -1254,7 +1254,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "GET",
         path: "/events",
         summary:
-          "The project's own calendar events - milestones, reviews, internal dates - in time order, at most 200 (truncated: true when there are more: narrow from/until). A meeting planned with the client is NOT here: it is an interaction with status planned (GET /ext/interactions?status=planned). Needs the events extension on the project.",
+          "The project's own calendar events - milestones, reviews, internal dates - in time order, at most 200 (truncated: true when there are more: narrow from/until). An event called off is still listed, with its `cancelled_at` set (null for a live one). A meeting planned with the client is NOT here: it is an interaction with status planned (GET /ext/interactions?status=planned). Needs the events extension on the project.",
         auth: true,
         scope: "events:read",
         action: "view",

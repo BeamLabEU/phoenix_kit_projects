@@ -445,6 +445,11 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp activity_sentence("projects.event_created", _), do: gettext("added an event")
   defp activity_sentence("projects.event_updated", _), do: gettext("changed an event")
   defp activity_sentence("projects.event_deleted", _), do: gettext("removed an event")
+  defp activity_sentence("projects.event_cancelled", _), do: gettext("called off an event")
+
+  defp activity_sentence("projects.event_restored", _),
+    do: gettext("put a called-off event back on")
+
   defp activity_sentence("projects.health_updated", _), do: gettext("set the project's health")
   defp activity_sentence("projects.assignment_reassigned", _), do: gettext("handed")
 

@@ -370,6 +370,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               fx_files: fx_files,
               ext_tabs: ext_tabs,
               ext_mounted: ext_initial_mounted(active_tab),
+              # "Add to project…" re-mounts a tab with its add form open: a
+              # count per tab id, part of the tab's `live_render` id.
+              ext_intent: %{},
               health: Health.get(project),
               health_modal_open: false,
               is_template: is_template,
@@ -549,6 +552,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       fx_files: true,
       ext_tabs: [],
       ext_mounted: MapSet.new(),
+      ext_intent: %{},
       health: nil,
       health_modal_open: false,
       # The not-found branch still renders the page shell, so every assign
@@ -740,6 +744,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         fx: fx,
         fx_files: Extensions.enabled?(project, "files"),
         ext_tabs: ext_tabs,
+        # A tab switched off forgets its "Add to project…" pick: switched on
+        # again it mounts plain, never with the form it once opened.
+        ext_intent: Map.take(socket.assigns.ext_intent, Enum.map(ext_tabs, & &1.id)),
         comments_enabled: comments?,
         project_thread?: thread?,
         all_comments?: all?
@@ -1392,6 +1399,57 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <% end %>
         </.table_row_menu>
         </div>
+    """
+  end
+
+  attr(:project, :map, required: true)
+  attr(:fx, :map, required: true)
+  attr(:embed_mode, :atom, default: :navigate)
+  attr(:add_tabs, :list, default: [])
+
+  # The "Add to project…" menu beside "Add task". Rendered only when it has
+  # something to offer; each pick runs the flow it always had (the sub-project
+  # form, the log-time modal, the tab's own add form).
+  defp add_to_project_menu(assigns) do
+    assigns =
+      assign(assigns,
+        log_time?: assigns.fx[:ledger] == true and assigns.fx[:project_time] == true
+      )
+
+    ~H"""
+    <.table_row_menu
+      :if={@fx.subprojects or @log_time? or @add_tabs != []}
+      id={"project-add-menu-#{@project.uuid}"}
+      label={gettext("Add to project…")}
+      trigger_size="sm"
+      trigger_class="btn btn-outline btn-sm gap-1"
+    >
+      <:trigger>
+        <.icon name="hero-plus" class="w-4 h-4" />
+        <span>{gettext("Add to project…")}</span>
+      </:trigger>
+      <.smart_menu_link
+        :if={@fx.subprojects}
+        navigate={Paths.new_assignment(@project.uuid) <> "?kind=subproject"}
+        emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid, "kind" => "subproject"}}}
+        embed_mode={@embed_mode}
+        icon="hero-folder-plus"
+        label={gettext("Sub-project")}
+      />
+      <.table_row_menu_button
+        :for={tab <- @add_tabs}
+        phx-click="add_via_tab"
+        phx-value-tab={tab.id}
+        icon={tab.add.icon || tab.icon}
+        label={WebHelpers.translate_catalog(tab.add.label)}
+      />
+      <.table_row_menu_button
+        :if={@log_time?}
+        phx-click="open_log_time"
+        icon="hero-clock"
+        label={gettext("Time on the project")}
+      />
+    </.table_row_menu>
     """
   end
 
@@ -3784,6 +3842,27 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # first — it then takes its tick back until that is answered.
   # The side panel beside the list (the boss, 2026-11-18): the viewer's own
   # choice, kept on their account; nothing about the project changes.
+  # "Add to project… → <an extension's add>": its tab, mounted afresh with
+  # `"intent" => "add"` (see `Extensions.Extension`). Only a tab that offers
+  # one, and only for a viewer its write right holds for — the tab asks
+  # again for itself on save.
+  def handle_event("add_via_tab", %{"tab" => id}, socket) when is_binary(id) do
+    case Enum.find(socket.assigns.ext_tabs, &(&1.id == id)) do
+      %{add: %{}} = tab ->
+        if ext_tab_can_write(socket.assigns, tab) do
+          intents = Map.update(socket.assigns.ext_intent, id, 1, &(&1 + 1))
+          {:noreply, socket |> assign(ext_intent: intents) |> activate_tab(id)}
+        else
+          {:noreply, socket}
+        end
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("add_via_tab", _params, socket), do: {:noreply, socket}
+
   def handle_event("side_panel_toggle", _params, socket) do
     panel = socket.assigns[:side_panel] || %{}
     {:noreply, put_side_panel(socket, Map.put(panel, "open", panel["open"] != true))}
@@ -5596,7 +5675,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           lv: tab.lv,
           ext_key: ext.key,
           config: (row && row.config) || %{},
-          write_action: write_action(ext)
+          write_action: write_action(ext),
+          # Its entry in "Add to project…", if it offers one.
+          add: Map.get(tab, :add)
         }
       end)
     end)
@@ -6565,30 +6646,69 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # project itself.
     target_project_uuid = if record, do: record.project_uuid, else: socket.assigns.project.uuid
 
-    case parse_total_minutes(params) do
-      {:ok, minutes} ->
-        target_project_uuid
-        |> Ledger.log_time(minutes,
+    with {:ok, minutes} <- parse_total_minutes(params),
+         {:ok, times} <- work_entry_times(params["date"]) do
+      target_project_uuid
+      |> Ledger.log_time(
+        minutes,
+        [
           assignment_uuid: record && record.uuid,
           note: blank_to_nil(params["note"]),
           # Off, nothing is marked billable — whatever a stale form sends.
           billable: socket.assigns.fx[:billable] == true and params["billable"] in ["true", "on"],
           actor_uuid: Activity.actor_uuid(socket)
-        )
-        |> case do
-          {:ok, _entry} ->
-            {:noreply,
-             socket
-             |> assign(log_time_open: false, log_time_uuid: nil)
-             |> load_ledger()
-             |> put_flash(:info, gettext("Time logged."))}
+        ] ++ times
+      )
+      |> case do
+        {:ok, _entry} ->
+          {:noreply,
+           socket
+           |> assign(log_time_open: false, log_time_uuid: nil)
+           |> load_ledger()
+           |> put_flash(:info, gettext("Time logged."))}
 
-          {:error, _} ->
-            {:noreply, put_flash(socket, :error, gettext("Could not log the time."))}
-        end
+        {:error, _} ->
+          {:noreply, put_flash(socket, :error, gettext("Could not log the time."))}
+      end
+    else
+      {:error, :future} ->
+        {:noreply, put_flash(socket, :error, gettext("The day cannot be in the future."))}
+
+      {:error, :date} ->
+        {:noreply, put_flash(socket, :error, gettext("Pick the day the work was done."))}
 
       :error ->
         {:noreply, put_flash(socket, :error, gettext("Enter a positive amount of time."))}
+    end
+  end
+
+  # The day the work was done (the modal's date, the viewer's own calendar).
+  # Today — or a form without the field — is "now", as before; an earlier day
+  # is stamped at that day's noon in the viewer's zone, the Hours page's rule
+  # for an entry with a day only, so it lands on the day meant.
+  defp work_entry_times(value) when value in [nil, ""], do: {:ok, []}
+
+  defp work_entry_times(value) when is_binary(value) do
+    today = L10n.local_date(DateTime.utc_now())
+
+    with {:ok, date} <- Date.from_iso8601(value),
+         :ok <- not_future(date, today) do
+      if date == today, do: {:ok, []}, else: noon_of(date)
+    else
+      {:error, :future} -> {:error, :future}
+      _ -> {:error, :date}
+    end
+  end
+
+  defp work_entry_times(_value), do: {:error, :date}
+
+  defp not_future(date, today),
+    do: if(Date.compare(date, today) == :gt, do: {:error, :future}, else: :ok)
+
+  defp noon_of(date) do
+    case L10n.from_wall(NaiveDateTime.new!(date, ~T[12:00:00])) do
+      %DateTime{} = noon -> {:ok, [ended_at: DateTime.truncate(noon, :second)]}
+      _ -> {:error, :date}
     end
   end
 
@@ -6937,6 +7057,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 minutes={30}
                 required
               />
+              <%!-- The day the work was done: today unless changed, never
+                   later (the viewer's own calendar). --%>
+              <% today = L10n.local_date(DateTime.utc_now()) |> Date.to_iso8601() %>
+              <.input
+                id={"log-time-date-#{@project.uuid}"}
+                type="date"
+                name="date"
+                value={today}
+                max={today}
+                label={gettext("Day")}
+                class="input-sm"
+                required
+              />
               <.input
                 id={"log-time-note-#{@project.uuid}"}
                 name="note"
@@ -7199,15 +7332,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                  (`AssignmentFormLive` in sub-project mode, V127) — name +
                  assignee + dependencies. Template sub-projects deep-clone on
                  instantiation. --%>
-            <.smart_link
-              :if={@fx.subprojects}
-              navigate={Paths.new_assignment(@project.uuid) <> "?kind=subproject"}
-              emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid, "kind" => "subproject"}}}
+            <%!-- "Add to project…" (the panel's next slice, 2026-10-05):
+                 everything else a project takes, in one menu — a
+                 sub-project, an event, time on the project, and whatever an
+                 extension's tab offers (`add:` on the tab). --%>
+            <.add_to_project_menu
+              project={@project}
+              fx={@fx}
               embed_mode={@embed_mode}
-              class="btn btn-outline btn-sm gap-1"
-            >
-              <.icon name="hero-folder-plus" class="w-4 h-4" /> {gettext("Add sub-project")}
-            </.smart_link>
+              add_tabs={Enum.filter(@ext_tabs, &(is_map(&1[:add]) and ext_tab_can_write(assigns, &1)))}
+            />
         </div>
       </div>
       </div>
@@ -8225,9 +8359,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           phx-hook="PkpTabScroll" data-pkp-fill data-active="1"
           class={["min-h-0 overflow-y-auto overscroll-contain", @active_tab != tab.id && "hidden"]}
         >
+          <%!-- An "Add to project…" pick changes the id, so the tab mounts
+               again with the intent in its session (read only at mount). --%>
+          <% intent = Map.get(@ext_intent, tab.id) %>
           {live_render(@socket, tab.lv,
-            id: "ext-tab-#{tab.id}-#{@project.uuid}",
+            id: "ext-tab-#{tab.id}-#{@project.uuid}" <> if(intent, do: "-add#{intent}", else: ""),
             session: PhoenixKitProjects.Web.CSP.nested_session(%{
+              "intent" => if(intent, do: "add"),
               "project_uuid" => @project.uuid,
               "ext_key" => tab.ext_key,
               "instance_key" => "default",
