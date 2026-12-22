@@ -79,6 +79,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     Members,
     MoveLock,
     Notices,
+    Order,
     Paths,
     People,
     Portal,
@@ -442,6 +443,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               subproject_child_tasks: %{},
               # The rows' conditions (`load_checks/4`) and the rows whose list is open.
               floor_moves: true,
+              locked_blocks: %{},
               rights: :all,
               assignee_only: false,
               check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
@@ -622,6 +624,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       outline_can: %{edit: false, delete: false, tick: false, nest: false},
       rights: :all,
       assignee_only: false,
+      locked_blocks: %{},
       outline_fx: nil,
       outline_dom_id: "pkp-outline",
       is_template: false,
@@ -1134,6 +1137,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> load_gate_hints()
     |> load_floor_moves()
     |> load_block_right()
+    |> load_locked_blocks()
     |> assign_pending_reviews(project_uuid)
     |> apply_list_lens()
     |> OutlineList.assign_outline()
@@ -3596,12 +3600,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:hints, :map, default: %{})
   attr(:movable, :any, default: MapSet.new())
   attr(:floor_moves, :boolean, default: true)
+  # The status the badge reads, when not the stored one.
+  attr(:shown, :string, default: nil)
 
   # The status chip opens the statuses (the boss, 2026-11-02: everything on
   # a row clickable), the same list and the same step as the ⋮ menu's.
   defp row_status(%{is_template: true} = assigns), do: ~H""
 
   defp row_status(assigns) do
+    assigns = assign(assigns, shown: assigns.shown || assigns.a.status)
+
     ~H"""
     <%= if offers_moves?(@floor_moves, @movable, @a) and
              @a.status in ~w(waiting todo in_progress done) and
@@ -3609,7 +3617,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <.card_pop id={"row-status-pop-#{@a.uuid}"} title={pgettext("task action", "Change status")}>
         <:trigger>
           <span class="inline-flex items-center justify-center max-sm:min-h-11 max-sm:min-w-11">
-            <.assignment_status_badge status={@a.status} subproject={Assignment.subproject?(@a)} />
+            <.assignment_status_badge status={@shown} subproject={Assignment.subproject?(@a)} />
           </span>
         </:trigger>
         <ul class="min-w-[11rem] p-1" role="menu">
@@ -3617,7 +3625,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         </ul>
       </.card_pop>
     <% else %>
-      <.assignment_status_badge status={@a.status} subproject={Assignment.subproject?(@a)} />
+      <.assignment_status_badge status={@shown} subproject={Assignment.subproject?(@a)} />
     <% end %>
     """
   end
@@ -4064,6 +4072,55 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :update_status)
     )
     |> load_rights()
+  end
+
+  # The block rows on the page that read "can be started" while the strict
+  # order holds them: `%{uuid => what they wait on}`. Display only; the
+  # stored status is not touched.
+  defp load_locked_blocks(%{assigns: %{project: %{is_template: true}}} = socket),
+    do: assign(socket, locked_blocks: %{})
+
+  defp load_locked_blocks(socket) do
+    %{assignments: assignments, subproject_child_tasks: child_tasks} = socket.assigns
+
+    groups =
+      (assignments ++ Enum.flat_map(Map.values(child_tasks), & &1))
+      |> Enum.filter(&(Assignment.subproject?(&1) and &1.status == "todo"))
+      |> Enum.group_by(& &1.project_uuid)
+
+    strict = Order.enabled_map(Map.keys(groups))
+
+    locked =
+      for {project_uuid, rows} <- groups, strict[project_uuid], reduce: %{} do
+        acc ->
+          ctx = %{project_uuid: project_uuid, order: Order.load(project_uuid)}
+          Map.merge(acc, Order.blockers(rows, ctx))
+      end
+
+    assign(socket, locked_blocks: locked)
+  end
+
+  # The status a row reads as.
+  defp read_status(locked, %{uuid: uuid, status: status}),
+    do: if(Map.has_key?(locked, uuid), do: "waiting", else: status)
+
+  # What a held block waits for, as a held step's button says it.
+  attr(:uuid, :string, required: true)
+  attr(:blockers, :list, required: true)
+
+  defp block_waits(assigns) do
+    ~H"""
+    <span
+      :if={@blockers != []}
+      id={"block-waits-#{@uuid}"}
+      class="inline-flex max-w-full items-start gap-1 text-warning max-sm:basis-full"
+    >
+      <.icon name="hero-lock-closed" class="w-3.5 h-3.5 shrink-0 mt-px" />
+      <span class="min-w-0 [overflow-wrap:anywhere]">
+        {gettext("waiting for: %{list}", list: Enum.map_join(@blockers, ", ", &(&1.label || "?")))}
+      </span>
+    </span>
+    """
   end
 
   # The actions a control on the page stands for.
@@ -5600,6 +5657,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            |> load_checks()
            |> load_gate_hints()
            |> load_floor_moves()
+           |> load_locked_blocks()
            |> load_ledger()}
         end
 
@@ -8791,7 +8849,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
                       <%!-- Rolled-up meta (read-only — driven by the child) --%>
                       <div class="flex flex-wrap items-center gap-2 text-xs">
-                        <.row_status a={a} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
+                        <span class="contents" data-row-status>
+                          <.row_status a={a} shown={read_status(@locked_blocks, a)} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
+                        </span>
+                        <.block_waits uuid={a.uuid} blockers={Map.get(@locked_blocks, a.uuid, [])} />
                         <.row_action a={a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
                         <span class="badge badge-secondary badge-sm gap-1 shrink-0">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
@@ -8863,8 +8924,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             <%= for ct <- child_tasks do %>
                               <%= if Assignment.subproject?(ct) do %>
                                 <%!-- A nested sub-project: a compact link (open it to drill in). --%>
-                                <div class="flex items-center gap-2 text-xs">
-                                  <.assignment_status_badge status={ct.status} subproject />
+                                <div class="flex items-center gap-2 text-xs" data-nested-block={ct.uuid}>
+                                  <.assignment_status_badge status={read_status(@locked_blocks, ct)} subproject />
                                   <span class="badge badge-secondary badge-sm shrink-0">{gettext("Sub-project")}</span>
                                   <.smart_link
                                     navigate={Paths.project(ct.child_project.uuid)}
@@ -9043,6 +9104,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         </p>
 
         <% board_columns = board_columns(@fx, @assignments) %>
+        <% locked = @locked_blocks %>
         <% pending_uuid = board_pending_uuid(assigns) %>
         <% faces = assigns[:assignee_faces] || %{} %>
         <%!-- Columns stretch to the tallest (no `items-start`), and each
@@ -9065,7 +9127,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             <%!-- Top-level tasks are the cards; a task's subtasks show as
                  its "2/5" and are worked in the task (grok's rule, the
                  panel of 2026-10-14). --%>
-            <% column = @assignments |> Outline.roots() |> Enum.filter(&(&1.status == status)) %>
+            <% column = @assignments |> Outline.roots() |> Enum.filter(&(read_status(locked, &1) == status)) %>
             <div class="sticky top-0 z-10 flex items-center justify-between px-4 pt-3 pb-2 rounded-t-lg bg-base-200/90 backdrop-blur-sm">
               <span class="text-sm font-semibold">{title}</span>
               <span class="badge badge-ghost badge-sm">{length(column)}</span>
