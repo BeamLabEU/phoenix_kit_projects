@@ -10,7 +10,6 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKit.Modules.Languages
   alias PhoenixKitProjects.{AssigneeSet, Members, Projects}
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web.ProjectShowLive
@@ -41,11 +40,53 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
 
   defp ready(user_uuid), do: told("projects.assignment_ready", user_uuid)
 
+  # Someone else made the task: the Done picker starts with them on it.
+  defp made_by!(row, person),
+    do: Repo.update!(Ecto.Changeset.change(row, created_by_uuid: person.user_uuid))
+
   # A task waiting on `before`, on somebody else.
   defp next!(project, before, title, assignees) do
     row = task!(project, title, assignees, %{"status" => "waiting"})
     {:ok, _} = Projects.add_dependency(row.uuid, before.uuid)
     Projects.get_assignment(row.uuid)
+  end
+
+  # A role in the project keeps the role's own rules (D9): a floor that
+  # refuses the next person's task refuses it, flag or not.
+  for role <- ["member", "viewer"] do
+    test "a #{role} under \"managers update status\" hands nothing over", %{conn: conn} do
+      ctx = tree!(:person)
+      next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
+      {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: unquote(role))
+
+      {:ok, _} =
+        Projects.update_project(ctx.block, %{
+          "settings" => Map.put(ctx.block.settings, "authz", %{"update_status" => "managers"})
+        })
+
+      lv = root_page(conn, ctx)
+      done(lv, ctx.mine)
+      confirm(lv, ctx.mine)
+
+      assert status(ctx.mine) == "done"
+      assert status(next) == "waiting"
+      assert ready(ctx.other.user_uuid) == []
+    end
+  end
+
+  # The control for "none with a button to take them off" below: the same
+  # chips, for someone who may assign.
+  test "control: a member's dialog does offer to take people off", %{conn: conn} do
+    ctx = tree!(:person)
+    next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
+    made_by!(ctx.mine, ctx.other)
+    {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
+
+    conn = put_test_scope(conn, worker_scope(ctx.user))
+    {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.block.uuid}")
+    done(lv, ctx.mine)
+
+    assert has_element?(lv, "#next-up-form-#{ctx.block.uuid} [phx-click='remove']")
   end
 
   for kind <- [:person, :team, :department] do
@@ -58,12 +99,15 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
       end
 
       test "Done releases what it unlocks and tells its people", %{conn: conn} = ctx do
+        made_by!(ctx.mine, ctx.other)
         lv = root_page(conn, ctx)
         done(lv, ctx.mine)
 
         assert has_element?(lv, form(ctx))
         assert render(lv) =~ "Next"
-        refute has_element?(lv, form(ctx) <> " [data-next-up-tell] [phx-click*='remove']")
+        # Chips are there (someone else made the task, someone is on the
+        # next one), none with a button to take them off.
+        refute has_element?(lv, form(ctx) <> " [phx-click*='remove']")
 
         confirm(lv, ctx.mine, %{"notes" => %{ctx.next.uuid => "The key is at the door"}})
 
@@ -189,6 +233,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
 
         confirm(lv, ctx.block_link)
 
+        assert render(lv) =~ "You don&#39;t have permission to do that here."
         assert status(ctx.following) == "waiting"
       end
     end

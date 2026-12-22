@@ -399,7 +399,7 @@ defmodule PhoenixKitProjects.Members do
       Enum.filter(users, &(Map.has_key?(active, &1) and not Map.has_key?(seated, &1)))
 
     # The flag is read only when there is someone to admit.
-    wanting = if wanting != [] and AssigneeAccess.flagged?(project), do: [], else: wanting
+    wanting = if wanting != [] and AssigneeAccess.state(project) != :off, do: [], else: wanting
 
     for user <- wanting,
         not Notices.may_view?(user, project),

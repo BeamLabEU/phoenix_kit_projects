@@ -11814,3 +11814,8 @@ msgstr "Als Nächstes möglich: %{tasks}"
 #, elixir-autogen, elixir-format
 msgid "Notify / add a comment"
 msgstr "Benachrichtigen / Kommentar hinzufügen"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Keep a task waiting, notify or comment"
+msgstr "Aufgabe warten lassen, benachrichtigen oder kommentieren"

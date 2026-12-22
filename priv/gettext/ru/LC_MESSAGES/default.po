@@ -11878,3 +11878,8 @@ msgstr "Дальше можно начать: %{tasks}"
 #, elixir-autogen, elixir-format
 msgid "Notify / add a comment"
 msgstr "Уведомить / добавить комментарий"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Keep a task waiting, notify or comment"
+msgstr "Оставить задачу ждать, уведомить или написать"

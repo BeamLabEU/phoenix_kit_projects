@@ -441,6 +441,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               subproject_summaries: %{},
               subproject_child_tasks: %{},
               # The rows' conditions (`load_checks/4`) and the rows whose list is open.
+              may_track: true,
               check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
               checks_open: MapSet.new(),
               # Whether a block may be inserted here (the button), and the
@@ -662,6 +663,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       expanded_subprojects: MapSet.new(),
       subproject_summaries: %{},
       subproject_child_tasks: %{},
+      may_track: true,
       check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
       checks_open: MapSet.new(),
       block_allowed?: false,
@@ -1123,9 +1125,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         below_counts(assignments ++ Enum.flat_map(Map.values(subproject_child_tasks), & &1)),
       move_locks: load_move_locks(socket.assigns.project, assignments)
     )
+    |> load_movable()
     |> load_checks()
     |> load_gate_hints()
-    |> load_movable()
+    |> load_track_right()
     |> load_block_right()
     |> assign_pending_reviews(project_uuid)
     |> apply_list_lens()
@@ -1731,18 +1734,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # ── Handing over ────────────────────────────────────────────────────
   #
-  # Someone who is here for their own tasks only (`assignee_access`) may
-  # not move the next person's task. Their Done still hands the work on: the
+  # Someone who is here for their own tasks only (`assignee_access`: no role
+  # in the project) may not move the next person's task. Their Done still hands the work on: the
   # rows it unlocks, and no others, are released from the same dialog, and
   # the people already on them are told. Nobody is added, taken off or
   # picked. This is the dialog's own rule, never `Authz.can?/4`: the row's
-  # other buttons stay shut to them.
+  # other buttons stay shut to them. Whoever holds a role gets what the
+  # project's settings give that role, and nothing from here.
 
   defp handover?(socket, %Project{} = project) do
     scope = socket.assigns[:phoenix_kit_current_scope]
 
     not Authz.can?(scope, project, :update_status) and Authz.assignee_access?(project) and
-      Authz.can?(scope, project, :view)
+      is_nil(Authz.effective_role(project, scope)) and Authz.can?(scope, project, :view)
   end
 
   defp handover?(_socket, _project), do: false
@@ -2231,6 +2235,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   attr(:folded, :boolean, required: true)
   attr(:id, :string, required: true)
+  # Tasks wait in the fold to be kept idle: its label says so.
+  attr(:rows?, :boolean, default: false)
   slot(:inner_block, required: true)
 
   # A disclosure around the dialog's extras, or nothing around them. The
@@ -2240,7 +2246,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     <details id={@id} phx-mounted={JS.ignore_attributes(["open"])}>
       <summary class="cursor-pointer select-none text-sm font-medium min-h-11 flex items-center gap-2">
         <.icon name="hero-chat-bubble-left-ellipsis" class="w-4 h-4" />
-        {gettext("Notify / add a comment")}
+        {if @rows?,
+          do: gettext("Keep a task waiting, notify or comment"),
+          else: gettext("Notify / add a comment")}
       </summary>
       <div class="flex flex-col gap-3 pt-2">{render_slot(@inner_block)}</div>
     </details>
@@ -2290,9 +2298,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
     # A hand-over's rows are exactly those just derived; anyone else's are
     # asked of the rights, row by row.
+    hands_over? = next_up.handover? and handover?(socket, project)
+
     may? =
       if next_up.handover?,
-        do: &(&1.uuid in next_up.uuids),
+        do: &(hands_over? and &1.uuid in next_up.uuids),
         else: &may_release_next_up?(scope, project, &1)
 
     write = fn ->
@@ -2914,6 +2924,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:gate, :map, default: nil)
   # The rows the viewer may move (`load_movable/1`).
   attr(:movable, :any, default: MapSet.new())
+  # Whether percent tracking is theirs to switch (`load_track_right/1`).
+  attr(:may_track, :boolean, default: true)
 
   defp task_body(assigns) do
     ~H"""
@@ -3254,6 +3266,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   <%!-- Turning it off hides the slider: asks first, like
                        every other × on the card (the boss, 2026-11-18). --%>
                   <button
+                    :if={@may_track}
                     type="button"
                     {ConfirmAction.ask("toggle_tracking",
                       uuid: @a.uuid,
@@ -3273,7 +3286,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   </button>
                 </.form>
               <% else %>
-                <button type="button" phx-click="toggle_tracking" phx-value-uuid={@a.uuid} phx-disable-with={gettext("Saving…")} class="badge badge-ghost badge-sm gap-1 cursor-pointer hover:badge-primary" title={gettext("Track progress as a percentage")}>
+                <button :if={@may_track} type="button" phx-click="toggle_tracking" phx-value-uuid={@a.uuid} phx-disable-with={gettext("Saving…")} class="badge badge-ghost badge-sm gap-1 cursor-pointer hover:badge-primary" title={gettext("Track progress as a percentage")}>
                   <.icon name="hero-chart-bar" class="w-3 h-3" /> {gettext("Track %")}
                 </button>
               <% end %>
@@ -3484,7 +3497,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              Enum.any?(AssignmentStatusBadge.choices(@a, @fx), &(&1 != @a.status)) do %>
       <.card_pop id={"row-status-pop-#{@a.uuid}"} title={pgettext("task action", "Change status")}>
         <:trigger>
-          <.assignment_status_badge status={@a.status} subproject={Assignment.subproject?(@a)} />
+          <span class="inline-flex items-center justify-center max-sm:min-h-11 max-sm:min-w-11">
+            <.assignment_status_badge status={@a.status} subproject={Assignment.subproject?(@a)} />
+          </span>
         </:trigger>
         <ul class="min-w-[11rem] p-1" role="menu">
           <.status_menu_items a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} id_prefix="row-status" hints={@hints} />
@@ -3926,6 +3941,18 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     )
   end
 
+  # Where the flag acts, percent tracking asks the project's floor alone
+  # (`authz_record/3`): the buttons are drawn for those it answers.
+  defp load_track_right(socket) do
+    %{project: project} = socket.assigns
+
+    assign(socket,
+      may_track:
+        Authz.assignee_access_state(project) == :off or
+          Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :update_status)
+    )
+  end
+
   # Which rows on the page the viewer may move: the Start / Done button is
   # drawn for these only.
   defp load_movable(socket) do
@@ -3998,7 +4025,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             MapSet.new(),
             &MapSet.union(&2, Checks.closed_uuids(&1))
           ),
-        tickable: movable_rows(socket, with_checks, shown_projects(socket)),
+        # `load_movable/1` asked the right already, for every row drawn.
+        tickable: MapSet.intersection(socket.assigns.movable, MapSet.new(with_checks, & &1.uuid)),
         # The settings right, asked once for the page: the "take back the
         # system's tick" button is drawn for it (the event asks again).
         can_clear?: Authz.settings?(socket.assigns[:phoenix_kit_current_scope])
@@ -5341,9 +5369,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                  held_by(child_tasks, Map.merge(socket.assigns.deps_by_assignment, child_deps))
                )
            )
+           |> load_movable()
            |> load_checks()
            |> load_gate_hints()
-           |> load_movable()
            |> load_ledger()}
         end
 
@@ -8590,6 +8618,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                       editing_duration_uuid={@editing_duration_uuid}
                                       comments_enabled={false}
                                       movable={@movable}
+                                      may_track={@may_track}
                                       gate={@gate_hints}
                                       assignment_comment_counts={@assignment_comment_counts}
                                       ledger_minutes={@ledger_minutes}
@@ -8652,6 +8681,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       ck_open={@checks_open}
                       gate={@gate_hints}
                       movable={@movable}
+                      may_track={@may_track}
                     />
                   <% end %>
                 </div>
@@ -9262,7 +9292,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           >
             {gettext("Can start next: %{tasks}", tasks: Enum.join(available, ", "))}
           </p>
-          <.next_up_fold folded={@next_up.mode == :complete} id={"next-up-more-#{@next_up.task_uuid}"}>
+          <.next_up_fold folded={@next_up.mode == :complete} rows?={next_rows != []} id={"next-up-more-#{@next_up.task_uuid}"}>
           <div :if={@next_up.mode == :complete} class="flex flex-col gap-3">
             <.description_editor
               id={"pkp-dialog-done-#{@next_up.task_uuid}"}

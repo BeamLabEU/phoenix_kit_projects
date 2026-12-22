@@ -11814,3 +11814,8 @@ msgstr "Peuvent ensuite commencer : %{tasks}"
 #, elixir-autogen, elixir-format
 msgid "Notify / add a comment"
 msgstr "Prévenir / ajouter un commentaire"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Keep a task waiting, notify or comment"
+msgstr "Laisser une tâche en attente, prévenir ou commenter"

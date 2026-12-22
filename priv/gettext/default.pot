@@ -11811,3 +11811,8 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Notify / add a comment"
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Keep a task waiting, notify or comment"
+msgstr ""
