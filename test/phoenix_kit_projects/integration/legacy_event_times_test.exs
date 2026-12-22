@@ -133,6 +133,24 @@ defmodule PhoenixKitProjects.Integration.LegacyEventTimesTest do
     assert Repo.get!(ProjectEvent, e.uuid).starts_at == ~U[2026-08-10 14:00:00Z]
   end
 
+  test "a forced run refuses a later cutoff than the recorded run's", %{project: project} do
+    event!(
+      project,
+      %{all_day: false, starts_at: ~U[2026-08-10 14:00:00Z]},
+      ~U[2026-08-01 10:00:00Z]
+    )
+
+    assert {:ok, %{moved: 1}} =
+             LegacyEventTimes.apply_shift(tz: "Europe/Tallinn", before: @before)
+
+    assert {:error, _} =
+             LegacyEventTimes.apply_shift(
+               tz: "Europe/Tallinn",
+               before: DateTime.add(@before, 86_400),
+               force: true
+             )
+  end
+
   test "refuses options it cannot use" do
     assert {:error, _} = LegacyEventTimes.plan(tz: "Mars/Olympus", before: @before)
     assert {:error, _} = LegacyEventTimes.plan(tz: "Europe/Tallinn", before: nil)

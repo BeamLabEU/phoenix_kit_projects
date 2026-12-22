@@ -98,6 +98,10 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
               repo.rollback({:already_ran, record})
 
             {:ok, %{} = record} ->
+              # A later cutoff would reach rows the first run left on purpose.
+              if later_than_recorded?(before, record),
+                do: repo.rollback("--before is later than the recorded run's; use the same one")
+
               except ++ recorded(record, "uuids") ++ recorded(record, "except")
 
             {:ok, _} ->
@@ -137,6 +141,15 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
       end
     end
   end
+
+  defp later_than_recorded?(before, %{"before" => recorded}) when is_binary(recorded) do
+    case DateTime.from_iso8601(recorded) do
+      {:ok, dt, _} -> DateTime.compare(before, dt) == :gt
+      _ -> false
+    end
+  end
+
+  defp later_than_recorded?(_before, _record), do: false
 
   defp recorded(record, key) do
     case record[key] do

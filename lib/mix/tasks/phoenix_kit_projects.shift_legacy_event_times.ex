@@ -33,8 +33,12 @@ defmodule Mix.Tasks.PhoenixKitProjects.ShiftLegacyEventTimes do
 
   @impl Mix.Task
   def run(argv) do
-    {opts, _rest, invalid} = OptionParser.parse(argv, strict: @switches)
+    {opts, rest, invalid} = OptionParser.parse(argv, strict: @switches)
     if invalid != [], do: Mix.raise("Unknown options: #{inspect(invalid)}")
+
+    # `--except A B` would spare only A: refuse rather than move B.
+    if rest != [],
+      do: Mix.raise("Unexpected arguments #{inspect(rest)}; separate --except uuids with commas")
 
     Mix.Task.run("app.start")
 
