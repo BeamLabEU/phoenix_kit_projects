@@ -738,6 +738,16 @@ defmodule PhoenixKitProjects do
             label: gettext_noop("Strict order"),
             default: false,
             requires: ["dependencies"]
+          },
+          # The people on a task — a team's and a department's members too —
+          # may see the project's tree and work their own tasks
+          # (`AssigneeAccess`). Off by default and not in "Full": a project
+          # opts in; it acts on everything below a project that turns it on.
+          %{
+            key: "assignee_access",
+            label: gettext_noop("Assignees can open and work their tasks"),
+            default: false,
+            requires: []
           }
         ],
         # Hours: the work ledger read back — who worked, on what, when —

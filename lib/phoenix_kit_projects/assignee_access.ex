@@ -1,0 +1,236 @@
+defmodule PhoenixKitProjects.AssigneeAccess do
+  @moduledoc """
+  What being on a task gives, where a project opts in (the
+  `assignee_access` flag, off by default).
+
+  The flag acts on a project when it is on there **or on a project above
+  it** (`anchor/1` — the topmost one that has it; never past a template).
+  Someone who is an assignee of any accepted task in that project's tree —
+  themselves, or through a team or department named on the task — then
+  gets:
+
+    * `:view` on every project of the tree;
+    * `:update_status`, `:log_time` and `:comment` on their own tasks. A
+      subtask with nobody on it is theirs when the task above it is.
+
+  Nothing else, and it is **not a role**: `Authz.effective_role/2`, member
+  lists and every other action are as without it. Asked only by
+  `PhoenixKitProjects.Authz` (and never for the `:public` context). Every
+  answer is read from the database as stored now, so taking someone off a
+  task takes their access with it. An account that is not active gets
+  nothing; any failed read answers no.
+  """
+
+  import Ecto.Query
+
+  alias PhoenixKit.RepoHelper
+  alias PhoenixKitProjects.{Features, People, Projects}
+  alias PhoenixKitProjects.Schemas.{Assignment, AssignmentAssignee, Project}
+
+  require Logger
+
+  @flag "assignee_access"
+  @task_actions [:update_status, :log_time, :comment]
+  # Tasks above a task.
+  @max_hops 100
+
+  @doc "The flag name in a project's settings."
+  @spec flag() :: String.t()
+  def flag, do: @flag
+
+  @doc "The actions a task's assignee gets on it."
+  @spec task_actions() :: [atom()]
+  def task_actions, do: @task_actions
+
+  @doc """
+  The topmost project that turns the flag on over `project` (itself
+  included), or nil: the root of the tree its assignees may see. A template,
+  and anything above one, is never an anchor.
+  """
+  @spec anchor(map() | binary() | nil) :: Project.t() | nil
+  def anchor(project) do
+    case uuid_of(project) do
+      nil -> nil
+      uuid -> uuid |> line() |> anchor_in()
+    end
+  rescue
+    e -> failed(e, nil)
+  catch
+    :exit, _ -> nil
+  end
+
+  @doc """
+  Whether the flag acts on `project`. A failed read answers **yes**: this is
+  asked to hold something back (a member's seat, a wider write).
+  """
+  @spec flagged?(map() | binary() | nil) :: boolean()
+  def flagged?(project) do
+    case uuid_of(project) do
+      nil ->
+        false
+
+      uuid ->
+        uuid |> line() |> anchor_in() != nil
+    end
+  rescue
+    e -> failed(e, true)
+  catch
+    :exit, _ -> true
+  end
+
+  @doc "May the user see `project` for being on a task of its flagged tree?"
+  @spec view?(binary(), map() | binary() | nil) :: boolean()
+  def view?(user_uuid, project) do
+    with %Project{uuid: root} <- anchor(project),
+         [_ | _] = keys <- People.keys_of_user(user_uuid) do
+      [root] |> Projects.viewable_subtrees_uuids() |> on_a_task?(keys)
+    else
+      _ -> false
+    end
+  rescue
+    e -> failed(e, false)
+  catch
+    :exit, _ -> false
+  end
+
+  @doc """
+  The rows of `project` among `rows` that are the user's to work, as a set of
+  uuids — read together, however many rows there are.
+  """
+  @spec tasks_among(binary(), map() | binary() | nil, [map()]) :: MapSet.t(binary())
+  def tasks_among(user_uuid, project, rows) do
+    with [_ | _] = uuids <- row_uuids(rows),
+         %Project{} <- anchor(project),
+         [_ | _] = keys <- People.keys_of_user(user_uuid) do
+      stored = stored_rows(uuids, uuid_of(project))
+      assigned = effective_keys(stored)
+      mine = MapSet.new(keys)
+
+      for row <- stored,
+          row.review_status == "accepted" and is_nil(row.child_project_uuid),
+          Enum.any?(Map.get(assigned, row.uuid, []), &MapSet.member?(mine, &1)),
+          into: MapSet.new(),
+          do: row.uuid
+    else
+      _ -> MapSet.new()
+    end
+  rescue
+    e -> failed(e, MapSet.new())
+  catch
+    :exit, _ -> MapSet.new()
+  end
+
+  # The project and what is above it, nearest first, up to the first
+  # template (what sits above a template is not this project's line).
+  defp line(uuid) do
+    case Projects.get_project(uuid) do
+      %Project{} = own ->
+        [own | uuid |> Projects.parent_chain() |> Enum.reverse()]
+        |> Enum.take_while(&(&1.is_template != true))
+
+      nil ->
+        []
+    end
+  end
+
+  defp anchor_in(line) do
+    on = Features.on_many(line, @flag)
+    line |> Enum.filter(&on[&1.uuid]) |> List.last()
+  end
+
+  defp row_uuids(rows), do: for(%{uuid: uuid} <- rows, is_binary(uuid), do: uuid)
+
+  defp stored_rows(uuids, project_uuid) do
+    from(a in Assignment,
+      where: a.uuid in ^uuids and a.project_uuid == ^project_uuid,
+      select: %{
+        uuid: a.uuid,
+        parent_uuid: a.parent_uuid,
+        review_status: a.review_status,
+        child_project_uuid: a.child_project_uuid
+      }
+    )
+    |> RepoHelper.repo().all()
+  end
+
+  defp on_a_task?([], _keys), do: false
+
+  defp on_a_task?(project_uuids, keys) do
+    persons = for {"person", uuid} <- keys, do: uuid
+    teams = for {"team", uuid} <- keys, do: uuid
+    departments = for {"department", uuid} <- keys, do: uuid
+
+    from(a in Assignment,
+      join: r in AssignmentAssignee,
+      on: r.assignment_uuid == a.uuid,
+      where:
+        a.project_uuid in ^project_uuids and a.review_status == "accepted" and
+          is_nil(a.child_project_uuid),
+      where:
+        r.person_uuid in ^persons or r.team_uuid in ^teams or
+          r.department_uuid in ^departments
+    )
+    |> RepoHelper.repo().exists?()
+  end
+
+  # `%{row_uuid => keys}`: a row's own assignees, else those of the nearest
+  # task above it that has any. One level of rows at a time, two reads each.
+  defp effective_keys(rows), do: climb(Map.new(rows, &{&1.uuid, &1}), %{}, 0)
+
+  # `waiting` is `%{row_uuid => the row now being asked for it}`.
+  defp climb(waiting, found, _hops) when map_size(waiting) == 0, do: found
+  defp climb(_waiting, found, hops) when hops > @max_hops, do: found
+
+  defp climb(waiting, found, hops) do
+    own = keys_on(waiting |> Map.values() |> Enum.map(& &1.uuid))
+
+    {done, open} =
+      Enum.split_with(waiting, fn {_row, at} -> Map.has_key?(own, at.uuid) end)
+
+    found = Enum.reduce(done, found, fn {row, at}, acc -> Map.put(acc, row, own[at.uuid]) end)
+
+    parents =
+      open
+      |> Enum.map(fn {_row, at} -> at.parent_uuid end)
+      |> Enum.reject(&is_nil/1)
+      |> parent_rows()
+
+    next =
+      for {row, %{parent_uuid: parent}} <- open, at = parents[parent], into: %{}, do: {row, at}
+
+    climb(next, found, hops + 1)
+  end
+
+  defp parent_rows([]), do: %{}
+
+  defp parent_rows(uuids) do
+    from(a in Assignment,
+      where: a.uuid in ^uuids,
+      select: {a.uuid, %{uuid: a.uuid, parent_uuid: a.parent_uuid}}
+    )
+    |> RepoHelper.repo().all()
+    |> Map.new()
+  end
+
+  defp keys_on(uuids) do
+    from(r in AssignmentAssignee,
+      where: r.assignment_uuid in ^uuids,
+      select: {r.assignment_uuid, r.person_uuid, r.team_uuid, r.department_uuid}
+    )
+    |> RepoHelper.repo().all()
+    |> Enum.group_by(&elem(&1, 0), fn
+      {_, person, nil, nil} -> {"person", person}
+      {_, nil, team, nil} -> {"team", team}
+      {_, _, _, department} -> {"department", department}
+    end)
+  end
+
+  defp uuid_of(%{uuid: uuid}) when is_binary(uuid), do: uuid
+  defp uuid_of(uuid) when is_binary(uuid), do: uuid
+  defp uuid_of(_), do: nil
+
+  defp failed(error, answer) do
+    Logger.warning("[Projects.AssigneeAccess] failed: #{Exception.message(error)}")
+    answer
+  end
+end

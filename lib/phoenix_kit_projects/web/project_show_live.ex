@@ -1608,7 +1608,30 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
+  # Closing a task ticks everything under it. Someone who is here for their
+  # own tasks only (`assignee_access`) may not close one that would take a
+  # task that is not theirs with it.
+  defp closes_others?(socket, %Assignment{} = a) do
+    scope = socket.assigns[:phoenix_kit_current_scope]
+    project = record_project(socket, a)
+
+    with true <- Authz.assignee_access?(project),
+         false <- Authz.can?(scope, project, :update_status),
+         [_ | _] = below <- Outline.would_tick_below(a) do
+      mine = Authz.can_each(scope, project, :update_status, below)
+      Enum.any?(below, &(not MapSet.member?(mine, &1.uuid)))
+    else
+      _ -> false
+    end
+  end
+
   defp ask_or_complete(socket, a, params) do
+    if closes_others?(socket, a),
+      do: deny(socket, gettext("You don't have permission to do that here.")),
+      else: confirm_or_complete(socket, a, params)
+  end
+
+  defp confirm_or_complete(socket, a, params) do
     below = Outline.open_below(a, current_person_uuid(socket))
 
     if below.others > 0 and params["force"] != "1" do
@@ -3777,7 +3800,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         %Project{} = project when project.is_template in [false, nil] ->
           if project_uuid == page.uuid or page_ok?,
             do: Authz.can_each(scope, project, :update_status, group),
-            else: []
+            else: Authz.assignee_each(scope, project, :update_status, group)
 
         _ ->
           []
@@ -4165,8 +4188,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       action ->
         scope = socket.assigns[:phoenix_kit_current_scope]
 
-        if Authz.can?(scope, socket.assigns.project, action, authz_record(event, params, socket)) and
-             child_task_allowed?(scope, action, event, params, socket) do
+        if (Authz.can?(
+              scope,
+              socket.assigns.project,
+              action,
+              authz_record(event, params, socket)
+            ) and child_task_allowed?(scope, action, event, params, socket)) or
+             assignee_event?(scope, action, event, params, socket) do
           run_step(event, params, socket)
         else
           deny(socket, gettext("You don't have permission to do that here."))
@@ -4233,9 +4261,34 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         do: row
   end
 
+  # A task of an expanded sub-project that is the viewer's own through
+  # `assignee_access`: the page's floor has no record for it and would
+  # refuse, so the flag's grant is asked of the task and its own project.
+  # Nothing but that grant passes here (`Authz.assignee_may?/4`).
+  defp assignee_event?(scope, action, event, params, socket) do
+    with uuid when is_binary(uuid) <- record_param(event, params),
+         true <- task_event?(event),
+         %Assignment{} = record <- scoped_assignment(socket, uuid) do
+      Authz.assignee_may?(scope, record_project(socket, record), action, record)
+    else
+      _ -> false
+    end
+  end
+
+  # The project's own workflow status is not a task's, whatever uuid a
+  # crafted event carries with it.
+  defp task_event?(event), do: event != "change_workflow_status"
+
+  # Where the flag is on, no task's assignee grant reaches the project's own
+  # workflow status: it asks the floor alone.
+  defp authz_record("change_workflow_status", %{"uuid" => _} = params, socket) do
+    unless Authz.assignee_access?(socket.assigns.project),
+      do: own_row(socket, params["uuid"])
+  end
+
   defp authz_record(event, %{"uuid" => uuid}, socket) when is_binary(uuid) do
     if event in @record_param_events do
-      Enum.find(socket.assigns[:assignments] || [], &(&1.uuid == uuid))
+      own_row(socket, uuid)
     end
   end
 
@@ -4244,6 +4297,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   defp authz_record(_event, _params, _socket), do: nil
+
+  defp own_row(socket, uuid),
+    do: Enum.find(socket.assigns[:assignments] || [], &(&1.uuid == uuid))
 
   # A task of an expanded sub-project is drawn on this page and
   # `scoped_assignment/2` accepts it, but the check above judged it under
@@ -4762,21 +4818,29 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp gated_handle_event("next_up_confirm", %{"uuid" => uuid} = params, socket) do
     with %{task_uuid: ^uuid} = next_up <- socket.assigns.next_up,
          %Assignment{status: status} = a when status != "done" <- scoped_assignment(socket, uuid) do
-      if additions_refused?(socket, next_up) do
-        {:noreply, put_flash(socket, :error, gettext("You may not assign people here."))}
-      else
-        next_up = Map.put(next_up, :done_note, next_up_note(params["done_note"]))
-        socket = assign(socket, next_up: nil)
+      cond do
+        additions_refused?(socket, next_up) ->
+          {:noreply, put_flash(socket, :error, gettext("You may not assign people here."))}
 
-        case confirm_next_up(socket, a, next_up, params["notes"]) do
-          {:ok, socket, released} ->
-            {socket, sent} = post_next_up_comments(socket, next_up, params["notes"])
-            {socket, done_sent} = after_done(socket, a, next_up)
-            maybe_sync_and_reload({:ok, next_up_flash(socket, released, sent + done_sent)})
+        # Judged again: a subtask may have been added while the dialog stood.
+        next_up.mode == :complete and closes_others?(socket, a) ->
+          socket
+          |> assign(next_up: nil)
+          |> deny(gettext("You don't have permission to do that here."))
 
-          error ->
-            maybe_sync_and_reload(error)
-        end
+        true ->
+          next_up = Map.put(next_up, :done_note, next_up_note(params["done_note"]))
+          socket = assign(socket, next_up: nil)
+
+          case confirm_next_up(socket, a, next_up, params["notes"]) do
+            {:ok, socket, released} ->
+              {socket, sent} = post_next_up_comments(socket, next_up, params["notes"])
+              {socket, done_sent} = after_done(socket, a, next_up)
+              maybe_sync_and_reload({:ok, next_up_flash(socket, released, sent + done_sent)})
+
+            error ->
+              maybe_sync_and_reload(error)
+          end
       end
     else
       _ -> {:noreply, socket |> assign(next_up: nil) |> load_assignments()}

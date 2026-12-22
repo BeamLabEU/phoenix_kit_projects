@@ -283,9 +283,10 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       activity_tab: socket.assigns[:activity_tab] || if(threads, do: "comments", else: "history"),
       can_edit?: Authz.can?(scope, project, :edit_tasks) and not project.is_template,
       can_step?: may_step?(fx, project, scope, a),
-      # The project's "who may comment" floor: below it the threads are
-      # read-only (the comments component takes a nil user as a reader).
-      may_comment?: Authz.can?(scope, project, :comment),
+      # The project's "who may comment" floor, or the task's own assignee
+      # (`assignee_access`): without it the threads are read-only (the
+      # comments component takes a nil user as a reader).
+      may_comment?: Authz.can?(scope, project, :comment, a),
       notes_summary_preview: notes_summary_preview(a),
       # `@` in the comments offers the task's people first, then the
       # project's members (item 21) — read once per load, not per render.

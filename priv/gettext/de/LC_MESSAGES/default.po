@@ -11794,3 +11794,8 @@ msgstr "Wird von keiner Anwendung mehr angeboten."
 #, elixir-autogen, elixir-format
 msgid "Check “%{key}”"
 msgstr "Prüfung „%{key}“"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Assignees can open and work their tasks"
+msgstr "Zugewiesene können öffnen und ihre Aufgaben bearbeiten"

@@ -339,6 +339,54 @@ defmodule PhoenixKitProjects.People do
   def assignee_keys(_), do: []
 
   @doc """
+  The assignee keys that reach a user — the reverse of `user_uuids_for/1`:
+  their own person, the teams they are in, and the departments that are
+  their person's primary one or one of those teams'. `[]` for an account
+  that is not active, one with no person, a trashed person, or a failed
+  read.
+  """
+  @spec keys_of_user(binary()) :: [{String.t(), binary()}]
+  def keys_of_user(user_uuid) when is_binary(user_uuid) do
+    persons =
+      from(p in Person,
+        join: u in assoc(p, :user),
+        where: p.user_uuid == ^user_uuid and p.status != @trashed and u.is_active == true,
+        select: {p.uuid, p.primary_department_uuid}
+      )
+      |> RepoHelper.repo().all()
+
+    case persons do
+      [] ->
+        []
+
+      _ ->
+        person_uuids = Enum.map(persons, &elem(&1, 0))
+
+        teams =
+          from(m in TeamMembership,
+            join: t in Team,
+            on: t.uuid == m.team_uuid,
+            where: m.staff_person_uuid in ^person_uuids,
+            select: {t.uuid, t.department_uuid}
+          )
+          |> RepoHelper.repo().all()
+
+        departments =
+          (Enum.map(persons, &elem(&1, 1)) ++ Enum.map(teams, &elem(&1, 1)))
+          |> Enum.reject(&is_nil/1)
+          |> Enum.uniq()
+
+        Enum.map(person_uuids, &{"person", &1}) ++
+          Enum.map(teams, &{"team", elem(&1, 0)}) ++
+          Enum.map(departments, &{"department", &1})
+    end
+  rescue
+    _ -> []
+  end
+
+  def keys_of_user(_), do: []
+
+  @doc """
   The account of each person among `person_uuids`, in one read:
   `%{person_uuid => user_uuid}`. A trashed person and one with no account
   are not keys; a failed read is `%{}`.

@@ -45,6 +45,13 @@ defmodule PhoenixKitProjects.Authz do
   Extensions may declare additional action keys via `permission_actions`;
   unknown actions resolve fail-closed for non-admin callers.
 
+  ## Assignees of a flagged project
+
+  With the `assignee_access` feature (off by default) the people on a task
+  also get `:view` on the flagged project's tree and `:update_status`,
+  `:log_time` and `:comment` on their own tasks — never a role
+  (`PhoenixKitProjects.AssigneeAccess`).
+
   ## Context
 
   `opts[:context]` is `:admin` (default) or `:public` — the future
@@ -61,6 +68,7 @@ defmodule PhoenixKitProjects.Authz do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKitProjects.Activity
+  alias PhoenixKitProjects.AssigneeAccess
   alias PhoenixKitProjects.Extensions
   alias PhoenixKitProjects.Schemas.Project
 
@@ -457,11 +465,13 @@ defmodule PhoenixKitProjects.Authz do
             # No role at all — but an assignee may still act on their OWN
             # task. Checked here rather than skipped so a task handed to
             # someone outside the project still works, as it always has.
-            relationship_grant?(user_uuid, action, record)
+            relationship_grant?(user_uuid, action, record) or
+              assignee_grant?(user_uuid, project, action, record)
 
           role ->
             meets_floor?(role, floor_for(project, action)) or
-              relationship_grant?(user_uuid, action, record)
+              relationship_grant?(user_uuid, action, record) or
+              assignee_grant?(user_uuid, project, action, record)
         end
     end
   rescue
@@ -483,11 +493,61 @@ defmodule PhoenixKitProjects.Authz do
 
   def can_each(subject, project, action, rows) when is_atom(action) and is_list(rows) do
     cond do
-      can?(subject, project, action) -> MapSet.new(rows, & &1.uuid)
-      action in [:update_status, :log_time] -> assigned_to_subject(subject, rows)
-      true -> MapSet.new()
+      can?(subject, project, action) ->
+        MapSet.new(rows, & &1.uuid)
+
+      action in [:update_status, :log_time] ->
+        MapSet.union(
+          assigned_to_subject(subject, rows),
+          assignee_each(subject, project, action, rows)
+        )
+
+      true ->
+        assignee_each(subject, project, action, rows)
     end
   end
+
+  @doc """
+  Whether what `subject` may do with `record` comes from `assignee_access`
+  alone: the flag's grant and nothing else — no role, no admin override.
+  For a surface that asks a second project's floor beside the record's own
+  (a sub-project's task drawn on the page above it), so the flag's grant
+  works there and no other right is widened.
+  """
+  @spec assignee_may?(term(), map() | binary() | nil, atom(), map() | nil) :: boolean()
+  def assignee_may?(subject, project, action, record) when is_atom(action) do
+    case subject_user_uuid(subject) do
+      nil -> false
+      user_uuid -> assignee_grant?(user_uuid, project, action, record)
+    end
+  end
+
+  @doc "Whether `assignee_access` acts on `project` (`AssigneeAccess.flagged?/1`)."
+  @spec assignee_access?(map() | binary() | nil) :: boolean()
+  def assignee_access?(project), do: AssigneeAccess.flagged?(project)
+
+  @doc "`assignee_may?/4` for many rows of one project, as a set of uuids."
+  @spec assignee_each(term(), map() | nil, atom(), [map()]) :: MapSet.t(binary())
+  def assignee_each(subject, project, action, rows) do
+    with true <- action in AssigneeAccess.task_actions(),
+         user_uuid when is_binary(user_uuid) <- subject_user_uuid(subject) do
+      AssigneeAccess.tasks_among(user_uuid, project, rows)
+    else
+      _ -> MapSet.new()
+    end
+  end
+
+  # The flagged grant (`AssigneeAccess`): `:view` of the tree, or one of the
+  # task actions on a task of this very project.
+  defp assignee_grant?(user_uuid, project, :view, _record),
+    do: AssigneeAccess.view?(user_uuid, project)
+
+  defp assignee_grant?(user_uuid, project, action, %{uuid: uuid} = record)
+       when action in [:update_status, :log_time, :comment] do
+    MapSet.member?(AssigneeAccess.tasks_among(user_uuid, project, [record]), uuid)
+  end
+
+  defp assignee_grant?(_user_uuid, _project, _action, _record), do: false
 
   defp assigned_to_subject(subject, rows) do
     case subject_user_uuid(subject) do

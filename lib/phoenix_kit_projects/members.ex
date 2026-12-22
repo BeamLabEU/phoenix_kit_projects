@@ -23,6 +23,7 @@ defmodule PhoenixKitProjects.Members do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKitProjects.{Activity, ApiKeys, AssigneeSet, Notices, People}
+  alias PhoenixKitProjects.AssigneeAccess
   alias PhoenixKitProjects.PubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project, ProjectMember}
 
@@ -374,7 +375,9 @@ defmodule PhoenixKitProjects.Members do
   `project` a **member** of it (`projects.member_added`, with
   `opts[:log_metadata]` and `opts[:actor_uuid]`). The one admission rule,
   shared by `admit_assignees/3` and the Done / next-up dialogs: never a
-  template, never a deactivated or API-only account, and an existing
+  template, never a project in a tree with `assignee_access` on (its
+  assignees get there without a seat — a seat would give them far more,
+  `AssigneeAccess`), never a deactivated or API-only account, and an existing
   member's seat is never changed. The accounts and the seats are read once
   for the whole list. Never raises; answers the users added.
 
@@ -388,7 +391,11 @@ defmodule PhoenixKitProjects.Members do
 
   def admit_users(%Project{is_template: false} = project, user_uuids, opts)
       when is_list(user_uuids) do
-    users = user_uuids |> Enum.filter(&is_binary/1) |> Enum.uniq()
+    users =
+      if AssigneeAccess.flagged?(project),
+        do: [],
+        else: user_uuids |> Enum.filter(&is_binary/1) |> Enum.uniq()
+
     active = assignable_users(users)
     seated = seated_users(project.uuid, users)
 

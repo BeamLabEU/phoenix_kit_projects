@@ -11791,3 +11791,8 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Check “%{key}”"
 msgstr ""
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Assignees can open and work their tasks"
+msgstr ""

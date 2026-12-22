@@ -11794,3 +11794,8 @@ msgstr "Ükski rakendus seda enam ei paku."
 #, elixir-autogen, elixir-format
 msgid "Check “%{key}”"
 msgstr "Kontroll „%{key}“"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Assignees can open and work their tasks"
+msgstr "Täitjad saavad avada ja oma ülesandeid teha"
