@@ -38,6 +38,7 @@ defmodule PhoenixKitProjects.Handoffs do
 
   alias PhoenixKit.RepoHelper
   alias PhoenixKitProjects.AssigneeAccess
+  alias PhoenixKitProjects.Gate
   alias PhoenixKitProjects.{Activity, Actor, AssigneeSet, Notices, Outline, People, Projects}
   alias PhoenixKitProjects.Schemas.{Assignment, Dependency, Project}
 
@@ -110,14 +111,18 @@ defmodule PhoenixKitProjects.Handoffs do
     end
   end
 
-  # ── A released block ────────────────────────────────────────────────
+  # ── Into a block ────────────────────────────────────────────────────
   #
   # Under `assignee_access` the people in a block cannot release its steps,
-  # so releasing the block's row releases those nothing stands before, in the
-  # blocks inside it too (their rows are released the same way, and come
-  # round this loop). Written while the batch still collects, so each person
-  # is told once. Only a release someone decided (`:direct`): a status that
-  # follows the block's own tasks releases nothing.
+  # so the turn enters the block for them: the steps nothing stands before
+  # are released, in the blocks inside it too, and their people told. Two
+  # ways in. The block's row BECOMES READY, its last predecessor closed
+  # (`open_ready_blocks/2`; a copy of a template is born "can be started",
+  # so no status of its own moves). Or a waiting block row is released, by
+  # the hand-over dialog or by hand (`open_blocks/1`).
+
+  # Released by someone (`:direct`): written while the batch still collects,
+  # so each person is told once; nested releases come round this loop.
   defp open_blocks(seen) do
     changes = Process.get(@batch) || []
 
@@ -126,46 +131,93 @@ defmodule PhoenixKitProjects.Handoffs do
         :ok
 
       new ->
-        Enum.each(new, &open_block/1)
+        Enum.each(new, &open_released/1)
         open_blocks(length(changes))
     end
   end
 
-  defp open_block({%{from: "waiting", to: to, uuid: uuid, project_uuid: project_uuid}, :direct})
+  defp open_released({%{from: "waiting", to: to, uuid: uuid}, :direct})
        when to in ["todo", "in_progress"] do
-    with %Assignment{child_project_uuid: child} when is_binary(child) <-
-           Projects.get_assignment(uuid),
-         true <- AssigneeAccess.flagged?(project_uuid) do
-      release_first(child, get_in(Process.get(@overrides) || %{}, [uuid, :note]))
+    case Projects.get_assignment(uuid) do
+      %Assignment{child_project_uuid: child} when is_binary(child) -> open_block(uuid, child)
+      _ -> :ok
     end
+  end
+
+  defp open_released(_change), do: :ok
+
+  # The block rows the tasks just done were the last to hold. A "waiting"
+  # one is left to the hand-over dialog; a ready one stays ready however
+  # often its predecessor is reopened and closed, and only steps still
+  # waiting are ever released, so nothing is done or told twice.
+  defp open_ready_blocks(changes, shape) do
+    for(
+      %{to: "done", uuid: uuid} <- changes,
+      row <- waiting_on(uuid, shape),
+      entered?(row, shape),
+      do: row
+    )
+    |> Enum.uniq_by(& &1.uuid)
+    |> Enum.each(&open_block(&1.uuid, &1.child_project_uuid))
+  end
+
+  # A block row the turn is in or may enter: nothing in its project stands
+  # before it.
+  defp entered?(%{child_project_uuid: child, status: status} = row, shape)
+       when is_binary(child) and status in ["todo", "in_progress"],
+       do: clear?(row.uuid, shape, 0)
+
+  defp entered?(_row, _shape), do: false
+
+  # The block of row `link_uuid`; the row's note goes along. The flag is
+  # asked of the block itself: it may sit on it or above.
+  defp open_block(link_uuid, child) do
+    if AssigneeAccess.flagged?(child),
+      do: release_first(child, get_in(Process.get(@overrides) || %{}, [link_uuid, :note]))
+
+    :ok
   rescue
     error ->
       Logger.warning("[Projects] opening a block failed: #{inspect(error.__struct__)}")
+      :ok
   catch
     :exit, _ -> :ok
   end
 
-  defp open_block(_change), do: :ok
-
-  # The waiting steps of `project_uuid` nothing stands before. The block's
-  # note goes along.
+  # The waiting steps of `project_uuid` nothing stands before, and the way
+  # into the blocks inside it that nothing stands before either.
   defp release_first(project_uuid, note) do
     shape = load(project_uuid)
 
     shape.rows
     |> Map.values()
-    |> Enum.filter(&(&1.status == "waiting" and clear?(&1.uuid, shape, 0)))
+    |> Enum.filter(&clear?(&1.uuid, shape, 0))
     |> Enum.sort_by(& &1.position)
-    |> Enum.each(fn %{uuid: uuid} ->
-      if note do
-        overrides = Process.get(@overrides) || %{}
-        Process.put(@overrides, Map.put_new(overrides, uuid, %{note: note}))
-      end
-
-      with %Assignment{status: "waiting"} = a <- Projects.get_assignment(uuid) do
-        Projects.update_assignment_status(a, %{status: "todo"})
-      end
+    |> Enum.each(fn
+      %{status: "waiting", uuid: uuid} -> release_step(project_uuid, uuid, note)
+      row -> if entered?(row, shape), do: open_block(row.uuid, row.child_project_uuid)
     end)
+  end
+
+  defp release_step(project_uuid, uuid, note) do
+    if note do
+      overrides = Process.get(@overrides) || %{}
+      Process.put(@overrides, Map.put_new(overrides, uuid, %{note: note}))
+    end
+
+    with %Assignment{status: "waiting"} = a <- Projects.get_assignment(uuid),
+         false <- held_by_order?(project_uuid, a) do
+      Projects.update_assignment_status(a, %{status: "todo"})
+    end
+  end
+
+  # The strict order also holds a step on what the block's row waits on (a
+  # block released by hand before its turn): nobody is told to start what
+  # Start would refuse.
+  defp held_by_order?(project_uuid, a) do
+    project_uuid
+    |> Gate.transition_refusals(a, "in_progress")
+    |> Enum.any?(&(&1.kind == :order))
   end
 
   @doc """
@@ -220,6 +272,7 @@ defmodule PhoenixKitProjects.Handoffs do
       mine = Enum.map(pairs, &elem(&1, 0))
       wake(mine, shape, actor)
       hold(mine, shape, actor)
+      open_ready_blocks(mine, shape)
 
       # The rows above exist now: the project's History reloads with them
       # (the status broadcast went out before they were written).

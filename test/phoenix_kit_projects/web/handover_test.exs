@@ -74,6 +74,25 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
     end
   end
 
+  test "a role given while the dialog is open ends the hand-over", %{conn: conn} do
+    ctx = tree!(:person)
+    next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
+    lv = root_page(conn, ctx)
+    done(lv, ctx.mine)
+
+    {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "viewer")
+
+    {:ok, _} =
+      Projects.update_project(ctx.block, %{
+        "settings" => Map.put(ctx.block.settings, "authz", %{"update_status" => "managers"})
+      })
+
+    confirm(lv, ctx.mine)
+
+    assert status(next) == "waiting"
+    assert ready(ctx.other.user_uuid) == []
+  end
+
   # The control for "none with a button to take them off" below: the same
   # chips, for someone who may assign.
   test "control: a member's dialog does offer to take people off", %{conn: conn} do

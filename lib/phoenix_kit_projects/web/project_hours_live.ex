@@ -451,12 +451,21 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
         %{project_options: options} -> Enum.map(options, &elem(&1, 1))
       end
 
-    staff? = People.keys_of_user(Authz.subject_user_uuid_of(scope)) != []
+    projects =
+      (uuids ++ Enum.map(rows, & &1.project.uuid))
+      |> Hours.projects_by_uuid()
 
-    (uuids ++ Enum.map(rows, & &1.project.uuid))
-    |> Hours.projects_by_uuid()
+    may_log = Map.new(projects, fn {uuid, p} -> {uuid, Authz.can?(scope, p, :log_time)} end)
+
+    # The viewer's staff keys are read only where the project's right is
+    # refused somewhere: without any they are nobody's assignee.
+    staff? =
+      not Enum.all?(Map.values(may_log)) and
+        People.keys_of_user(Authz.subject_user_uuid_of(scope)) != []
+
+    projects
     |> Map.new(fn {uuid, project} ->
-      may_log? = Authz.can?(scope, project, :log_time)
+      may_log? = may_log[uuid]
       own = if may_log? or not staff?, do: nil, else: own_tasks(scope, project)
 
       {uuid,

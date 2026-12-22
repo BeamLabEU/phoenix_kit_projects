@@ -93,6 +93,12 @@ defmodule PhoenixKitProjects.Web.BlockReleaseTest do
     end
 
     assert notices(second) == []
+
+    # Exactly those two were told it is their turn.
+    assert Repo.aggregate(
+             from(e in PhoenixKit.Activity.Entry, where: e.action == "projects.assignment_ready"),
+             :count
+           ) == 2
   end
 
   test "without the flag the steps inside stay waiting", %{conn: conn} do
@@ -101,6 +107,21 @@ defmodule PhoenixKitProjects.Web.BlockReleaseTest do
 
     assert status(ctx.link) == "todo"
     for row <- [ctx.a, ctx.b, ctx.c], do: assert(status(row) == "waiting")
+    for person <- ctx.people, do: assert(notices(person) == [])
+  end
+
+  test "with the strict order, a block released before its turn opens nothing" do
+    ctx = route!(:route)
+
+    {:ok, _} =
+      PhoenixKitProjects.Features.set_flags(Projects.get_project(ctx.route.uuid), %{
+        "strict_order" => true
+      })
+
+    {:ok, _} = Projects.update_assignment_status(ctx.link, %{status: "todo"})
+
+    assert status(ctx.link) == "todo"
+    for row <- [ctx.a, ctx.c], do: assert(status(row) == "waiting")
     for person <- ctx.people, do: assert(notices(person) == [])
   end
 
