@@ -110,6 +110,79 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
     assert Projects.get_assignment(ctx.mine.uuid).track_progress == ctx.mine.track_progress
   end
 
+  test "the percent buttons are drawn only for who may press them", %{conn: conn} do
+    ctx = tree!(:person)
+    {:ok, block} = Features.set_flags(ctx.block, %{"progress" => true})
+    button = "[phx-click=toggle_tracking]"
+
+    refute has_element?(project_page(conn, ctx, block), button)
+
+    admin = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
+    {:ok, lv, _} = live(admin, "/en/admin/projects/#{block.uuid}")
+    assert has_element?(lv, button)
+  end
+
+  test "a page opened before the flag was on watches once it is", %{conn: conn} do
+    ctx = tree!(:person, flag: :none)
+    {:ok, _} = PhoenixKitProjects.Members.add_member(ctx.block, ctx.user.uuid, role: "member")
+    lv = project_page(conn, ctx, ctx.block)
+
+    flag!(ctx.block)
+    unassign(ctx.mine)
+    render(lv)
+    :ok = PhoenixKitProjects.Members.remove_member(ctx.block, ctx.user.uuid) |> elem(0)
+
+    closed?(lv)
+  end
+
+  test "a step done earlier does not offer its followers again" do
+    ctx = tree!(:person)
+    child = subtask!(ctx.others, "Early", [])
+    subtask!(ctx.others, "Late", [])
+    follower = task!(ctx.block, "After early", [], %{"status" => "waiting"})
+    {:ok, _} = Projects.add_dependency(follower.uuid, child.uuid)
+    {:ok, _} = Projects.update_assignment_status(child, %{status: "done"})
+
+    offered = PhoenixKitProjects.Handoffs.would_ready(ctx.block.uuid, ctx.others.uuid)
+
+    refute Enum.any?(offered, &(&1.uuid == follower.uuid))
+  end
+
+  test "the own-task search looks past the first fifty of the project" do
+    ctx = tree!(:person)
+    for n <- 1..51, do: task!(ctx.block, "Filler #{n}")
+    last = task!(ctx.block, "Mine at the end", [ctx.key])
+
+    {[found], false} =
+      PhoenixKitProjects.Hours.search_tasks(
+        [ctx.block.uuid],
+        "",
+        10,
+        "en",
+        MapSet.new([last.uuid])
+      )
+
+    assert found.uuid == last.uuid
+  end
+
+  test "the Hours tab leaves out a template found under the project", %{conn: conn} do
+    ctx = tree!(:person)
+    {:ok, block} = Features.set_flags(ctx.block, %{"ledger" => true})
+    {under, _} = subproject!(block, "Under")
+    row = task!(under, "Template work")
+    {:ok, _} = Ledger.log_time(under, 30, assignment_uuid: row.uuid)
+    Repo.update!(Ecto.Changeset.change(Projects.get_project(under.uuid), is_template: true))
+
+    {:ok, lv, _} =
+      conn
+      |> put_test_scope(worker_scope(ctx.user))
+      |> live_isolated(PhoenixKitProjects.Web.ProjectHoursLive,
+        session: %{"project_uuid" => block.uuid, "current_user_uuid" => ctx.user.uuid}
+      )
+
+    refute render(lv) =~ "Template work"
+  end
+
   test "a staff record that is not active gives nothing" do
     ctx = tree!(:person)
     scope = worker_scope(ctx.user)
@@ -139,6 +212,10 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
 
     render_click(lv, "outline_tick", %{"id" => ctx.others.uuid, "done" => true})
     assert Projects.get_assignment(ctx.others.uuid).status == "todo"
+
+    render_click(lv, "outline_tick", %{"id" => ctx.mine.uuid, "done" => true})
+    render_submit(lv, "next_up_confirm", %{"uuid" => ctx.mine.uuid})
+    assert Projects.get_assignment(ctx.mine.uuid).status == "done"
   end
 
   describe "the Hours page" do

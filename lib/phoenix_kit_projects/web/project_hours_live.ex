@@ -53,7 +53,8 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     Members,
     Paths,
     People,
-    Projects
+    Projects,
+    People
   }
 
   alias PhoenixKitProjects.Hours.{Format, Period, Report}
@@ -373,7 +374,7 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
   defp granted_tree(scope, project, visible) do
     if project.uuid not in visible and Authz.assignee_access?(project) and
          Authz.can?(scope, project, :view),
-       do: visible ++ Hours.project_uuids(project.uuid, true),
+       do: visible ++ Projects.viewable_subtrees_uuids([project.uuid]),
        else: visible
   end
 
@@ -450,11 +451,13 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
         %{project_options: options} -> Enum.map(options, &elem(&1, 1))
       end
 
+    staff? = People.keys_of_user(Authz.subject_user_uuid_of(scope)) != []
+
     (uuids ++ Enum.map(rows, & &1.project.uuid))
     |> Hours.projects_by_uuid()
     |> Map.new(fn {uuid, project} ->
       may_log? = Authz.can?(scope, project, :log_time)
-      own = if may_log?, do: nil, else: own_tasks(scope, project)
+      own = if may_log? or not staff?, do: nil, else: own_tasks(scope, project)
 
       {uuid,
        %{
@@ -909,18 +912,13 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
            socket.assigns[:log_form],
          {:ok, project_uuid} <- log_project(socket, %{"project" => project}) do
       {tasks, more?} =
-        case own_task_uuids(socket, project_uuid) do
-          nil ->
-            Hours.search_tasks([project_uuid], q, limit, L10n.current_content_lang())
-
-          own ->
-            # Their own tasks are few: searched among the first of the
-            # project's matches.
-            {tasks, _more?} =
-              Hours.search_tasks([project_uuid], q, 50, L10n.current_content_lang())
-
-            {Enum.filter(tasks, &MapSet.member?(own, &1.uuid)), false}
-        end
+        Hours.search_tasks(
+          [project_uuid],
+          q,
+          limit,
+          L10n.current_content_lang(),
+          own_task_uuids(socket, project_uuid)
+        )
 
       {Enum.map(tasks, &task_row/1), more?}
     else

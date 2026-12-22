@@ -62,7 +62,9 @@ defmodule PhoenixKitProjects.Integration.ReaderLanguageTest do
 
     test "are not told of a project the reader cannot open", ctx do
       french()
-      refute Projects.refusal_text(ctx.reasons, nil) =~ "Commander"
+      text = Projects.refusal_text(ctx.reasons, nil)
+      refute text =~ "Commander"
+      refute text =~ "Order the stone"
     end
   end
 
