@@ -1795,14 +1795,23 @@
         this.fill();
       }
     },
+    // A patch takes off the height set here, and measuring without it lays
+    // the area out with nothing to scroll: the place is kept across.
+    beforeUpdate: function () {
+      if (this.onResize) this.kept = this.el.scrollTop;
+    },
     updated: function () {
       var tab = this.el.dataset.active;
-      if (tab !== this.tab) {
+      var same = tab === this.tab;
+      if (!same) {
         this.tab = tab;
         var area = this.area();
         if (area) area.scrollTop = 0;
       }
-      if (this.onResize) this.fill();
+      if (this.onResize) {
+        this.fill();
+        if (same) this.el.scrollTop = this.kept || 0;
+      }
     },
     destroyed: function () {
       if (this.onResize) window.removeEventListener("resize", this.onResize);
