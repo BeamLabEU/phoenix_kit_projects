@@ -314,7 +314,6 @@ defmodule PhoenixKitProjects.Handoffs do
 
       project_uuid
       |> in_turn(rows)
-      |> outside_held_blocks(project_uuid)
       |> release_or_hold(project_uuid)
     end
 
@@ -322,26 +321,6 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   defp pass_on(_change), do: :ok
-
-  # None of `rows` inside a block whose row, or a row above it, is put to
-  # waiting.
-  defp outside_held_blocks([], _project_uuid), do: []
-
-  defp outside_held_blocks(rows, project_uuid) do
-    if waiting_above?(project_uuid, Order.load(project_uuid)), do: [], else: rows
-  end
-
-  # `Order.load/1` bounds how far up `links` go.
-  defp waiting_above?(project_uuid, %{links: links, projects: projects} = order) do
-    case links do
-      %{^project_uuid => %{uuid: link, project_uuid: parent}} ->
-        get_in(projects, [parent, :rows, link, :status]) == "waiting" or
-          waiting_above?(parent, order)
-
-      _ ->
-        false
-    end
-  end
 
   defp release_or_hold(rows, project_uuid) do
     case Process.get(@held) do
@@ -370,7 +349,6 @@ defmodule PhoenixKitProjects.Handoffs do
 
     project_uuid
     |> in_turn(ready)
-    |> outside_held_blocks(project_uuid)
     |> Enum.map(&%{link_uuid: &1.uuid, child_uuid: &1.child_project_uuid, status: &1.status})
   end
 

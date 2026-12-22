@@ -100,29 +100,34 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
 
   defp stored(link), do: Projects.get_assignment(link.uuid)
 
-  test "reordering a held block's card writes no status", ctx do
-    # A second held block, so the column has an order to change.
-    {three, three_link} = subproject!(ctx.route, "Three")
-    task!(three, "t")
-    {:ok, _} = Projects.add_dependency(three_link.uuid, ctx.one_link.uuid)
-    lv = board(ctx)
+  for flag <- [false, true] do
+    test "reordering a held block's card writes no status (assignee access: #{flag})", ctx do
+      if unquote(flag), do: flag!(ctx.route)
+      # A second held block, so the column has an order to change.
+      {three, three_link} = subproject!(ctx.route, "Three")
+      task!(three, "t")
+      {:ok, _} = Projects.add_dependency(three_link.uuid, ctx.one_link.uuid)
+      lv = board(ctx)
 
-    html = drop(lv, ctx.two_link, "waiting", [three_link, ctx.two_link])
+      html = drop(lv, ctx.two_link, "waiting", [three_link, ctx.two_link])
 
-    assert stored(ctx.two_link).status == "todo"
-    assert stored(three_link).position < stored(ctx.two_link).position
-    refute html =~ "This task cannot move there."
-    refute_push_event(lv, "pkp-board:revert", %{})
-  end
+      assert stored(ctx.two_link).status == "todo"
+      assert stored(three_link).position < stored(ctx.two_link).position
+      refute html =~ "This task cannot move there."
+      refute_push_event(lv, "pkp-board:revert", %{})
+    end
 
-  test "a held card dragged to \"Can be started\" goes back and says why", ctx do
-    lv = board(ctx)
+    test "a held card dragged to \"Can be started\" goes back and says why (assignee access: #{flag})",
+         ctx do
+      if unquote(flag), do: flag!(ctx.route)
+      lv = board(ctx)
 
-    html = drop(lv, ctx.two_link, "todo", [ctx.two_link])
+      html = drop(lv, ctx.two_link, "todo", [ctx.two_link])
 
-    assert stored(ctx.two_link).status == "todo"
-    assert html =~ "Close these first: One"
-    assert_push_event(lv, "pkp-board:revert", %{})
+      assert stored(ctx.two_link).status == "todo"
+      assert html =~ "Close these first: One"
+      assert_push_event(lv, "pkp-board:revert", %{})
+    end
   end
 
   test "what it waits for is said in the reader's language", ctx do

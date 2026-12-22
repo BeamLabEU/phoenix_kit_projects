@@ -293,41 +293,17 @@ defmodule PhoenixKitProjects.Web.StepTurnTest do
     assert Enum.any?(notices(ctx.a), &(&1.metadata["note"] == "Key is under the mat"))
   end
 
-  describe "a block a person holds" do
-    setup context, do: route(context)
+  # The first Done inside it takes the hold off (the block reads started), so
+  # the turn must go on: nothing would look at a skipped step again.
+  test "a Done inside a block put to waiting before it started still passes the turn", ctx0 do
+    ctx = route(ctx0)
+    {:ok, _} = Projects.update_assignment_status(ctx.link, %{status: "waiting"})
 
-    test "a step closed inside it releases and tells nobody", ctx do
-      {:ok, _} = Projects.update_assignment_status(ctx.link, %{status: "waiting"})
+    close(:write, ctx, ctx.s1)
 
-      close(:write, ctx, ctx.s1)
-
-      assert status(ctx.s2) == "waiting"
-      assert notices(ctx.b) == []
-    end
-
-    test "nor inside a block within it", ctx do
-      {inner, inner_link} = subproject!(ctx.block, "B")
-      i1 = step!(inner, "i1", ctx.a, "todo")
-      i2 = inner |> step!("i2", ctx.b, "waiting") |> after!(i1)
-      {:ok, _} = Projects.update_assignment_status(ctx.link, %{status: "waiting"})
-      assert status(inner_link) == "todo"
-
-      close(:write, ctx, i1)
-
-      assert status(i2) == "waiting"
-    end
-
-    test "a block within it that comes due is not opened", ctx do
-      {inner, inner_link} = subproject!(ctx.block, "B")
-      i1 = step!(inner, "i1", ctx.c, "waiting")
-      after!(inner_link, ctx.s1)
-      {:ok, _} = Projects.update_assignment_status(ctx.link, %{status: "waiting"})
-
-      close(:write, ctx, ctx.s1)
-
-      assert status(i1) == "waiting"
-      assert notices(ctx.c) == []
-    end
+    assert status(ctx.s2) == "todo"
+    assert [_] = notices(ctx.b)
+    assert status(ctx.link) == "in_progress"
   end
 
   describe "what stays" do
