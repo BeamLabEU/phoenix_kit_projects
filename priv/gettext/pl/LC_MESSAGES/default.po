@@ -11883,3 +11883,8 @@ msgstr "Powiadom / dodaj komentarz"
 #, elixir-autogen, elixir-format
 msgid "Keep a task waiting, notify or comment"
 msgstr "Wstrzymaj zadanie, powiadom lub skomentuj"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only the people on this task can move it."
+msgstr "Tylko osoby z tego zadania mogą je przenieść."

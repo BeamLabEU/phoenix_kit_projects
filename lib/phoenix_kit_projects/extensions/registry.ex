@@ -14,6 +14,23 @@ defmodule PhoenixKitProjects.Extensions.Registry do
 
       config :phoenix_kit_projects, extension_providers: [MyApp.ProjectExtensions]
 
+  A provider may also say where a notice should lead, when the module's own
+  page is not where its readers work:
+
+      @spec phoenix_kit_project_notice_path(
+              root_project :: PhoenixKitProjects.Schemas.Project.t(),
+              assignment :: PhoenixKitProjects.Schemas.Assignment.t() | nil
+            ) :: String.t() | nil
+      def phoenix_kit_project_notice_path(root_project, assignment)
+
+  `root_project` is the top of the tree the notice is about (also for a task
+  inside its blocks); `assignment` is nil for a notice about a project. The
+  first provider to answer replaces the link of the notice, nothing else in
+  it. The answer must be a path of this site (`/…`, not `//…`). No export,
+  nil, a raise, an answer that takes longer than a second or anything else
+  leaves the module's own link. It is asked in a process of its own, once per
+  recipient.
+
   The catalog structure is memoized in `:persistent_term` (the dashboards
   Registry pattern). Module **enablement** and **permission** are re-checked
   live on every read; a newly installed provider or changed descriptor needs
@@ -212,7 +229,10 @@ defmodule PhoenixKitProjects.Extensions.Registry do
       [PhoenixKitProjects]
   end
 
-  defp config_providers do
+  @doc false
+  # The host's `extension_providers`, those that load.
+  @spec config_providers() :: [module()]
+  def config_providers do
     :phoenix_kit_projects
     |> Application.get_env(:extension_providers, [])
     |> List.wrap()

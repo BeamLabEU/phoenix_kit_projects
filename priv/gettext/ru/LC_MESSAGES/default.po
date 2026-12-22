@@ -11883,3 +11883,8 @@ msgstr "Уведомить / добавить комментарий"
 #, elixir-autogen, elixir-format
 msgid "Keep a task waiting, notify or comment"
 msgstr "Оставить задачу ждать, уведомить или написать"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only the people on this task can move it."
+msgstr "Двигать эту задачу могут только те, кто на ней назначен."

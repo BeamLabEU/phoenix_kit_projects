@@ -441,7 +441,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               subproject_summaries: %{},
               subproject_child_tasks: %{},
               # The rows' conditions (`load_checks/4`) and the rows whose list is open.
-              may_track: true,
+              floor_moves: true,
               check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
               checks_open: MapSet.new(),
               # Whether a block may be inserted here (the button), and the
@@ -663,7 +663,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       expanded_subprojects: MapSet.new(),
       subproject_summaries: %{},
       subproject_child_tasks: %{},
-      may_track: true,
+      floor_moves: true,
       check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
       checks_open: MapSet.new(),
       block_allowed?: false,
@@ -1128,7 +1128,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> load_movable()
     |> load_checks()
     |> load_gate_hints()
-    |> load_track_right()
+    |> load_floor_moves()
     |> load_block_right()
     |> assign_pending_reviews(project_uuid)
     |> apply_list_lens()
@@ -2312,8 +2312,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
 
     Handoffs.with_overrides(next_up_overrides(next_up, notes), fn ->
-      Handoffs.batch(fn -> in_one_write(socket, write) end)
+      Handoffs.batch(fn ->
+        result = in_one_write(socket, write)
+        if match?({:ok, _, _}, result), do: enter_answered(next_up)
+        result
+      end)
     end)
+  end
+
+  # The blocks this dialog held, but for those kept idle. Inside the confirm,
+  # so the comment goes to the people in them.
+  defp enter_answered(next_up) do
+    next_up
+    |> Map.get(:held, [])
+    |> Enum.reject(&(&1.link_uuid in next_up.idle))
+    |> Handoffs.enter()
   end
 
   # Before anything moves: the people ADDED in a picker become assignees of
@@ -2924,8 +2937,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:gate, :map, default: nil)
   # The rows the viewer may move (`load_movable/1`).
   attr(:movable, :any, default: MapSet.new())
-  # Whether percent tracking is theirs to switch (`load_track_right/1`).
-  attr(:may_track, :boolean, default: true)
+  # False for someone who moves only their own tasks (`load_floor_moves/1`).
+  attr(:floor_moves, :boolean, default: true)
 
   defp task_body(assigns) do
     ~H"""
@@ -3067,7 +3080,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                      2026-10-30 — a menu item naming the next step read
                      unlike the status it led to). Done still asks "next
                      up", a release still asks who to tell. --%>
-                <%= if not @is_template and @a.status in ~w(waiting todo in_progress done) do %>
+                <%= if not @is_template and offers_moves?(@floor_moves, @movable, @a) and @a.status in ~w(waiting todo in_progress done) do %>
                   <.status_submenu a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} hints={gate_row(@gate, @a)} />
                   <.table_row_menu_divider />
                 <% end %>
@@ -3178,7 +3191,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <%!-- Meta row: duration, assignee, completed by. Each chip is
                feature-gated via @fx (Step 4 enforcement threading). --%>
           <div class="flex flex-wrap items-center gap-2 text-xs">
-              <.row_status a={@a} fx={@fx} is_template={@is_template} hints={gate_row(@gate, @a)} />
+              <.row_status a={@a} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate, @a)} />
             <.row_action a={@a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate, @a)} />
               <.check_counter
                 :if={@ck}
@@ -3266,7 +3279,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   <%!-- Turning it off hides the slider: asks first, like
                        every other × on the card (the boss, 2026-11-18). --%>
                   <button
-                    :if={@may_track}
+                    :if={@floor_moves}
                     type="button"
                     {ConfirmAction.ask("toggle_tracking",
                       uuid: @a.uuid,
@@ -3286,7 +3299,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   </button>
                 </.form>
               <% else %>
-                <button :if={@may_track} type="button" phx-click="toggle_tracking" phx-value-uuid={@a.uuid} phx-disable-with={gettext("Saving…")} class="badge badge-ghost badge-sm gap-1 cursor-pointer hover:badge-primary" title={gettext("Track progress as a percentage")}>
+                <button :if={@floor_moves} type="button" phx-click="toggle_tracking" phx-value-uuid={@a.uuid} phx-disable-with={gettext("Saving…")} class="badge badge-ghost badge-sm gap-1 cursor-pointer hover:badge-primary" title={gettext("Track progress as a percentage")}>
                   <.icon name="hero-chart-bar" class="w-3 h-3" /> {gettext("Track %")}
                 </button>
               <% end %>
@@ -3482,10 +3495,17 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp row_can_edit?(%{can: %{edit: true}}, false), do: true
   defp row_can_edit?(_ol, _is_template), do: false
 
+  # Whether a row's statuses are offered at all: to someone who moves only
+  # their own tasks, on those rows only.
+  defp offers_moves?(true, _movable, _a), do: true
+  defp offers_moves?(false, movable, a), do: MapSet.member?(movable, a.uuid)
+
   attr(:a, :map, required: true)
   attr(:fx, :map, required: true)
   attr(:is_template, :boolean, default: false)
   attr(:hints, :map, default: %{})
+  attr(:movable, :any, default: MapSet.new())
+  attr(:floor_moves, :boolean, default: true)
 
   # The status chip opens the statuses (the boss, 2026-11-02: everything on
   # a row clickable), the same list and the same step as the ⋮ menu's.
@@ -3493,7 +3513,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp row_status(assigns) do
     ~H"""
-    <%= if @a.status in ~w(waiting todo in_progress done) and
+    <%= if offers_moves?(@floor_moves, @movable, @a) and
+             @a.status in ~w(waiting todo in_progress done) and
              Enum.any?(AssignmentStatusBadge.choices(@a, @fx), &(&1 != @a.status)) do %>
       <.card_pop id={"row-status-pop-#{@a.uuid}"} title={pgettext("task action", "Change status")}>
         <:trigger>
@@ -3941,13 +3962,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     )
   end
 
-  # Where the flag acts, percent tracking asks the project's floor alone
-  # (`authz_record/3`): the buttons are drawn for those it answers.
-  defp load_track_right(socket) do
+  # False where the flag acts and the project's floor refuses the viewer:
+  # they are offered moves on their own tasks only (`movable`), and percent
+  # tracking, which is nobody's by assignment (`authz_record/3`), not at all.
+  defp load_floor_moves(socket) do
     %{project: project} = socket.assigns
 
     assign(socket,
-      may_track:
+      floor_moves:
         Authz.assignee_access_state(project) == :off or
           Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :update_status)
     )
@@ -4454,9 +4476,20 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              handover_confirm?(event, params, socket) do
           run_step(event, params, socket)
         else
-          deny(socket, gettext("You don't have permission to do that here."))
+          deny(socket, refusal_for(action, event, params, socket))
         end
     end
+  end
+
+  # Someone who moves only their own tasks is told that, not just "no".
+  defp refusal_for(action, event, params, socket) do
+    uuid = record_param(event, params)
+
+    if action == :update_status and task_event?(event) and is_binary(uuid) and
+         socket.assigns[:floor_moves] == false and
+         match?(%Assignment{child_project_uuid: nil}, scoped_assignment(socket, uuid)),
+       do: gettext("Only the people on this task can move it."),
+       else: gettext("You don't have permission to do that here.")
   end
 
   # A step the person took here. When it finished a sub-project by itself
@@ -4464,18 +4497,40 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # in the usual "next up" dialog — never released without it (Max,
   # 2026-10-31: "go with b"; `Projects.collect_finished_subprojects/1`).
   defp run_step(event, params, socket) do
-    {reply, finished} =
-      Projects.collect_finished_subprojects(fn -> gated_handle_event(event, params, socket) end)
+    {{reply, finished}, held} =
+      Handoffs.holding_blocks(fn ->
+        Projects.collect_finished_subprojects(fn -> gated_handle_event(event, params, socket) end)
+      end)
 
-    case {finished, reply} do
-      {[], reply} ->
-        reply
+    case reply do
+      {:noreply, socket} -> {:noreply, after_step(socket, finished, held)}
+      {:reply, map, socket} -> {:reply, map, after_step(socket, finished, held)}
+    end
+  end
 
-      {finished, {:noreply, socket}} ->
-        {:noreply, offer_subproject_next_up(socket, finished)}
+  # A block whose turn came with this step is entered at once, unless the
+  # dialog this step opens asks about it: then its answer decides (Confirm
+  # enters it, "Keep idle" and Cancel do not).
+  defp after_step(socket, finished, held) do
+    asked_before = socket.assigns[:next_up]
 
-      {finished, {:reply, map, socket}} ->
-        {:reply, map, offer_subproject_next_up(socket, finished)}
+    socket =
+      if finished == [], do: socket, else: offer_subproject_next_up(socket, finished)
+
+    case socket.assigns[:next_up] do
+      %{mode: :subproject} = next_up when next_up != asked_before ->
+        {asked, now} =
+          Enum.split_with(held, fn %{link_uuid: uuid} ->
+            uuid in next_up.uuids and get_in(next_up.can, [uuid, :release]) == true
+          end)
+
+        Handoffs.enter(now)
+        socket = assign(socket, next_up: Map.put(next_up, :held, asked))
+        if now == [], do: socket, else: load_assignments(socket)
+
+      _ ->
+        Handoffs.enter(held)
+        if held == [], do: socket, else: load_assignments(socket)
     end
   end
 
@@ -7447,6 +7502,18 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            2026-10-30): on the host's page (an order) it was one word on a
            row of its own, and the module's list is not where that page
            leads. --%>
+      <%!-- An embed has no app layout to draw a flash: what was refused is
+           said on the page. --%>
+      <div
+        :if={not @router_mounted? and Phoenix.Flash.get(@flash, :error)}
+        id={"project-flash-#{@project.uuid}"}
+        class="alert alert-error text-sm cursor-pointer"
+        phx-click="lv:clear-flash"
+        phx-value-key="error"
+        role="alert"
+      >
+        {Phoenix.Flash.get(@flash, :error)}
+      </div>
       <div :if={not @router_mounted? or header_face?(assigns, desc)}>
         <div class="flex flex-col gap-2">
           <%!-- Title (embeds only) + lifecycle/status badges. Min-width: 0
@@ -8424,7 +8491,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             <.icon name="hero-arrow-right-circle" class="w-3.5 h-3.5" /> {gettext("Open")}
                           </.smart_link>
                           <.table_row_menu id={"assignment-menu-#{a.uuid}"}>
-                            <%= if not @is_template and a.status in ~w(waiting todo in_progress done) do %>
+                            <%= if not @is_template and offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done) do %>
                               <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} />
                               <.table_row_menu_divider />
                             <% end %>
@@ -8516,7 +8583,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
                       <%!-- Rolled-up meta (read-only — driven by the child) --%>
                       <div class="flex flex-wrap items-center gap-2 text-xs">
-                        <.row_status a={a} fx={@fx} is_template={@is_template} hints={gate_row(@gate_hints, a)} />
+                        <.row_status a={a} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
                         <.row_action a={a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
                         <span class="badge badge-secondary badge-sm gap-1 shrink-0">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
@@ -8618,7 +8685,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                       editing_duration_uuid={@editing_duration_uuid}
                                       comments_enabled={false}
                                       movable={@movable}
-                                      may_track={@may_track}
+                                      floor_moves={@floor_moves}
                                       gate={@gate_hints}
                                       assignment_comment_counts={@assignment_comment_counts}
                                       ledger_minutes={@ledger_minutes}
@@ -8681,7 +8748,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       ck_open={@checks_open}
                       gate={@gate_hints}
                       movable={@movable}
-                      may_track={@may_track}
+                      floor_moves={@floor_moves}
                     />
                   <% end %>
                 </div>
@@ -8906,7 +8973,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                     <div class="ml-auto max-w-full flex flex-wrap items-center justify-end gap-1">
                       <%!-- The statuses as a menu of their own, no popup. --%>
                       <.table_row_menu
-                        :if={a.status in ~w(waiting todo in_progress done)}
+                        :if={offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done)}
                         id={"board-status-menu-#{a.uuid}"}
                         label={pgettext("task action", "Change status")}
                         trigger_size="xs"

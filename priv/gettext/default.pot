@@ -11816,3 +11816,8 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Keep a task waiting, notify or comment"
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only the people on this task can move it."
+msgstr ""

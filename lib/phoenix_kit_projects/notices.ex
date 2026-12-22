@@ -37,6 +37,7 @@ defmodule PhoenixKitProjects.Notices do
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKit.Utils.RecipientLocale
   alias PhoenixKitProjects.{Activity, AssigneeSet, Authz, L10n, Paths, Projects}
+  alias PhoenixKitProjects.Extensions.Registry
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
 
   @task_actions ~w(projects.assignment_created projects.assignment_updated
@@ -317,7 +318,7 @@ defmodule PhoenixKitProjects.Notices do
               # otherwise be the sender's (the dialect of their page).
               "notification_text" => line(action, subject, actor, meta, lang),
               "notification_icon" => icon(action),
-              "notification_link" => link(action, subject, meta),
+              "notification_link" => host_link(subject, link(action, subject, meta)),
               # Item 20 (2026-11-20): the email's subject and Telegram's
               # first line, and the button's label. A label, never a
               # sentence built from pieces.
@@ -803,6 +804,60 @@ defmodule PhoenixKitProjects.Notices do
   end
 
   defp link(action, subject, _meta), do: link(action, subject)
+
+  # The host's own page for this notice, else `fallback` (`notice_path/2`'s
+  # contract). Asked in a process of its own, so a slow or broken host costs
+  # the notice nothing but the wait.
+  @notice_path :phoenix_kit_project_notice_path
+  @notice_path_wait 1_000
+
+  defp host_link(subject, fallback) do
+    case Enum.filter(Registry.config_providers(), &function_exported?(&1, @notice_path, 2)) do
+      [] -> fallback
+      providers -> ask_hosts(providers, subject, fallback)
+    end
+  end
+
+  defp ask_hosts(providers, subject, fallback) do
+    task = Task.async(fn -> first_path(providers, subject) end)
+
+    case Task.yield(task, @notice_path_wait) || Task.shutdown(task, :brutal_kill) do
+      {:ok, path} -> if local_path?(path), do: path, else: fallback
+      _ -> fallback
+    end
+  end
+
+  # The first answer that is not nil, a provider that fails passed over.
+  # Nothing gets out: the task is linked to the writer.
+  defp first_path(providers, subject) do
+    {root, assignment} = notice_subject(subject)
+
+    Enum.find_value(providers, fn provider ->
+      try do
+        apply(provider, @notice_path, [root, assignment])
+      catch
+        _, _ -> nil
+      end
+    end)
+  catch
+    _, _ -> nil
+  end
+
+  # The project at the top of the tree, and the task (nil for a project's).
+  defp notice_subject(%Assignment{} = a), do: {root_of(a.project_uuid), a}
+  defp notice_subject(%Project{} = p), do: {root_of(p.uuid) || p, nil}
+
+  defp root_of(project_uuid) do
+    case Projects.parent_chain(project_uuid) do
+      [root | _] -> root
+      [] -> Projects.get_project(project_uuid)
+    end
+  end
+
+  defp local_path?("/" <> rest),
+    do: not String.starts_with?(rest, "/") and not String.match?(rest, ~r/[\\\x00-\x1f]/)
+
+  defp local_path?(_), do: false
 
   defp without_fragment(url), do: url |> String.split("#", parts: 2) |> hd()
 

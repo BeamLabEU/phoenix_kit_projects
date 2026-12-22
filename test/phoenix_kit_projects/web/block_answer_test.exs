@@ -1,0 +1,230 @@
+defmodule PhoenixKitProjects.Web.BlockAnswerTest do
+  @moduledoc """
+  How the turn enters a block, the finer points: a dialog that asks about
+  the next block decides it; a step put back is left alone; the release is
+  written down, told once and never gets in the way of the Done.
+  """
+
+  use PhoenixKitProjects.LiveCase, async: false
+
+  import Ecto.Query, only: [from: 2]
+  import PhoenixKitProjects.AssigneeFixtures
+
+  alias Ecto.Adapters.SQL
+  alias PhoenixKitProjects.{Handoffs, Projects}
+  alias PhoenixKitProjects.Test.Repo
+
+  defp block!(parent, name) do
+    {child, link} = subproject!(parent, name)
+    {child, Projects.get_assignment(link.uuid)}
+  end
+
+  defp step!(project, title, person),
+    do: task!(project, title, [{"person", person.uuid}], %{"status" => "waiting"})
+
+  defp after!(row, before) do
+    {:ok, _} = Projects.add_dependency(row.uuid, before.uuid)
+    row
+  end
+
+  defp status(row), do: Projects.get_assignment(row.uuid).status
+
+  defp notices(person) do
+    Repo.all(
+      from(e in PhoenixKit.Activity.Entry,
+        where: e.action == "projects.assignment_ready" and e.target_uuid == ^person.user_uuid
+      )
+    )
+  end
+
+  defp finish!(row) do
+    row = Projects.get_assignment(row.uuid)
+    {:ok, _} = Projects.complete_assignment(row, nil)
+    Projects.recompute_project_completion(row.project_uuid)
+  end
+
+  defp reopen!(row) do
+    row = Projects.get_assignment(row.uuid)
+    {:ok, _} = Projects.reopen_assignment(row)
+    Projects.recompute_project_completion(row.project_uuid)
+  end
+
+  # A flagged route as a copy leaves it: One (x) → Two ([Site: visit] and
+  # nothing before it).
+  defp route(_context \\ %{}) do
+    PhoenixKitProjects.Extensions.Registry.refresh()
+    user!("first")
+    [a, b] = for n <- ~w(a b), do: person!(user!(n))
+    route = fixture_project(%{"start_mode" => "immediate"})
+    flag!(route)
+    {one, one_link} = block!(route, "One")
+    x = step!(one, "x", a)
+    {two, two_link} = block!(route, "Two")
+    {site, site_link} = block!(two, "Site")
+    visit = step!(site, "visit", b)
+    after!(two_link, one_link)
+
+    %{
+      a: a,
+      b: b,
+      route: route,
+      one: one,
+      two: two,
+      one_link: one_link,
+      two_link: two_link,
+      site: site,
+      site_link: site_link,
+      x: x,
+      visit: visit
+    }
+  end
+
+  describe "the block-finished dialog decides about the next block" do
+    setup %{conn: conn} do
+      ctx = route()
+      conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
+      {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.one.uuid}")
+      render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
+      render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid})
+      Map.put(ctx, :lv, lv)
+    end
+
+    test "nothing inside is released or told before the answer", ctx do
+      assert status(ctx.one_link) == "done"
+      assert status(ctx.visit) == "waiting"
+      assert notices(ctx.b) == []
+    end
+
+    test "Confirm opens it, the comment reaching the people inside", ctx do
+      render_submit(ctx.lv, "next_up_confirm", %{
+        "uuid" => ctx.one_link.uuid,
+        "notes" => %{ctx.two_link.uuid => "Gate code 4711"}
+      })
+
+      assert status(ctx.visit) == "todo"
+      assert [notice] = notices(ctx.b)
+      assert notice.metadata["note"] == "Gate code 4711"
+    end
+
+    test "\"Keep idle\" holds it", ctx do
+      render_click(ctx.lv, "next_up_toggle_idle", %{"uuid" => ctx.two_link.uuid})
+      render_submit(ctx.lv, "next_up_confirm", %{"uuid" => ctx.one_link.uuid})
+
+      assert status(ctx.two_link) == "waiting"
+      assert status(ctx.visit) == "waiting"
+      assert notices(ctx.b) == []
+    end
+
+    test "Cancel holds it", ctx do
+      render_click(ctx.lv, "next_up_close", %{})
+
+      assert status(ctx.visit) == "waiting"
+      assert notices(ctx.b) == []
+    end
+  end
+
+  describe "a release" do
+    setup :route
+
+    test "is written in the step's history", ctx do
+      finish!(ctx.x)
+
+      assert [entry] =
+               Repo.all(
+                 from(e in PhoenixKit.Activity.Entry,
+                   where:
+                     e.action == "projects.assignment_made_ready" and
+                       e.resource_uuid == ^ctx.visit.uuid
+                 )
+               )
+
+      assert entry.metadata["auto"]
+    end
+
+    test "is not repeated for a step put back to waiting", %{conn: conn} = ctx do
+      finish!(ctx.x)
+      conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
+      {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.site.uuid}")
+      render_click(lv, "make_idle", %{"uuid" => ctx.visit.uuid})
+      assert status(ctx.visit) == "waiting"
+
+      reopen!(ctx.x)
+      finish!(ctx.x)
+
+      assert status(ctx.visit) == "waiting"
+      assert length(notices(ctx.b)) == 1
+    end
+
+    test "leaves a step somebody started in the meantime", ctx do
+      uuid = ctx.visit.uuid
+      {:ok, dumped} = Ecto.UUID.dump(uuid)
+      test = self()
+
+      :telemetry.attach(
+        "start-meanwhile",
+        [:phoenix_kit_projects, :test, :repo, :query],
+        fn _, _, meta, _ ->
+          if meta.source == "phoenix_kit_project_assignments" and self() == test and
+               Enum.any?(meta.params, &(&1 in [uuid, dumped])) and
+               String.starts_with?(meta.query, "SELECT") and !Process.put(:started, true) do
+            Repo.update_all(
+              from(a in PhoenixKitProjects.Schemas.Assignment, where: a.uuid == ^uuid),
+              set: [status: "in_progress"]
+            )
+          end
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach("start-meanwhile") end)
+
+      finish!(ctx.x)
+
+      assert Process.get(:started)
+      assert status(ctx.visit) == "in_progress"
+    end
+
+    test "tells a person on two first steps of a block once", ctx do
+      step!(ctx.site, "also", ctx.b)
+
+      finish!(ctx.x)
+
+      assert [notice] = notices(ctx.b)
+      assert notice.metadata["more"] == 1
+    end
+
+    # A read that fails in the database: every one after it in the same
+    # transaction raises.
+    test "that fails does not break the write that caused it", ctx do
+      release = %{
+        uuid: ctx.two_link.uuid,
+        project_uuid: ctx.route.uuid,
+        from: "waiting",
+        to: "todo"
+      }
+
+      Repo.transaction(fn ->
+        {:error, _} = SQL.query(Repo, "SELECT * FROM no_such_table", [])
+        assert Handoffs.statuses_changed([release], :direct) == :ok
+        Repo.rollback(:done)
+      end)
+
+      finish!(ctx.x)
+
+      assert [_] = notices(ctx.b)
+    end
+
+    test "waits for the block above: a step closed early opens nothing ahead", ctx do
+      y = step!(ctx.two, "y", ctx.a)
+      {inner, inner_link} = block!(ctx.two, "Inner")
+      z = step!(inner, "z", ctx.a)
+      after!(inner_link, y)
+
+      finish!(y)
+      assert status(z) == "waiting"
+
+      finish!(ctx.x)
+      assert status(z) == "todo"
+    end
+  end
+end

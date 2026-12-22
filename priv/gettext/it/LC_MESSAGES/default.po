@@ -11819,3 +11819,8 @@ msgstr "Avvisa / aggiungi un commento"
 #, elixir-autogen, elixir-format
 msgid "Keep a task waiting, notify or comment"
 msgstr "Lascia un’attività in attesa, avvisa o commenta"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only the people on this task can move it."
+msgstr "Solo le persone di questa attività possono spostarla."
