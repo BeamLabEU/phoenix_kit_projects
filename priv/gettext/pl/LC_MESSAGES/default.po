@@ -11811,11 +11811,6 @@ msgstr "Nie udało się pobrać listy sprawdzeń od: %{apps}. Spróbuj za chwil�
 
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex
 #, elixir-autogen, elixir-format
-msgid "The connected applications have not declared any checks."
-msgstr "Podłączone aplikacje nie zgłosiły żadnych sprawdzeń."
-
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
 msgid "From: %{app}"
 msgstr "Od: %{app}"
 

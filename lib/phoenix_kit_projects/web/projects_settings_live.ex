@@ -46,6 +46,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
     WebHelpers.maybe_put_locale(session)
     wrapper_class = Map.get(session, "wrapper_class", @default_wrapper_class)
     available? = Statuses.available?()
+    checks? = CheckCatalog.declared?()
 
     {:ok,
      socket
@@ -56,7 +57,8 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
        page_subtitle: gettext("Defaults for the projects module."),
        page_section: gettext("Settings"),
        page_section_path: Routes.path("/admin/settings"),
-       active_tab: initial_tab(params),
+       active_tab: initial_tab(params, checks?),
+       checks?: checks?,
        wrapper_class: wrapper_class,
        statuses_available: available?,
        status_entities: if(available?, do: Statuses.list_status_source_entities(), else: []),
@@ -69,7 +71,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
        gantt_display: GanttDisplay.read(),
        calendar_anim: CalendarDisplay.read(),
        list_controls: ListControls.read(),
-       checks_view: if(initial_tab(params) == "checks", do: checks_view()),
+       checks_view: if(initial_tab(params, checks?) == "checks", do: checks_view()),
        # Anchor for the calendar demo grid (real current month, unlike the
        # gantt demo's fixed range — the month grid reads best around today).
        demo_calendar_today: Date.utc_today(),
@@ -114,10 +116,20 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
   # The tab a link opens (`?tab=`, as core's Settings overview writes it). Read
   # once at mount: the page is embeddable, so it has no `handle_params/3`, and an
   # embed (params `:not_mounted_at_router`) or an unknown id opens the first.
-  defp initial_tab(%{"tab" => tab}) when tab in @settings_tabs, do: tab
-  defp initial_tab(_params), do: "creation"
+  # `checks?`: whether any application declares a check; with none there is
+  # no Checks tab to open.
+  defp initial_tab(%{"tab" => "checks"}, false), do: "creation"
+  defp initial_tab(%{"tab" => tab}, _checks?) when tab in @settings_tabs, do: tab
+  defp initial_tab(_params, _checks?), do: "creation"
 
   @impl true
+  def handle_event(
+        "switch_settings_tab",
+        %{"tab" => "checks"},
+        %{assigns: %{checks?: false}} = socket
+      ),
+      do: {:noreply, socket}
+
   def handle_event("switch_settings_tab", %{"tab" => tab}, socket) when tab in @settings_tabs do
     {:noreply, socket |> assign(:active_tab, tab) |> load_checks_view(tab)}
   end
@@ -777,7 +789,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
         active_tab={@active_tab}
         on_change="switch_settings_tab"
         variant={:border}
-        tabs={[
+        tabs={Enum.reject([
           %{id: "creation", label: gettext("New Project Page"), icon: "hero-document-plus"},
           %{id: "features", label: gettext("Project Features"), icon: "hero-adjustments-horizontal"},
           %{id: "checks", label: gettext("Checks"), icon: "hero-shield-check"},
@@ -785,7 +797,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
           %{id: "list_controls", label: gettext("Task List Controls"), icon: "hero-list-bullet"},
           %{id: "timeline", label: gettext("Timeline Chart"), icon: "hero-chart-bar"},
           %{id: "calendar", label: gettext("Calendar"), icon: "hero-calendar"}
-        ]}
+        ], &(&1.id == "checks" and not @checks?))}
       />
 
       <%!-- New-project page customizer: the creation form defaults to
@@ -874,13 +886,6 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
           {gettext("Could not get the list of checks from: %{apps}. Try again in a moment.",
             apps: Enum.join(@checks_view.failed, ", ")
           )}
-        </p>
-        <p
-          :if={@checks_view.checks == [] and not @checks_view.degraded?}
-          id="system-checks-empty"
-          class="text-sm text-base-content/60"
-        >
-          {gettext("The connected applications have not declared any checks.")}
         </p>
         <div class="flex flex-col gap-1">
           <label

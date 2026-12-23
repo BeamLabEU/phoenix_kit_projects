@@ -11747,11 +11747,6 @@ msgstr "Kontrollide loendit ei õnnestunud saada: %{apps}. Proovi hetke pärast 
 
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex
 #, elixir-autogen, elixir-format
-msgid "The connected applications have not declared any checks."
-msgstr "Ühendatud rakendused ei ole ühtegi kontrolli deklareerinud."
-
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
 msgid "From: %{app}"
 msgstr "Allikas: %{app}"
 

@@ -11747,11 +11747,6 @@ msgstr "Impossibile ottenere l'elenco dei controlli da: %{apps}. Riprova tra un 
 
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex
 #, elixir-autogen, elixir-format
-msgid "The connected applications have not declared any checks."
-msgstr "Le applicazioni collegate non hanno dichiarato alcun controllo."
-
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
 msgid "From: %{app}"
 msgstr "Da: %{app}"
 

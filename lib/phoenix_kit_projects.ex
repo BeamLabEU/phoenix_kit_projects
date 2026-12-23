@@ -1597,6 +1597,16 @@ defmodule PhoenixKitProjects do
     ]
   end
 
+  # The Checks tab is searched for only where the tab is there.
+  defp with_checks_search(search) do
+    if PhoenixKitProjects.CheckCatalog.declared?() do
+      entry = %{label: "Checks", tab: "checks", keywords: "system condition automatic enable"}
+      List.insert_at(search, 2, entry)
+    else
+      search
+    end
+  end
+
   @impl PhoenixKit.Module
   def settings_tabs do
     [
@@ -1620,23 +1630,28 @@ defmodule PhoenixKitProjects do
         metadata: %{
           description: "Defaults for the projects module.",
           keywords: "project task tasks workflow",
-          search: [
-            %{
-              label: "New Project Page",
-              tab: "creation",
-              keywords: "form create preset blocks"
-            },
-            %{label: "Project Features", tab: "features", keywords: "flags defaults billable"},
-            %{label: "Checks", tab: "checks", keywords: "system condition automatic enable"},
-            %{
-              label: "Workflow Statuses",
-              tab: "statuses",
-              keywords: "status entity translations"
-            },
-            %{label: "Task List Controls", tab: "list_controls", keywords: "lens sort threshold"},
-            %{label: "Timeline Chart", tab: "timeline", keywords: "gantt bars labels"},
-            %{label: "Calendar", tab: "calendar", keywords: "overdue weekends month"}
-          ]
+          search:
+            [
+              %{
+                label: "New Project Page",
+                tab: "creation",
+                keywords: "form create preset blocks"
+              },
+              %{label: "Project Features", tab: "features", keywords: "flags defaults billable"},
+              %{
+                label: "Workflow Statuses",
+                tab: "statuses",
+                keywords: "status entity translations"
+              },
+              %{
+                label: "Task List Controls",
+                tab: "list_controls",
+                keywords: "lens sort threshold"
+              },
+              %{label: "Timeline Chart", tab: "timeline", keywords: "gantt bars labels"},
+              %{label: "Calendar", tab: "calendar", keywords: "overdue weekends month"}
+            ]
+            |> with_checks_search()
         }
       )
     ]

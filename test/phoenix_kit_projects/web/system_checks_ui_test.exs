@@ -535,7 +535,6 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       assert has_element?(view, "#system-check-provider-host_paid")
       assert has_element?(view, "#system-check-host_paid[checked]")
       refute has_element?(view, "#system-check-host_kind[checked]")
-      refute has_element?(view, "#system-checks-empty")
       refute has_element?(view, "#system-checks-degraded")
     end
 
@@ -604,10 +603,9 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       {:ok, view, _} = live(ctx.conn, @settings_path <> "?tab=checks")
 
       assert has_element?(view, "#system-checks-degraded", "FakeCheckProvider")
-      refute has_element?(view, "#system-checks-empty")
     end
 
-    test "with no application declaring anything, it says so", ctx do
+    test "with no application declaring anything, there is no tab", ctx do
       {:ok, _} = CheckCatalog.set_enabled("host.paid", false)
       previous = Application.fetch_env(:phoenix_kit_projects, :extension_providers)
       Application.put_env(:phoenix_kit_projects, :extension_providers, [])
@@ -623,7 +621,22 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       end)
 
       {:ok, view, _} = live(ctx.conn, @settings_path <> "?tab=checks")
-      assert has_element?(view, "#system-checks-empty")
+      refute has_element?(view, "[phx-value-tab=checks]")
+      assert has_element?(view, "[phx-value-tab=creation]")
+
+      render_click(view, "switch_settings_tab", %{"tab" => "checks"})
+      assert :sys.get_state(view.pid).socket.assigns.active_tab == "creation"
+
+      [tab] = PhoenixKitProjects.settings_tabs()
+      refute Enum.any?(tab.metadata.search, &(&1.tab == "checks"))
+    end
+
+    test "with a declared check, the tab and its search entry are there", ctx do
+      {:ok, view, _} = live(ctx.conn, @settings_path)
+      assert has_element?(view, "[phx-value-tab=checks]")
+
+      [tab] = PhoenixKitProjects.settings_tabs()
+      assert Enum.any?(tab.metadata.search, &(&1.tab == "checks"))
     end
   end
 

@@ -11747,11 +11747,6 @@ msgstr "Die Liste der Prüfungen von %{apps} konnte nicht abgerufen werden. Vers
 
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex
 #, elixir-autogen, elixir-format
-msgid "The connected applications have not declared any checks."
-msgstr "Die verbundenen Anwendungen haben keine Prüfungen angemeldet."
-
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
 msgid "From: %{app}"
 msgstr "Von: %{app}"
 

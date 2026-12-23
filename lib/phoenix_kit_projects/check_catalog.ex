@@ -78,6 +78,36 @@ defmodule PhoenixKitProjects.CheckCatalog do
   @doc "Rebuild the catalog from every provider; a degraded one is not kept."
   @spec refresh() :: catalog()
   def refresh do
+    catalog = build()
+
+    if catalog.degraded?,
+      do: :persistent_term.erase(@pt_key),
+      else: :persistent_term.put(@pt_key, catalog)
+
+    catalog
+  end
+
+  @doc """
+  Whether any provider declares a check, or one failed to say. Keeps nothing
+  it built: it is also asked while the application is still coming up, and
+  a list read then must not stay.
+  """
+  @spec declared?() :: boolean()
+  def declared? do
+    catalog =
+      case :persistent_term.get(@pt_key, :miss) do
+        :miss -> build()
+        catalog -> catalog
+      end
+
+    catalog.checks != %{} or catalog.degraded?
+  rescue
+    _ -> true
+  catch
+    :exit, _ -> true
+  end
+
+  defp build do
     {lists, failed_results} =
       Registry.candidate_modules()
       |> Enum.filter(&(Code.ensure_loaded?(&1) and function_exported?(&1, @provider_callback, 0)))
@@ -101,13 +131,7 @@ defmodule PhoenixKitProjects.CheckCatalog do
       end)
 
     failed = for {:error, module} <- failed_results, do: module
-    catalog = %{checks: checks, degraded?: failed != [], failed: failed}
-
-    if catalog.degraded?,
-      do: :persistent_term.erase(@pt_key),
-      else: :persistent_term.put(@pt_key, catalog)
-
-    catalog
+    %{checks: checks, degraded?: failed != [], failed: failed}
   end
 
   @doc """
