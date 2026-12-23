@@ -38,10 +38,6 @@ defmodule PhoenixKitProjects.AssigneeAccess do
   # Tasks above a task.
   @max_hops 100
 
-  @doc "The flag name in a project's settings."
-  @spec flag() :: String.t()
-  def flag, do: @flag
-
   @doc "The actions a task's assignee gets on it."
   @spec task_actions() :: [atom()]
   def task_actions, do: @task_actions

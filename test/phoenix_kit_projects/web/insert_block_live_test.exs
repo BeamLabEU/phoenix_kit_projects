@@ -175,7 +175,7 @@ defmodule PhoenixKitProjects.Web.InsertBlockLiveTest do
       refute has_element?(view, "#insert-block-search")
     end
 
-    test "a template that does not fit by depth is shown off, with its reason", ctx do
+    test "a template too deep to fit is refused in the window, and nothing is added", ctx do
       flat = template!("Flat")
 
       deep = template!("Deep")
@@ -194,25 +194,12 @@ defmodule PhoenixKitProjects.Web.InsertBlockLiveTest do
       {:ok, view, _} = show(ctx.conn, target)
       view |> element("#insert-block-button") |> render_click()
 
-      assert has_element?(view, "#insert-block-pick-#{flat.uuid}:not([disabled])")
-      refute has_element?(view, "#insert-block-reason-#{flat.uuid}")
-      assert has_element?(view, "#insert-block-pick-#{deep.uuid}[disabled]")
-      assert has_element?(view, "#insert-block-reason-#{deep.uuid}")
-
-      assert has_element?(
-               view,
-               "#insert-block-pick-#{deep.uuid}[aria-describedby='insert-block-reason-#{deep.uuid}']"
-             )
-
-      refute has_element?(view, "#insert-block-pick-#{flat.uuid}[aria-describedby]")
-
-      # The click on a disabled button is a forged one: the word under the lock.
       before = length(children(target))
 
-      view
-      |> render_click("insert_block", %{"template" => deep.uuid})
+      view |> element("#insert-block-pick-#{deep.uuid}") |> render_click()
 
       assert has_element?(view, "#insert-block-error")
+      assert has_element?(view, "#insert-block-row-#{flat.uuid}")
       assert length(children(target)) == before
     end
 

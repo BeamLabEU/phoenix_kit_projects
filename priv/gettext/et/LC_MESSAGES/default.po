@@ -11539,11 +11539,6 @@ msgstr "Lisamiseks pole ühtegi malli."
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format
-msgid "Too deep to fit here"
-msgstr "Liiga sügav, siia ei mahu"
-
-#: lib/phoenix_kit_projects/web/insert_block.ex
-#, elixir-autogen, elixir-format
 msgid "Insert"
 msgstr "Lisa"
 

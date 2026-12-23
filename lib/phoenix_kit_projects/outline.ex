@@ -396,9 +396,13 @@ defmodule PhoenixKitProjects.Outline do
           required(:project_uuid) => binary(),
           optional(atom()) => term()
         }) :: [map()]
-  def would_tick_below(%{uuid: uuid, project_uuid: project_uuid}) do
-    project_uuid
-    |> shape()
+  def would_tick_below(%{uuid: uuid, project_uuid: project_uuid}),
+    do: would_tick_below(shape(project_uuid), uuid)
+
+  @doc "`would_tick_below/1` among rows already read."
+  @spec would_tick_below([row()], binary()) :: [row()]
+  def would_tick_below(rows, uuid) do
+    rows
     |> descendants(uuid)
     |> Enum.filter(&(&1.status != "done" and is_nil(&1.child_project_uuid)))
   end

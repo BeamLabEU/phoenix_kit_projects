@@ -40,10 +40,6 @@ defmodule PhoenixKitProjects.Order do
 
   defp repo, do: RepoHelper.repo()
 
-  @doc "The flag name in a project's settings."
-  @spec flag() :: String.t()
-  def flag, do: @flag
-
   # ── The flag ────────────────────────────────────────────────────────
 
   @doc """

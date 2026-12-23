@@ -1399,7 +1399,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     """)
   end
 
-  # V32 — a condition can be answered by the system (the owner, 2026-12-21).
+  # V32 — a condition can be answered by the system.
   # `mode` says who ticks (`manual` as before, `system`, `system_or_manual`);
   # `check_key` + `params` name the check the host declares; `checked_by_system`
   # marks a tick the system put (it has no person and no key, so the table

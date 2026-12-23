@@ -4441,62 +4441,6 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
-  @doc """
-  For each of `template_uuids`: would a block of it fit under `parent`
-  (`%{template_uuid => boolean}`, `true` = it fits)? The answer
-  `insert_template_copy/3` gives under its lock — `:too_deep` when `false` —
-  asked for a whole picker at once: the tree under every template is walked
-  one level at a time for all of them together, so the reads are as many as
-  the deepest template's levels, not as the templates. The final word is
-  still the one under the lock.
-  """
-  @spec depth_room(Project.t(), [uuid()]) :: %{uuid() => boolean()}
-  def depth_room(%Project{} = parent, template_uuids) when is_list(template_uuids) do
-    roots = Enum.uniq(template_uuids)
-
-    case roots do
-      [] ->
-        %{}
-
-      _ ->
-        above = length(project_ancestor_uuids(parent.uuid)) + 1
-        depths = levels_below_each(Enum.map(roots, &{&1, &1}), 0, %{})
-
-        Map.new(roots, fn root ->
-          {root, above + Map.fetch!(depths, root) <= @max_parent_depth}
-        end)
-    end
-  end
-
-  # `levels_below/2` for many roots at once. `frontier` is `{root, project}`:
-  # the projects of one level of each root's tree. A root whose level has
-  # nothing below ends at `depth`; past the limit every root left is as deep
-  # as it is already known to be.
-  defp levels_below_each([], _depth, found), do: found
-
-  defp levels_below_each(frontier, depth, found) when depth > @max_parent_depth,
-    do: frontier |> Enum.map(&elem(&1, 0)) |> Enum.reduce(found, &Map.put_new(&2, &1, depth))
-
-  defp levels_below_each(frontier, depth, found) do
-    projects = frontier |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
-
-    children =
-      from(a in Assignment,
-        where: a.project_uuid in ^projects and not is_nil(a.child_project_uuid),
-        select: {a.project_uuid, a.child_project_uuid}
-      )
-      |> repo().all()
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-
-    next =
-      for {root, project} <- frontier, child <- Map.get(children, project, []), do: {root, child}
-
-    ended =
-      frontier |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Kernel.--(Enum.map(next, &elem(&1, 0)))
-
-    levels_below_each(next, depth + 1, Enum.reduce(ended, found, &Map.put_new(&2, &1, depth)))
-  end
-
   defp do_link_subproject(parent, child) do
     link_attrs =
       child.uuid
@@ -5243,7 +5187,8 @@ defmodule PhoenixKitProjects.Projects do
   default conditions (`checks: []` means none).
   """
   @spec create_assignment_from_template(uuid(), map(), keyword()) ::
-          {:ok, Assignment.t()} | {:error, :task_not_found | Ecto.Changeset.t()}
+          {:ok, Assignment.t()}
+          | {:error, :task_not_found | {:refused, [Gate.reason()]} | Ecto.Changeset.t()}
   def create_assignment_from_template(task_uuid, attrs, opts \\ []) do
     case get_task(task_uuid) do
       nil ->

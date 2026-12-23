@@ -17,7 +17,6 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
 
   alias PhoenixKitProjects.Schemas.{
     AssignmentAssignee,
-    AssignmentCheck,
     Dependency,
     Project,
     Task
@@ -77,7 +76,6 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
           assignee_links: [AssignmentAssignee.t()] | Ecto.Association.NotLoaded.t(),
           assignee_keys: [{String.t(), String.t()}] | nil,
           dependencies: [Dependency.t()] | Ecto.Association.NotLoaded.t(),
-          checks: [AssignmentCheck.t()] | Ecto.Association.NotLoaded.t(),
           inserted_at: DateTime.t() | nil,
           updated_at: DateTime.t() | nil
         }
@@ -191,14 +189,6 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
 
     # The set a changeset writes (`"assignees"`), as `[{kind, uuid}]`.
     field(:assignee_keys, :any, virtual: true)
-
-    # The conditions of the task (V31), "before it starts" first. Written only
-    # through `PhoenixKitProjects.Checks`. `desc: :phase` is `start` before
-    # `finish`: the column holds nothing else.
-    has_many(:checks, AssignmentCheck,
-      foreign_key: :assignment_uuid,
-      preload_order: [desc: :phase, asc: :position, asc: :inserted_at, asc: :uuid]
-    )
 
     has_many(:dependencies, Dependency, foreign_key: :assignment_uuid)
     has_many(:dependents, Dependency, foreign_key: :depends_on_uuid)

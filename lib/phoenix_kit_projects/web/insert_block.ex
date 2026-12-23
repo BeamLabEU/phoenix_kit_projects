@@ -27,8 +27,8 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
   alias PhoenixKitProjects.{Authz, Errors, L10n, Projects}
   alias PhoenixKitProjects.Schemas.Project
 
-  @typedoc "One template of the window: its name, and whether a block of it fits under the target."
-  @type item :: %{uuid: binary(), name: String.t(), fits?: boolean()}
+  @typedoc "One template of the window."
+  @type item :: %{uuid: binary(), name: String.t()}
 
   @doc "May `scope` insert a block into `target`?"
   @spec allowed?(term(), Project.t() | nil) :: boolean()
@@ -52,28 +52,19 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
   The templates the window offers for `target`, by the name the window shows
   (the viewer's language): the root templates
   that are not archived, without the target and what it is part of (a
-  template cannot be put into itself), each marked whether a block of it fits
-  under the target by depth (`Projects.depth_room/2`; the word under the lock
-  is `insert_template_copy/3`'s).
+  template cannot be put into itself). Whether a block fits by depth is
+  `insert_template_copy/3`'s to say.
   """
   @spec candidates(Project.t()) :: [item()]
   def candidates(%Project{} = target) do
     out = if target.is_template, do: [target.uuid | ancestors(target)], else: []
 
-    templates =
-      Projects.list_templates(sort_by: :name)
-      |> Enum.filter(&(is_nil(&1.archived_at) and &1.uuid not in out))
-
-    room = Projects.depth_room(target, Enum.map(templates, & &1.uuid))
     lang = L10n.current_content_lang()
 
-    templates
+    Projects.list_templates(sort_by: :name)
+    |> Enum.filter(&(is_nil(&1.archived_at) and &1.uuid not in out))
     |> Enum.map(fn template ->
-      %{
-        uuid: template.uuid,
-        name: Project.localized_name(template, lang) || template.name,
-        fits?: Map.get(room, template.uuid, true)
-      }
+      %{uuid: template.uuid, name: Project.localized_name(template, lang) || template.name}
     end)
     |> Enum.sort_by(&sort_key(&1.name))
   end
@@ -116,8 +107,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
   @doc """
   The window: a search over the templates already loaded (the browser filters
   them, `ListFilter`; the server hears nothing while typing), each with its
-  Insert button. A template that does not fit by depth is shown with the
-  reason and a button that is off.
+  Insert button.
   """
   def window(assigns) do
     ~H"""
@@ -174,21 +164,12 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
             <span class="min-w-0 flex-1 basis-40 text-sm font-medium [overflow-wrap:anywhere]">
               {item.name}
             </span>
-            <span
-              :if={not item.fits?}
-              id={"insert-block-reason-#{item.uuid}"}
-              class="basis-full text-xs text-warning sm:basis-auto"
-            >
-              {gettext("Too deep to fit here")}
-            </span>
             <button
               type="button"
               id={"insert-block-pick-#{item.uuid}"}
               phx-click="insert_block"
               phx-value-template={item.uuid}
               phx-disable-with={gettext("Inserting…")}
-              disabled={not item.fits?}
-              aria-describedby={not item.fits? && "insert-block-reason-#{item.uuid}"}
               class="btn btn-primary btn-sm min-h-11 sm:min-h-8"
             >
               {gettext("Insert")}

@@ -4180,14 +4180,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # they are offered moves on their own tasks only (`movable`), and percent
   # tracking, which is nobody's by assignment (`authz_record/3`), not at all.
   defp load_floor_moves(socket) do
-    %{project: project} = socket.assigns
+    socket = load_rights(socket)
+    %{rights: rights, project: project} = socket.assigns
 
-    assign(socket,
-      floor_moves:
-        Authz.assignee_access_state(project) == :off or
-          Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :update_status)
-    )
-    |> load_rights()
+    assign(socket, floor_moves: offer?(rights, project.uuid, :update_status))
   end
 
   # The block rows on the page that read "can be started" while the strict

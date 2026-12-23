@@ -2,8 +2,7 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
   @moduledoc """
   A block from a template (`Projects.insert_template_copy/3`): a root
   template copied whole under a template or a project, the original left
-  where it is, and `Projects.depth_room/2`, the batch of the depth question
-  the picker asks. The copy runs on the clone's code, so the tests also pin
+  where it is. The copy runs on the clone's code, so the tests also pin
   what the clone itself still does (`clone_template`'s settings and owners).
   """
 
@@ -16,7 +15,6 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{Authz, Checks, Extensions, Features, History, Members, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
-  alias PhoenixKitProjects.QueryCounter
   alias PhoenixKitProjects.Schemas.{AssignmentCheck, Project, ProjectMember}
   alias PhoenixKitStaff.Schemas.Person
 
@@ -832,83 +830,6 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
       assert Enum.all?(all, &(&1.status == "waiting"))
 
       assert for(r <- all, k <- Checks.list(r.uuid), do: k.checked_at) |> Enum.all?(&is_nil/1)
-    end
-  end
-
-  describe "depth_room/2" do
-    # A chain of `n` sub-projects under a root: the root is level 0.
-    defp chain(root, n) do
-      Enum.reduce(1..n//1, root, fn k, parent ->
-        {:ok, %{child_project: child}} =
-          Projects.create_subproject(parent.uuid, %{"name" => "Level #{k}"})
-
-        child
-      end)
-    end
-
-    # A root template with `n` blocks nested one in the other.
-    defp template_of_depth(n) do
-      root = fixture_template()
-      chain(root, n)
-      root
-    end
-
-    test "says, per template, what inserting it would say about the depth" do
-      for parent_levels <- [0, 3, 6] do
-        parent = chain(fixture_template(), parent_levels)
-        templates = for n <- [0, 1, 2, 4, 6, 8], do: {n, template_of_depth(n)}
-
-        room = Projects.depth_room(parent, Enum.map(templates, &elem(&1, 1).uuid))
-
-        assert map_size(room) == length(templates)
-
-        for {n, t} <- templates do
-          result = Projects.insert_template_copy(parent.uuid, t.uuid, [])
-          fits? = match?({:ok, _}, result)
-
-          assert Map.fetch!(room, t.uuid) == fits?,
-                 "parent at level #{parent_levels}, block #{n} deep: #{inspect(result)}"
-
-          unless fits?, do: assert(result == {:error, :too_deep})
-        end
-
-        # not a vacuous run
-        assert true in Map.values(room)
-      end
-
-      assert false in Map.values(
-               Projects.depth_room(chain(fixture_template(), 6), [template_of_depth(8).uuid])
-             )
-    end
-
-    test "an empty list is an empty answer, and reads nothing" do
-      parent = fixture_template()
-      assert {%{}, 0} = QueryCounter.count(fn -> Projects.depth_room(parent, []) end)
-    end
-
-    test "the number of reads does not grow with the number of templates" do
-      parent = chain(fixture_template(), 2)
-      few = for _ <- 1..2, do: template_of_depth(3).uuid
-      many = few ++ for _ <- 1..8, do: template_of_depth(3).uuid
-
-      {room_few, reads_few} = QueryCounter.count(fn -> Projects.depth_room(parent, few) end)
-      {room_many, reads_many} = QueryCounter.count(fn -> Projects.depth_room(parent, many) end)
-
-      assert map_size(room_few) == 2 and map_size(room_many) == 10
-      assert reads_few == reads_many
-
-      # and a template of its own single depth is not read once per template
-      assert reads_many < length(many) * 3
-    end
-
-    test "a deeper template among shallow ones is the only one without room" do
-      parent = chain(fixture_template(), 6)
-      shallow = template_of_depth(1)
-      deep = template_of_depth(3)
-
-      assert %{} = room = Projects.depth_room(parent, [shallow.uuid, deep.uuid])
-      assert room[shallow.uuid] == true
-      assert room[deep.uuid] == false
     end
   end
 

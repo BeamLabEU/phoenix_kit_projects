@@ -81,13 +81,11 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   # `%{row_uuid => %{"in_progress" => [reason], "done" => [reason]}}`.
   defp judge(judged, ctx, rows) do
-    by_parent = Enum.group_by(rows, & &1.parent_uuid)
-
     for row <- judged, into: %{} do
       {row.uuid,
        %{
          "in_progress" => start_reasons(ctx, row),
-         "done" => done_reasons(ctx, row, by_parent)
+         "done" => done_reasons(ctx, row, rows)
        }}
     end
   end
@@ -99,10 +97,10 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   defp start_reasons(_ctx, _row), do: []
 
-  defp done_reasons(_ctx, %{status: "done"}, _by_parent), do: []
+  defp done_reasons(_ctx, %{status: "done"}, _rows), do: []
 
-  defp done_reasons(ctx, row, by_parent),
-    do: group_reasons(ctx, [row | open_below(by_parent, row)], "done")
+  defp done_reasons(ctx, row, rows),
+    do: group_reasons(ctx, [row | open_below(rows, row)], "done")
 
   defp group_reasons(ctx, group, to) do
     ctx
@@ -112,20 +110,9 @@ defmodule PhoenixKitProjects.Web.GateHints do
     |> Enum.uniq()
   end
 
-  # The tasks closed with `row`: all open task rows under it
-  # (`Outline.would_tick_below/1`, from the rows already read).
-  defp open_below(_by_parent, %{child_project_uuid: uuid}) when is_binary(uuid), do: []
-
-  defp open_below(by_parent, row), do: descend(by_parent, row.uuid, 0)
-
-  defp descend(_by_parent, _uuid, depth) when depth > 100, do: []
-
-  defp descend(by_parent, uuid, depth) do
-    for child <- Map.get(by_parent, uuid, []),
-        row <- [child | descend(by_parent, child.uuid, depth + 1)],
-        row.status != "done" and is_nil(row.child_project_uuid),
-        do: row
-  end
+  # The tasks closed with `row`, from the rows already read.
+  defp open_below(_rows, %{child_project_uuid: uuid}) when is_binary(uuid), do: []
+  defp open_below(rows, row), do: Outline.would_tick_below(rows, row.uuid)
 
   # ── What is said ────────────────────────────────────────────────────
 

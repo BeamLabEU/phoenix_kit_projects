@@ -83,12 +83,6 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
       assert Enum.map(Checks.list(a.uuid), & &1.position) == [0, 1, 0, 1]
     end
 
-    test "the association reads in the same order", %{project: p} do
-      a = row!(p, [c("finish", "Paid"), c("start", "Measured")])
-      loaded = Projects.get_assignment(a.uuid) |> Repo.preload(:checks)
-      assert Enum.map(loaded.checks, & &1.title) == ["Measured", "Paid"]
-    end
-
     test "list_many/1 answers one map for many tasks, without the tasks that have none", %{
       project: p
     } do

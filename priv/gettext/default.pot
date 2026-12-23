@@ -11536,11 +11536,6 @@ msgstr ""
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format
-msgid "Too deep to fit here"
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/insert_block.ex
-#, elixir-autogen, elixir-format
 msgid "Insert"
 msgstr ""
 

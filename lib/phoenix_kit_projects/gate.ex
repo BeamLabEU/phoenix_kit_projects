@@ -247,9 +247,8 @@ defmodule PhoenixKitProjects.Gate do
   """
   @spec transition_refusals(binary(), row(), String.t()) :: [reason()]
   def transition_refusals(project_uuid, row, to) when is_binary(project_uuid) do
-    if forward?(row, to) do
-      ctx = context(project_uuid)
-
+    with true <- forward?(row, to),
+         %{active?: true} = ctx <- context(project_uuid) do
       below =
         if to == "done" and not link?(row),
           do: Outline.would_tick_below(Map.put(row, :project_uuid, project_uuid)),
@@ -261,7 +260,7 @@ defmodule PhoenixKitProjects.Gate do
       |> List.flatten()
       |> Enum.uniq()
     else
-      []
+      _ -> []
     end
   end
 end
