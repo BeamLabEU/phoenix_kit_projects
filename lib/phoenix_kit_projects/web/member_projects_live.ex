@@ -8,17 +8,20 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   involved — the page runs in the `:phoenix_kit_authenticated`
   live_session like My Orders / My Tickets).
 
-  ## The membership gate (load-bearing)
+  ## What this page gates, and what it does not
 
-  Embedded hub LVs trust their host (`session["current_user_uuid"]`, no
-  internal authz on mount) — so THIS page is the authorization boundary:
-  it only lists the viewer's own projects (`Members.listed_projects/1`:
-  memberships, what their teams, departments or site roles grant, and the
-  trees they have a task in), and `?open=` resolves against that list or a
-  block inside one of its entries — a foreign uuid simply doesn't open.
-  Inside an opened
-  project the normal `Authz.can?/4` membership floors apply to every
-  event (owner > manager > member > viewer).
+  This page decides which project opens: it lists the viewer's own
+  (`Members.listed_projects/1`: memberships, what their teams, departments
+  or site roles grant, and the trees they have a task in), and `?open=`
+  resolves against that list or a block inside one of its entries — a
+  foreign uuid simply doesn't open.
+
+  It is not the boundary for what happens inside. The embedded project page
+  can open any page on the embeddable list, with a session its client can
+  edit (only the identity and routing keys are the host's). So every
+  embeddable page asks its own rights, at mount and at each event, of the
+  viewer's scope (`Authz`): what a page lists or writes must be refused
+  there, not here.
 
   ## Opening a project
 

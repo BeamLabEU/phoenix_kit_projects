@@ -165,7 +165,27 @@ defmodule PhoenixKitProjects.Web.TasksLive do
 
   # Loads only what the current view actually renders, so flipping
   # between modes doesn't pay for the unused query each time.
+  # The library is the module's: listed only to who may enter it. The page
+  # is also opened inside other pages, where no route has asked.
   defp load_tasks(socket) do
+    allowed? = Authz.module_reacher?(socket.assigns[:phoenix_kit_current_scope])
+    socket = assign(socket, allowed?: allowed?)
+
+    if allowed?,
+      do: read_tasks(socket),
+      else:
+        assign(socket,
+          tasks: [],
+          deps_by_task: %{},
+          groups: [],
+          standalone: [],
+          total_count: 0,
+          filtered_count: 0,
+          one_off_count: 0
+        )
+  end
+
+  defp read_tasks(socket) do
     case socket.assigns[:view] || "list" do
       "groups" ->
         %{trees: trees, standalone: standalone} = Projects.list_task_groups()
@@ -675,7 +695,13 @@ defmodule PhoenixKitProjects.Web.TasksLive do
            Needed because this LiveView is embeddable and therefore cannot use
            push_patch — see the `use UrlState` note at the top. --%>
       <.url_state_sync mode={:history} id="tasks-list-url-state" />
-      <%= if @view == "groups" do %>
+      <%= cond do %>
+        <% not @allowed? -> %>
+          <.empty_state
+            icon="hero-lock-closed"
+            title={gettext("You don't have permission to do that here.")}
+          />
+        <% @view == "groups" -> %>
         <% lang = L10n.current_content_lang() %>
 
         <%!-- One header row: explainer left, view switcher right (the
@@ -794,7 +820,7 @@ defmodule PhoenixKitProjects.Web.TasksLive do
             <% end %>
           </div>
         <% end %>
-      <% else %>
+        <% true -> %>
         <%!-- Default flat list view. --%>
         <% lang = L10n.current_content_lang() %>
 

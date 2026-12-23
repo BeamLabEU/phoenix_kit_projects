@@ -44,6 +44,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
   alias PhoenixKitProjects.Schemas.{Assignment, Project, ProjectEvent}
   alias PhoenixKitProjects.Web.AssigneeFilter
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
+  alias PhoenixKitProjects.Web.WriteGate
   alias PhoenixLiveCalendar.Utils.DateHelpers
 
   require Logger
@@ -90,6 +91,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
          socket
          |> assign(default_assigns(session))
          |> put_flash(:error, gettext("Project not found."))
+         |> WriteGate.seal()
          |> WebHelpers.close_or_navigate(Paths.projects())}
 
       project ->
@@ -128,6 +130,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
            socket
            |> assign(default_assigns(session))
            |> put_flash(:error, gettext("Project not found."))
+           |> WriteGate.seal()
            |> WebHelpers.close_or_navigate(Paths.projects())}
         end
     end

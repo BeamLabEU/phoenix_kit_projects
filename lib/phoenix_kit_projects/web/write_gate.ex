@@ -34,6 +34,17 @@ defmodule PhoenixKitProjects.Web.WriteGate do
     end
   end
 
+  @doc """
+  Halts every later event, bar leaving, on a page refused at mount: its
+  searches and previews would answer on what the refused page still holds.
+  """
+  def seal(socket) do
+    Phoenix.LiveView.attach_hook(socket, :projects_sealed, :handle_event, fn
+      "cancel", _params, socket -> {:cont, socket}
+      _event, _params, socket -> {:halt, socket}
+    end)
+  end
+
   @doc "Puts the refusal flash on `socket`."
   def refuse(socket) do
     Phoenix.LiveView.put_flash(
