@@ -11844,16 +11844,6 @@ msgstr "Подключённые приложения не объявили пр
 msgid "From: %{app}"
 msgstr "От: %{app}"
 
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
-msgid "Not offered by any application now."
-msgstr "Сейчас ни одно приложение её не предлагает."
-
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
-msgid "Check “%{key}”"
-msgstr "Проверка «%{key}»"
-
 #: lib/phoenix_kit_projects.ex
 #, elixir-autogen, elixir-format
 msgid "Assignees can open and work their tasks"

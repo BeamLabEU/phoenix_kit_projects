@@ -106,6 +106,32 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       assert has_element?(view, "##{id}-locked-#{c.uuid}", "The system ticks this")
     end
 
+    test "a stored condition of a param type no longer known shows its stored text", ctx do
+      a = task!(ctx.project, [item("start", "system")])
+      [c] = checks(a)
+      assert CheckCatalog.get("host.choice") == nil
+
+      c
+      |> Ecto.Changeset.change(
+        check_key: "host.choice",
+        params: %{"kind" => "a"},
+        title: "Stored words"
+      )
+      |> Repo.update!()
+
+      {:ok, view, _} = show(admin(ctx), ctx)
+      open_list(view, a)
+      assert has_element?(view, "#checks-#{a.uuid}", "Stored words")
+
+      {:ok, view, _} = window(admin(ctx), ctx, a)
+      assert render(view) =~ "Stored words"
+
+      {:ok, view, _} = edit(admin(ctx), ctx, a)
+      assert has_element?(view, "#check-system-text-#{a.uuid}-#{c.uuid}", "Stored words")
+      save(view)
+      assert shape(a) == [{"Stored words", "system", "host.choice", %{"kind" => "a"}}]
+    end
+
     test "a manual condition has none of that, and its box is pressed", ctx do
       a = task!(ctx.project, [%{"phase" => "start", "title" => "Keys"}])
       [c] = checks(a)
@@ -377,9 +403,7 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       save(view)
 
       # It takes the first check switched on (by name: «Kind»), at its starting params.
-      assert {"Kind a with ", "system_or_manual", "host.kind", %{"kind" => "a", "note" => ""}} in shape(
-               ctx.a
-             )
+      assert {"Kind 1", "system_or_manual", "host.kind", %{"level" => 1}} in shape(ctx.a)
     end
 
     test "with no check switched on there is nothing to hand a manual one to", ctx do
@@ -401,7 +425,7 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       |> element("#check-pick-form-#{dom}-#{slug}")
       |> render_change(%{"check_key" => "host.kind"})
 
-      assert has_element?(view, "#check-system-text-#{dom}-#{paid.uuid}", "Kind a with")
+      assert has_element?(view, "#check-system-text-#{dom}-#{paid.uuid}", "Kind 1")
       refute has_element?(view, "#check-system-text-#{dom}-#{paid.uuid}", "Paid at least")
     end
   end
@@ -570,7 +594,6 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       end
 
       refute CheckCatalog.enabled?("made.up")
-      assert CheckCatalog.orphan_enabled_keys() == []
       refute_activity_logged("projects.system_check_set")
     end
 
@@ -586,43 +609,6 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       assert CheckCatalog.enabled?("host.paid")
       view |> element("#system-check-host_paid") |> render_click()
       refute CheckCatalog.enabled?("host.paid")
-    end
-
-    test "degraded and nothing declared: no «declared nothing» line, an enabled key says unavailable",
-         ctx do
-      {:ok, _} = CheckCatalog.set_enabled("host.paid", false)
-      FakeCheckProvider.set_degraded(true)
-      CheckCatalog.refresh()
-
-      {:ok, view, _} = live(ctx.conn, @settings_path <> "?tab=checks")
-      assert has_element?(view, "#system-checks-degraded")
-      refute has_element?(view, "#system-checks-empty")
-
-      {:ok, _} =
-        PhoenixKit.Settings.update_boolean_setting_with_module(
-          "projects_check_enabled:gone.check",
-          true,
-          "projects"
-        )
-
-      {:ok, view, _} = live(ctx.conn, @settings_path <> "?tab=checks")
-      assert has_element?(view, "#system-check-orphan-gone_check", "not available just now")
-    end
-
-    test "an enabled check nobody declares any more is listed, and switched off", ctx do
-      {:ok, _} =
-        PhoenixKit.Settings.update_boolean_setting_with_module(
-          "projects_check_enabled:gone.check",
-          true,
-          "projects"
-        )
-
-      {:ok, view, _} = live(ctx.conn, @settings_path <> "?tab=checks")
-
-      assert has_element?(view, "#system-check-row-gone_check", "Check “gone.check”")
-      view |> element("#system-check-gone_check") |> render_click()
-      refute CheckCatalog.enabled?("gone.check")
-      refute has_element?(view, "#system-check-row-gone_check")
     end
 
     test "with no application declaring anything, it says so", ctx do

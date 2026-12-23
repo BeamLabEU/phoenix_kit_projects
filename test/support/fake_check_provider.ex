@@ -11,7 +11,7 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
   every batch. `uninstall` runs on the test's exit.
 
   Keys: `host.paid` (an integer `percent`, 1..100, default 100) and
-  `host.kind` (a `select` and a `string`).
+  `host.kind` (an integer `level`, 1..3, default 1).
 
   `translate/1` answers in the language of the calling process: Estonian when
   the process holds `Process.put(:fake_locale, "et")`, the declared texts
@@ -31,8 +31,6 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
   def install(fun \\ &yes/1, opts \\ []) do
     Application.put_env(:phoenix_kit_projects, :fake_provider_fun, fun)
     Application.put_env(:phoenix_kit_projects, :fake_provider_notify, self())
-    # A degraded catalog is not kept between calls in these tests (the memo has its own).
-    Application.put_env(:phoenix_kit_projects, :check_catalog_degraded_ttl_ms, 0)
     Application.put_env(:phoenix_kit_projects, :fake_provider_degraded, opts[:degraded] == true)
     previous = Application.fetch_env(:phoenix_kit_projects, :extension_providers)
     Application.put_env(:phoenix_kit_projects, :extension_providers, [__MODULE__])
@@ -45,7 +43,6 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
       for key <- enable, do: CheckCatalog.set_enabled(key, false)
       Application.delete_env(:phoenix_kit_projects, :fake_provider_fun)
       Application.delete_env(:phoenix_kit_projects, :fake_provider_notify)
-      Application.delete_env(:phoenix_kit_projects, :check_catalog_degraded_ttl_ms)
       Application.delete_env(:phoenix_kit_projects, :fake_provider_degraded)
       Application.delete_env(:phoenix_kit_projects, :fake_provider_translate)
       Application.delete_env(:phoenix_kit_projects, :fake_provider_description)
@@ -103,14 +100,19 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
       %{
         key: "host.kind",
         name: "Kind",
-        title: "Kind %{kind} with %{note}",
-        params: [
-          %{key: "kind", type: :select, options: [{"a", "A"}, {"b", "B"}]},
-          %{key: "note", type: :string}
-        ],
+        title: "Kind %{level}",
+        params: [%{key: "level", type: :integer, min: 1, max: 3, default: 1}],
         answer: {__MODULE__, :answer},
         hint_text: {__MODULE__, :hint_text},
         translate: {__MODULE__, :translate}
+      },
+      # A param type the module does not know — dropped, with a warning.
+      %{
+        key: "host.choice",
+        name: "Choice",
+        title: "Choice %{kind}",
+        params: [%{key: "kind", type: :select, options: [{"a", "A"}]}],
+        answer: {__MODULE__, :answer}
       },
       # Not right: no `answer` — dropped, with a warning.
       %{key: "host.broken", title: "Broken", params: []}
@@ -132,9 +134,7 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
     "Paid at least %{percent} %" => "Makstud vähemalt %{percent} %",
     "Percent" => "Protsent",
     "Kind" => "Liik",
-    "Kind %{kind} with %{note}" => "Liik %{kind}, märge %{note}",
-    "A" => "Aa",
-    "B" => "Bee"
+    "Kind %{level}" => "Liik %{level}"
   }
 
   @doc "Makes `translate/1` fail (`:raise` raises, `:bad` returns no text, `:eat_holes` drops the holes); `nil` heals it."

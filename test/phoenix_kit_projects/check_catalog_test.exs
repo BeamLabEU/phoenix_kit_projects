@@ -107,39 +107,6 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
   end
 
   describe "a degraded catalog" do
-    defp declared_calls(acc \\ 0) do
-      receive do
-        :provider_asked_what_it_declares -> declared_calls(acc + 1)
-      after
-        0 -> acc
-      end
-    end
-
-    test "is kept for a few seconds, not rebuilt (and re-logged) on every call, then asked again" do
-      Application.put_env(:phoenix_kit_projects, :check_catalog_degraded_ttl_ms, 60_000)
-      FakeCheckProvider.set_degraded(true)
-      declared_calls()
-
-      capture_log(fn ->
-        assert CheckCatalog.refresh().degraded?
-        for _ <- 1..30, do: assert(CheckCatalog.state("host.paid") == :unavailable)
-        assert CheckCatalog.degraded?()
-      end)
-
-      assert declared_calls() == 1
-
-      # The provider is well again, but the memo has not run out.
-      FakeCheckProvider.set_degraded(false)
-      assert CheckCatalog.degraded?()
-
-      # Out of time: asked again, healed, and now remembered for good.
-      Application.put_env(:phoenix_kit_projects, :check_catalog_degraded_ttl_ms, 0)
-      refute CheckCatalog.degraded?()
-      declared_calls()
-      for _ <- 1..5, do: CheckCatalog.state("host.paid")
-      assert declared_calls() == 0
-    end
-
     test "a check can be switched off whatever the catalog says, and on only if it holds it" do
       FakeCheckProvider.set_degraded(true)
 
@@ -178,13 +145,6 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
       # The memo holds the raw texts, whoever asked first.
       assert :persistent_term.get({CheckCatalog, :catalog}) == before
       assert CheckCatalog.get("host.paid").name == "Paid at least N %"
-    end
-
-    test "a select's option labels are translated, its values are not" do
-      {:ok, %{params: params}} = in_locale("et", fn -> CheckCatalog.describe("host.kind") end)
-      assert %{options: [{"a", "Aa"}, {"b", "Bee"}]} = Enum.find(params, &(&1.key == "kind"))
-      # A label that is only the key is not sent to the host.
-      assert %{label: "note"} = Enum.find(params, &(&1.key == "note"))
     end
 
     test "`get/1` stays raw in any language" do

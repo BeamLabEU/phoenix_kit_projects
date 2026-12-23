@@ -11780,16 +11780,6 @@ msgstr "Die verbundenen Anwendungen haben keine Prüfungen angemeldet."
 msgid "From: %{app}"
 msgstr "Von: %{app}"
 
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
-msgid "Not offered by any application now."
-msgstr "Wird von keiner Anwendung mehr angeboten."
-
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
-msgid "Check “%{key}”"
-msgstr "Prüfung „%{key}“"
-
 #: lib/phoenix_kit_projects.ex
 #, elixir-autogen, elixir-format
 msgid "Assignees can open and work their tasks"

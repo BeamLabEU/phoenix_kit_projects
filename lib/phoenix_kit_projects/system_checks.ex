@@ -1,74 +1,28 @@
 defmodule PhoenixKitProjects.SystemChecks do
   @moduledoc """
-  The conditions the system answers (`mode` `system` / `system_or_manual`):
-  asking the application that declared the check, and writing what it said
-  as a tick — through `Checks.apply_system/2`, which takes the locks, judges
-  what is still the question's and writes.
+  Asks the application that declared a check about the conditions the system
+  answers (`mode` `system` / `system_or_manual`) and writes what it said
+  through `Checks.apply_system/2`.
 
-  The application (`PhoenixKitProjects.CheckCatalog`: `answer/1`) is asked
-  **only outside a transaction**: `refresh/2` and `data_changed/1` do nothing
-  inside one (the `Gate` runs inside them, and never asks).
+  The application (`CheckCatalog`: `answer/1`) is asked **only outside a
+  transaction**, once per `(check, params, root project)`, each under a 3 s
+  timeout, in tasks not linked to the caller. A host that raises, exits, is
+  late or answers in a wrong shape is "no answer": the tick stays, the hint is
+  `host_unavailable`, and the caller never fails.
 
-  ## `refresh/2`
+  It is asked in three places:
 
-  One call is: select the conditions to ask, **capture** them (one `UPDATE`
-  of `system_asked_at` to the database's `clock_timestamp()`, taking no lock),
-  ask the application once per `(check, params, root project)` — the groups
-  in parallel, each under a 3 s timeout, in tasks that are not linked to the
-  caller — and write the answers. A host that raises, exits, is late, or
-  answers in a wrong shape is "no answer": the tick stays and the hint is the
-  module's code `host_unavailable`. The caller never fails.
+    * a **door** (`before_move/2`, `max_age: 0`) — before a move forward to
+      `in_progress` or `done` is judged, so a person or the API is judged by
+      ticks no older than their own question. The cascades that close a parent
+      by the saved ticks (`Outline`, `Repeats`, `TaskConversion`) are not doors;
+    * a **page** that opens, in the background (`refresh/2`, `max_age: 20_000`);
+    * the host's **signal** (`data_changed/1`), sent after its commit. It is
+      not durable: the next page or door heals a lost one.
 
-  `opts`: `:max_age` (ms; a condition captured less than that long ago is not
-  asked again — the page's 20 s; `0`, the default, is no throttle: doors and
-  signals always ask), `:only` (task row uuids), `:phases`, `:announce` (tell
-  the pages of a changed hint too), `:ask_timeout` (ms, default 3000).
-  Returns `{:ok, %{ticks: [assignment_uuid], hints: [assignment_uuid],
-  failed: [project_uuid | :hints]}}` (see `Checks.apply_system/2`).
-
-  Which conditions: not manual, their check switched on, in a project that is
-  not a template, on a task row (never a sub-project's), a task not closed;
-  and for `system_or_manual` one not ticked or ticked by the system — a
-  person's own tick is left — while a `system` one is asked even when it holds
-  a person's tick.
-
-  ## Doors — fresh where a person (or the API) moves a task forward
-
-  `before_move/2` asks synchronously (`max_age: 0`) before a move to
-  `in_progress` or `done` is judged: the row, the tasks closed with it
-  (`Outline.would_tick_below/1`) and the tasks above it, the phases of the
-  move. **Freshness: on a door the ticks are not older than the door's own
-  question.** The calls are `Projects.update_assignment_status/3` and
-  `update_assignment_form/3` (so Start, Done, the status menu, the board, the
-  progress slider, the forms and the API's `transition`), the page's
-  pre-checks (`complete_or_ask/3`, the task window's `start_refusal/2`) and
-  both handlers of the "next up" dialog that closes the task. On a dead host
-  one click waits up to about 6 s: the pre-check and the door, 3 s each; and
-  one "Done" may ask the host twice, which is accepted — no door judges by an
-  older or another call's answer.
-
-  ## Pages
-
-  A page that opens (`ProjectShowLive`, the task window) starts a `refresh/2`
-  in the background (`max_age: 20_000`); what it changes reaches the page
-  through `:assignment_updated`. Not for a template, nor with the tasks
-  feature off, nor when no check is switched on.
-
-  ## What is left alone
-
-  The cascades that close a parent by the saved ticks — `Outline.move/4`
-  (and `Repeats` through it), `Outline.sync`, `Outline.restore/1`,
-  `TaskConversion`, the outline API — are **not doors**: there the ticks are
-  as they were after the last page, door or signal.
-
-  ## The host's signal — `data_changed/1`
-
-  The application tells the module that what a check reads has changed,
-  **after the commit** (inside a transaction: `{:error, :in_transaction}`).
-  The module re-asks the conditions of those projects and their sub-projects
-  in a task of `PhoenixKitProjects.SignalSupervisor` (at most 50 at a time;
-  one refused for that is logged and lost). A signal is short-lived: a restart
-  between the commit and the task loses it; the next page or door heals it.
+  Asked: conditions that are not manual, of a switched-on check, on an open
+  task row outside templates; for `system_or_manual` not where a person's tick
+  stands.
   """
 
   require Logger
@@ -84,7 +38,7 @@ defmodule PhoenixKitProjects.SystemChecks do
   defp repo, do: RepoHelper.repo()
 
   @typedoc "What `refresh/2` answers."
-  @type result :: {:ok, %{ticks: [binary()], hints: [binary()], failed: [binary() | :hints]}}
+  @type result :: {:ok, %{ticks: [binary()], hints: [binary()], failed: [binary()]}}
 
   # ── refresh ─────────────────────────────────────────────────────────
 
@@ -123,7 +77,7 @@ defmodule PhoenixKitProjects.SystemChecks do
             {:ok, @empty}
 
           captured ->
-            answers = captured |> ask(projects, opts) |> to_answers(captured, projects)
+            answers = captured |> ask(projects) |> to_answers(captured, projects)
             Checks.apply_system(answers, announce: Keyword.get(opts, :announce, false))
         end
     end
@@ -196,7 +150,7 @@ defmodule PhoenixKitProjects.SystemChecks do
 
   # `%{check_uuid => answer}`: one question per `(key, params, root)`, the
   # question's answer given to every condition in it.
-  defp ask(captured, projects, opts) do
+  defp ask(captured, projects) do
     roots = projects |> Map.values() |> Enum.uniq() |> root_map()
     project_of = &Map.fetch!(projects, &1.assignment_uuid)
 
@@ -220,7 +174,7 @@ defmodule PhoenixKitProjects.SystemChecks do
       |> Enum.group_by(&answer_fun(&1.key))
       |> Enum.reject(fn {fun, _} -> is_nil(fun) end)
       |> Enum.to_list()
-      |> ask_groups(Keyword.get(opts, :ask_timeout, @ask_timeout))
+      |> ask_groups()
 
     for q <- questions,
         check_uuid <- q.members,
@@ -237,46 +191,26 @@ defmodule PhoenixKitProjects.SystemChecks do
 
   # `%{ref => answer}` — every group in parallel, each bounded by the timeout,
   # in tasks nobody is linked to.
-  defp ask_groups([], _timeout), do: %{}
+  defp ask_groups([]), do: %{}
 
-  defp ask_groups(groups, timeout) do
-    isolated(fn ->
+  # The stream is linked to the process that runs it: asking a supervisor that
+  # is not there would end the caller with an exit signal nothing catches.
+  defp ask_groups(groups) do
+    if Process.whereis(PhoenixKitProjects.AskSupervisor) do
       PhoenixKitProjects.AskSupervisor
       |> Task.Supervisor.async_stream_nolink(
         groups,
         fn {{m, f}, questions} -> {questions, apply(m, f, [Enum.map(questions, &wire/1)])} end,
-        timeout: timeout,
+        timeout: @ask_timeout,
         on_timeout: :kill_task,
         ordered: false,
         max_concurrency: length(groups),
         zip_input_on_exit: true
       )
       |> Enum.reduce(%{}, &collect/2)
-    end)
-  end
-
-  # The stream is linked to the process that runs it: a supervisor that is not
-  # running would take that process down with an exit signal nothing catches.
-  # So it runs in a process of its own, and the caller only hears how it ended.
-  defp isolated(fun) do
-    callers = [self() | Process.get(:"$callers", [])]
-
-    {pid, ref} =
-      spawn_monitor(fn ->
-        Process.put(:"$callers", callers)
-        exit({:answers, fun.()})
-      end)
-
-    receive do
-      {:DOWN, ^ref, :process, ^pid, {:answers, answers}} ->
-        answers
-
-      {:DOWN, ^ref, :process, ^pid, reason} ->
-        Logger.warning(
-          "[Projects.SystemChecks] the application was not asked (#{inspect(reason)}): no answer"
-        )
-
-        %{}
+    else
+      Logger.warning("[Projects.SystemChecks] the application was not asked: no answer")
+      %{}
     end
   end
 
@@ -366,7 +300,7 @@ defmodule PhoenixKitProjects.SystemChecks do
 
   def before_move(_row, _to), do: :ok
 
-  # The cheap question before the set is built (spec §4.2): does this project
+  # The cheap question before the set is built: does this project
   # hold ANY open task with a condition the system answers, of a check that is
   # switched on? One `EXISTS` over the project — a superset of the row, what
   # closes with it and the tasks above it, so a "no" is a certain "nothing to

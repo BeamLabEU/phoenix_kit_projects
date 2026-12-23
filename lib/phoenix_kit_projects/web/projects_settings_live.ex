@@ -170,23 +170,16 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
   defp load_checks_view(socket, _tab), do: socket
 
   # What the Checks tab shows, read once per change: the declared checks with
-  # where each stands, the ones switched on that are no longer declared, and
-  # the applications whose list could not be had.
+  # where each stands, and the applications whose list could not be had.
   defp checks_view do
     enabled = MapSet.new(CheckCatalog.enabled_keys())
 
     %{
       checks: for(c <- CheckCatalog.list(), do: Map.put(c, :enabled?, c.key in enabled)),
-      orphans: CheckCatalog.orphan_enabled_keys(),
       degraded?: CheckCatalog.degraded?(),
       failed: Enum.map(CheckCatalog.failed_sources(), &inspect/1)
     }
   end
-
-  defp system_check_known?(view, key, true), do: Enum.any?(view.checks, &(&1.key == key))
-
-  defp system_check_known?(view, key, false),
-    do: Enum.any?(view.checks, &(&1.key == key)) or key in view.orphans
 
   defp no_permission, do: gettext("You don't have permission to change the projects settings.")
 
@@ -276,17 +269,15 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
   defp settings_write("toggle_site_flag", _params, socket), do: {:noreply, socket}
 
   # A check the applications declare, switched on or off for the site. The
-  # box sends the value it is switched TO (as `toggle_site_flag`). Off is
-  # allowed for a key the catalog no longer holds but the site still has on
-  # (so a check that went away can be switched off); on needs a declared one.
-  # Any other key is not a check of this page: nothing is written.
+  # box sends the value it is switched TO (as `toggle_site_flag`). A key that
+  # is not a check of this page writes nothing.
   defp settings_write("toggle_system_check", %{"key" => key, "enabled" => enabled}, socket)
        when is_binary(key) and enabled in ["true", "false"] do
     on? = enabled == "true"
     # Read now, not what the page last showed: the catalog may have changed.
     view = checks_view()
 
-    if system_check_known?(view, key, on?) do
+    if Enum.any?(view.checks, &(&1.key == key)) do
       case CheckCatalog.set_enabled(key, on?) do
         {:ok, _} ->
           Activity.log("projects.system_check_set",
@@ -885,7 +876,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
           )}
         </p>
         <p
-          :if={@checks_view.checks == [] and @checks_view.orphans == [] and not @checks_view.degraded?}
+          :if={@checks_view.checks == [] and not @checks_view.degraded?}
           id="system-checks-empty"
           class="text-sm text-base-content/60"
         >
@@ -920,35 +911,6 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
                 class="block text-xs text-base-content/50 break-words"
               >
                 {gettext("From: %{app}", app: inspect(c.source))}
-              </span>
-            </span>
-          </label>
-          <%!-- Switched on, no longer declared (or its application fails): the
-               box can only be switched off. --%>
-          <label
-            :for={key <- @checks_view.orphans}
-            id={"system-check-row-#{CheckList.slug(key)}"}
-            class="flex cursor-pointer items-start gap-3 py-2 min-h-11"
-          >
-            <input
-              type="checkbox"
-              id={"system-check-#{CheckList.slug(key)}"}
-              class="toggle toggle-warning toggle-sm mt-0.5 shrink-0"
-              checked
-              phx-click="toggle_system_check"
-              phx-value-key={key}
-              phx-value-enabled="false"
-            />
-            <span class="min-w-0 flex-1">
-              <span class="block text-sm font-medium break-words">
-                {gettext("Check “%{key}”", key: key)}
-              </span>
-              <span id={"system-check-orphan-#{CheckList.slug(key)}"} class="block text-xs text-warning">
-                <%= if @checks_view.degraded? do %>
-                  {gettext("The check is not available just now")}
-                <% else %>
-                  {gettext("Not offered by any application now.")}
-                <% end %>
               </span>
             </span>
           </label>

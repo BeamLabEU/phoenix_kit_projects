@@ -2,119 +2,48 @@ defmodule PhoenixKitProjects.CheckCatalog do
   @moduledoc """
   The checks an application declares for the conditions the system answers
   (`check_key`): what they are, whether the site switched them on, and how a
-  condition for one is described (its text and its parameters).
+  condition for one is described.
 
-  ## Declaring checks
-
-  A module — this one's host, a PhoenixKit module, or a module named in
-
-      config :phoenix_kit_projects, extension_providers: [MyApp.ProjectChecks]
-
+  A module — the host, a PhoenixKit module, or one listed in
+  `config :phoenix_kit_projects, extension_providers: [MyApp.ProjectChecks]`
   — declares them with `phoenix_kit_project_checks/0`, a list of maps:
 
       %{
-        key: "host.paid_at_least",       # unique; on a duplicate the first wins
-        name: "Paid at least N %",       # the label, as the declaration words it
-        description: "…",
+        key: "host.paid_at_least",             # unique; on a duplicate the first wins
+        name: "Paid at least N %",
+        description: "…",                      # optional
         title: "Paid at least %{percent} %",   # the condition's text; `%{k}` is a param
         params: [%{key: "percent", type: :integer, min: 1, max: 100, default: 100, label: "Percent"}],
-        answer: {MyApp.ProjectChecks, :answer},        # answer/1, in batches
-        hint_text: {MyApp.ProjectChecks, :hint_text},  # hint_text/1: a code to a text
-        translate: {MyApp.ProjectChecks, :translate}   # translate/1: a text to the viewer's language
+        answer: {MyApp.ProjectChecks, :answer},        # answer/1, pure, in batches
+        hint_text: {MyApp.ProjectChecks, :hint_text},  # optional: a code to a text
+        translate: {MyApp.ProjectChecks, :translate}   # optional: a text in the viewer's language
       }
 
-  `params[].type` is `:integer`, `:string` (at most 100 characters) or
-  `:select` (`options: [{value, label}]`). `answer`, `hint_text` and
-  `translate` (the last two optional) are checked with `function_exported?/3`;
-  a map that is not right is dropped with a warning. A module declaring checks needs no
-  `phoenix_kit_project_extensions/0`.
+  A map that is not right is dropped with a warning. The declared texts are
+  **raw** (the catalog is built once for everyone); `translate/1` is applied
+  where a text is shown (`list/0`, `describe/1`; `get/1` stays raw) and must
+  keep the title's `%{param}` holes, else the check is shown as declared.
 
-  `answer/1` is **pure** — it reads nothing of the calling process (no
-  locale, no session) — and takes a batch:
-
-      answer([%{ref: 1, key: "host.paid_at_least", params: %{"percent" => 50},
-                root_project_uuid: uuid, project_uuid: uuid}])
-      #=> %{1 => {:ok, true} | {:ok, false, hint_code} | {:error, term}}
-
-  `hint_code` is a string of at most 64 characters of `[a-z0-9_]`; the host
-  decides what is safe to put in a code. `hint_text/1` turns a code into a
-  text, in the process of whoever looks at it (so in their locale); it is
-  called under a `rescue`, and a failure shows "The check did not confirm".
-
-  ## Translating the texts
-
-  The texts in a declaration — `name`, `description`, `title`, a param's
-  `label` and a select's option labels — are **raw**: the catalog is built once
-  and remembered for everyone, so a text translated while it is built would
-  keep the language of whoever built it first. A check that wants them shown in
-  the viewer's language declares `translate: {Module, :fun}`; `fun/1` takes one
-  of the check's own texts and returns it in the locale of the calling process.
-  It is called where a text is shown — `list/0` and `describe/1` return the
-  texts passed through it, in the process of whoever reads them — never when
-  the catalog is built. `get/1` stays raw (the system's own asking reads it).
-
-  `title` holds `%{param}` holes that the module fills **after** the
-  translation: the host must return them untouched (`"Makstud vähemalt
-  %{percent} %"`). `translate/1` runs under a `rescue`; when it fails, or
-  returns something that is not a text, the raw texts of that check stay, and
-  one warning is logged for the call. Without `translate` the raw texts are
-  what is shown.
-
-  ## The catalog
-
-  Memoized in `:persistent_term` under a key of its own;
-  `Extensions.Registry.refresh/0` rebuilds both catalogs. **A provider that
-  raises is not cached**: the catalog is then `degraded?` — it holds what the
-  other providers said, is not remembered, and the next call asks again. A key
-  that is not in a degraded catalog is `:unavailable`, not `:undeclared`.
-
-  ## Where a check stands (`state/1`)
-
-    * `:enabled` — declared and switched on: the system is asked;
-    * `:disabled` — declared, not switched on (the default);
-    * `:undeclared` — the application no longer declares it (healthy catalog);
-    * `:unavailable` — the list of checks could not be had just now.
-
-  A check is switched on per site (`set_enabled/2`, the setting
-  `projects_check_enabled:<key>`), only by a key of the catalog.
-
-  ## The override
-
-  `config :phoenix_kit_projects, :check_catalog, Module` replaces `state/1`
-  and `describe/1` (the two callbacks of this module's behaviour) for the
-  tests of the conditions' writes; nothing sets it in a host.
+  The catalog is memoized in `:persistent_term`; `Extensions.Registry.refresh/0`
+  rebuilds it. While a provider raises it is **degraded**: not remembered, and
+  a key it lacks is `:unavailable`, not `:undeclared`. A check is off until the
+  site switches it on (`set_enabled/2`). `state/1` says where one stands.
   """
 
   require Logger
   use Gettext, backend: PhoenixKitProjects.Gettext
 
-  import Ecto.Query, only: [from: 2]
-
-  alias PhoenixKit.RepoHelper
   alias PhoenixKit.Settings
-  alias PhoenixKit.Settings.Setting
   alias PhoenixKitProjects.Extensions.Registry
   alias PhoenixKitProjects.Schemas.AssignmentCheck
 
   @pt_key {__MODULE__, :catalog}
-  @degraded_key {__MODULE__, :degraded}
-  @degraded_ttl_ms 5_000
   @provider_callback :phoenix_kit_project_checks
   @setting_prefix "projects_check_enabled:"
-  @types [:integer, :string, :select]
-  @host_unavailable "host_unavailable"
+  @types [:integer]
 
   @typedoc "Where a check stands."
   @type state :: :enabled | :disabled | :undeclared | :unavailable
-
-  @typedoc """
-  A declared check: `title` is the condition's text with `%{param}` holes,
-  `params` its parameters.
-  """
-  @type description :: %{
-          required(:title) => String.t(),
-          required(:params) => [map()]
-        }
 
   @typedoc "A declared check, normalized."
   @type check :: %{
@@ -135,35 +64,14 @@ defmodule PhoenixKitProjects.CheckCatalog do
           failed: [module()]
         }
 
-  @callback state(String.t()) :: state()
-  @callback describe(String.t()) :: {:ok, description()} | :error
-
   # ── The catalog ─────────────────────────────────────────────────────
 
-  @doc """
-  The catalog: memoized when healthy; a degraded one is kept only for a few
-  seconds (`:check_catalog_degraded_ttl_ms`, 5 s), so a page does not run every
-  provider — and log its failure — once per condition, and the next call after
-  that asks the providers again.
-  """
+  @doc "The catalog: memoized when healthy, built anew while a provider fails."
   @spec catalog() :: catalog()
   def catalog do
     case :persistent_term.get(@pt_key, :miss) do
-      :miss -> degraded_or_refresh()
+      :miss -> refresh()
       catalog -> catalog
-    end
-  end
-
-  defp degraded_ttl,
-    do:
-      Application.get_env(:phoenix_kit_projects, :check_catalog_degraded_ttl_ms, @degraded_ttl_ms)
-
-  defp degraded_or_refresh do
-    now = System.monotonic_time(:millisecond)
-
-    case :persistent_term.get(@degraded_key, nil) do
-      {at, catalog} -> if now - at < degraded_ttl(), do: catalog, else: refresh()
-      nil -> refresh()
     end
   end
 
@@ -195,21 +103,16 @@ defmodule PhoenixKitProjects.CheckCatalog do
     failed = for {:error, module} <- failed_results, do: module
     catalog = %{checks: checks, degraded?: failed != [], failed: failed}
 
-    if catalog.degraded? do
-      :persistent_term.erase(@pt_key)
-
-      :persistent_term.put(@degraded_key, {System.monotonic_time(:millisecond), catalog})
-    else
-      :persistent_term.erase(@degraded_key)
-      :persistent_term.put(@pt_key, catalog)
-    end
+    if catalog.degraded?,
+      do: :persistent_term.erase(@pt_key),
+      else: :persistent_term.put(@pt_key, catalog)
 
     catalog
   end
 
   @doc """
   The declared checks, by name: the texts translated for the calling process
-  (see "Translating the texts"), sorted by the translated name.
+  (the moduledoc), sorted by the translated name.
   """
   @spec list() :: [check()]
   def list do
@@ -226,26 +129,6 @@ defmodule PhoenixKitProjects.CheckCatalog do
   @doc "The applications whose list of checks could not be had (they raised) in the last build."
   @spec failed_sources() :: [module()]
   def failed_sources, do: catalog().failed
-
-  @doc """
-  The keys switched on that the catalog does not hold: a check no longer
-  declared, or of a provider that is failing — what the settings page must
-  still be able to switch off. One read of the settings.
-  """
-  @spec orphan_enabled_keys() :: [String.t()]
-  def orphan_enabled_keys do
-    declared = catalog().checks
-    pattern = String.replace(@setting_prefix, "_", "\\_") <> "%"
-
-    from(s in Setting,
-      where: like(s.key, ^pattern) and s.value == "true",
-      select: s.key
-    )
-    |> RepoHelper.repo().all()
-    |> Enum.map(&String.replace_prefix(&1, @setting_prefix, ""))
-    |> Enum.reject(&Map.has_key?(declared, &1))
-    |> Enum.sort()
-  end
 
   @doc "Whether the list of checks could not be had (a provider raised)."
   @spec degraded?() :: boolean()
@@ -362,7 +245,7 @@ defmodule PhoenixKitProjects.CheckCatalog do
       |> put_if(:min, p[:min], &is_integer/1)
       |> put_if(:max, p[:max], &is_integer/1)
       |> put_default(p[:default])
-      |> put_options(type, p[:options])
+      |> then(&{:ok, &1})
     else
       :error
     end
@@ -374,15 +257,6 @@ defmodule PhoenixKitProjects.CheckCatalog do
 
   defp put_default(map, nil), do: map
   defp put_default(map, value), do: Map.put(map, :default, value)
-
-  defp put_options(map, :select, [_ | _] = options) do
-    if Enum.all?(options, &match?({_value, _label}, &1)),
-      do: {:ok, Map.put(map, :options, options)},
-      else: :error
-  end
-
-  defp put_options(_map, :select, _options), do: :error
-  defp put_options(map, _type, _options), do: {:ok, map}
 
   defp fetch_callback(map, field, required?) do
     case Map.get(map, field) do
@@ -404,13 +278,6 @@ defmodule PhoenixKitProjects.CheckCatalog do
   @doc "Where the check `key` stands."
   @spec state(String.t()) :: state()
   def state(key) when is_binary(key) do
-    case override() do
-      nil -> real_state(key)
-      mod -> mod.state(key)
-    end
-  end
-
-  defp real_state(key) do
     %{checks: checks, degraded?: degraded?} = catalog()
 
     cond do
@@ -421,17 +288,11 @@ defmodule PhoenixKitProjects.CheckCatalog do
   end
 
   @doc "How the check `key` is described, when it is declared."
-  @spec describe(String.t()) :: {:ok, description()} | :error
+  @spec describe(String.t()) :: {:ok, %{title: String.t(), params: [map()]}} | :error
   def describe(key) when is_binary(key) do
-    case override() do
-      nil ->
-        case get(key) do
-          nil -> :error
-          check -> described(check)
-        end
-
-      mod ->
-        mod.describe(key)
+    case get(key) do
+      nil -> :error
+      check -> described(check)
     end
   end
 
@@ -446,21 +307,13 @@ defmodule PhoenixKitProjects.CheckCatalog do
   # holes unfilled; `:error` when the check is not declared or its
   # translation failed (the caller then keeps what was stored).
   def title_template(key) when is_binary(key) do
-    case override() do
-      nil ->
-        with check when not is_nil(check) <- get(key),
-             {%{title: title}, false} <- localize(check) do
-          {:ok, title}
-        else
-          _ -> :error
-        end
-
-      mod ->
-        with {:ok, %{title: title}} <- mod.describe(key), do: {:ok, title}
+    with check when not is_nil(check) <- get(key),
+         {%{title: title}, false} <- localize(check) do
+      {:ok, title}
+    else
+      _ -> :error
     end
   end
-
-  defp override, do: Application.get_env(:phoenix_kit_projects, :check_catalog)
 
   # ── Translating a check's texts ─────────────────────────────────────
 
@@ -482,17 +335,8 @@ defmodule PhoenixKitProjects.CheckCatalog do
     :untranslated -> {check, true}
   end
 
-  defp localize_param(param, m, f) do
-    param
-    |> Map.update!(:label, &tr!(m, f, &1, param.key))
-    |> then(fn
-      %{options: options} = p ->
-        %{p | options: Enum.map(options, fn {value, label} -> {value, tr!(m, f, label)} end)}
-
-      p ->
-        p
-    end)
-  end
+  defp localize_param(param, m, f),
+    do: Map.update!(param, :label, &tr!(m, f, &1, param.key))
 
   # The title's holes are filled after the translation: a translation that
   # loses one, or brings one of its own, would be stored (`Checks.derive/1`)
@@ -606,7 +450,7 @@ defmodule PhoenixKitProjects.CheckCatalog do
   """
   @spec hint_text(String.t() | nil, String.t()) :: String.t()
   def hint_text(key, code) when is_binary(code) do
-    if code == @host_unavailable,
+    if code == AssignmentCheck.host_unavailable(),
       do: gettext("The check is not available just now"),
       else: host_text(key, code)
   end

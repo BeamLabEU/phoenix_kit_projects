@@ -11780,16 +11780,6 @@ msgstr "Le applicazioni collegate non hanno dichiarato alcun controllo."
 msgid "From: %{app}"
 msgstr "Da: %{app}"
 
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
-msgid "Not offered by any application now."
-msgstr "Non è più offerto da alcuna applicazione."
-
-#: lib/phoenix_kit_projects/web/projects_settings_live.ex
-#, elixir-autogen, elixir-format
-msgid "Check “%{key}”"
-msgstr "Controllo «%{key}»"
-
 #: lib/phoenix_kit_projects.ex
 #, elixir-autogen, elixir-format
 msgid "Assignees can open and work their tasks"

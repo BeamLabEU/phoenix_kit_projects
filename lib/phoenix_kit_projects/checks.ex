@@ -1,57 +1,25 @@
 defmodule PhoenixKitProjects.Checks do
   @moduledoc """
-  The conditions of a task (chain V31): lines a person ticks, "before it
-  starts" (`"start"`) and "before it is closed" (`"finish"`), each ticked
-  once with who and when. They belong to task rows only — never to a
-  sub-project's row — and a task holds at most `limit/0`.
+  The conditions of a task: lines ticked "before it starts" (`"start"`) and
+  "before it is closed" (`"finish"`), with who and when. Only task rows have
+  them, at most `limit/0` each.
 
   This module owns the state rules and the writes; **who may** is the
-  caller's (the LiveViews check roles, as for every write of this module).
+  caller's (the LiveViews check roles). A list of a template's row can be
+  edited but not ticked; a `done` row, or one under a `done` task, neither.
+  Unticking changes no status: what holds a task back is the transition's rule.
 
-  ## When a condition can change
+  Every writer locks the project, then the row, then the condition, and reads
+  again under the locks. History lines are written after the commit
+  (`replace/3` hands its changes back for `log_changes/2`).
 
-    * a row of a template — a list can be edited, nothing can be ticked
-      (`{:error, :template}`);
-    * a row that is not `done`, with no task above it (`parent_uuid`) `done`
-      — both can be done;
-    * a row that is `done`, or sits under a `done` task — neither
-      (`{:error, :closed}`). Unticking changes no status: the rule that holds
-      a task back from moving forward is the transition's, not this
-      module's.
-
-  ## Ticks
-
-  `tick/2` and `untick/2` take the locks in the order every writer of a
-  project's list takes them — the project, then the row, then the condition
-  — and read the condition again under them, so a tick never lands on a row
-  that has moved or closed meanwhile. They write the history line
-  themselves, after their own commit.
-
-  ## Who answers a condition (V32)
-
-  A condition has a `mode`: `"manual"` (a person ticks it, as before),
-  `"system"` (only the system ticks it) or `"system_or_manual"` (the system,
-  and a person where the system has not). For the last two `check_key` and
-  `params` name the check the application declares. A tick the system put
-  has `checked_by_system` and neither a person nor a key.
-
-  Making, changing or removing a condition the system answers is a right of
-  its own (`system_rights?: true`, what the caller knows from
-  `PhoenixKitProjects.Authz.settings?/1`): **every path that writes a list
-  of conditions takes the option and, without it, refuses** (`:system_rights`).
-  What a task takes from the library's defaults is a copy, not a making,
-  and is let through. `tick/2` and `untick/2` are a person's and refuse
-  what is the system's (`:system_only`); `apply_system/2` is the system's
-  write of an answer the application gave, and `clear_system_tick/2` the one
-  way a person with the right takes a system tick back.
-
-  ## Lists
-
-  `replace/3` sets a task's whole list inside the caller's transaction and
-  hands back what changed (`log_changes/2` writes it once that transaction
-  has committed: core's activity log is written the moment it is called, so
-  a line written before a rollback would be a lie). The row copies
-  (`copy_rows/2`, `insert_defaults/2`) make rows with no ticks.
+  A condition's `mode` is `"manual"` (a person ticks it), `"system"` (only the
+  system does) or `"system_or_manual"`. Making, changing or removing one the
+  system answers needs `system_rights?: true` (`Authz.settings?/1`) on every
+  path that writes a list; a copy of the library's defaults is let through.
+  `tick/2` and `untick/2` refuse what is the system's (`:system_only`);
+  `apply_system/2` is the system's write, `clear_system_tick/2` the one way a
+  person with the right takes a system tick back.
   """
 
   use Gettext, backend: PhoenixKitProjects.Gettext
@@ -70,7 +38,6 @@ defmodule PhoenixKitProjects.Checks do
 
   @limit 20
   @max_ancestor_hops 100
-  @host_unavailable "host_unavailable"
   # What `params` may weigh, as JSON, when no description bounds them.
   @params_max 4096
   @hint_format ~r/\A[a-z0-9_]+\z/
@@ -550,16 +517,6 @@ defmodule PhoenixKitProjects.Checks do
       {:ok, n}
     else
       _ -> :error
-    end
-  end
-
-  defp cast_param(%{type: :string}, value) when is_binary(value),
-    do: if(title_length(value) <= 100, do: {:ok, value}, else: :error)
-
-  defp cast_param(%{type: :select, options: options}, value) when not is_nil(value) do
-    case Enum.find(options, fn {v, _label} -> to_string(v) == to_string(value) end) do
-      {v, _label} -> {:ok, v}
-      nil -> :error
     end
   end
 
@@ -1224,23 +1181,20 @@ defmodule PhoenixKitProjects.Checks do
 
   @doc """
   The params a new condition of `check_key` starts with: each declared param
-  at its default — or, where it declares none, at what the editor's box shows
-  first (a select's first option, an empty text, a number's lowest value).
+  at its default, or at its lowest value where it declares none.
   """
   @spec default_params(String.t()) :: map()
   def default_params(check_key) when is_binary(check_key) do
     case CheckCatalog.describe(check_key) do
       {:ok, %{params: declared}} ->
-        Map.new(declared, fn d -> {to_string(d.key), Map.get(d, :default, first_value(d))} end)
+        Map.new(declared, fn d ->
+          {to_string(d.key), Map.get(d, :default, Map.get(d, :min, 0))}
+        end)
 
       :error ->
         %{}
     end
   end
-
-  defp first_value(%{type: :select, options: [{value, _label} | _]}), do: value
-  defp first_value(%{type: :integer} = d), do: Map.get(d, :min, 0)
-  defp first_value(_declared), do: ""
 
   # Where the check stands may be given (a screen asked once for its list).
   defp open_mode(%{mode: "system", check_key: key}, state),
@@ -1487,95 +1441,44 @@ defmodule PhoenixKitProjects.Checks do
 
   # ── What the system answers ─────────────────────────────────────────
 
-  @doc "The hint code of a condition the application did not answer."
-  @spec host_unavailable_code() :: String.t()
-  def host_unavailable_code, do: @host_unavailable
-
   @doc """
-  Writes what the application answered to the questions it was asked about
-  conditions — the system's write, under the project's locks, **after** the
-  asking (this function never calls the application).
+  Writes what the application answered about conditions, under each project's
+  locks; never calls the application. Call it **outside a transaction**: each
+  project is its own, and what it commits is then told to the pages.
 
-  `answers` — one per condition asked:
+  `answers` — one per condition asked (`asked_at` is a `%DateTime{}`):
 
-      %{check_uuid: uuid, assignment_uuid: uuid, project_uuid: uuid,
-        asked_at: %DateTime{},           # when the condition was taken for the question
-        snapshot: %{mode:, check_key:, params:, phase:},   # what was asked
+      %{check_uuid: uuid, assignment_uuid: uuid, project_uuid: uuid, asked_at: at,
+        snapshot: %{mode:, check_key:, params:, phase:},
         outcome: {:ok, true} | {:ok, false, hint_code} | :no_answer}
 
-  `{:error, _}` and a `hint_code` that is not up to 64 characters of
-  `[a-z0-9_]` count as `:no_answer`. `opts`: `:announce` — tell the pages of
-  the project about a changed hint too (a changed tick is always told).
+  Anything else, and a `hint_code` that is not up to 64 characters of
+  `[a-z0-9_]`, counts as `:no_answer`. `announce: true` tells the pages about
+  a changed hint too (a changed tick is always told).
 
-  A change of the tick of a project is one transaction: the project
-  (`FOR NO KEY UPDATE`), then the task rows that are touched (in the order of
-  their uuid, never a sub-project's row), then the conditions (same order).
-  Each condition is read again under the locks and **skipped without a
-  write** when it is gone, when its `mode`, `check_key`, `params` or `phase`
-  are no longer what was asked, when a later question took it (`system_asked_at`
-  after this one's `asked_at`: that answer is the newer), when its task is
-  closed (done, or under a done task) or when the project is a template.
-
-  What an answer does:
-
-    * `true`: not ticked — ticked by the system; ticked by the system — only
-      the hint goes; ticked by a person in a `system` condition — rewritten as
-      the system's; ticked by a person in a `system_or_manual` one — left.
-    * `false`: ticked by the system, or by a person in a `system` condition —
-      taken back (`unset_tick_attrs/0`) with the hint; ticked by a person in
-      a `system_or_manual` one — left; not ticked — only the hint.
-    * no answer: the tick stays; the hint is `host_unavailable_code/0`.
-
-  A change of the hint alone is one `UPDATE` for all of them, with no lock on
-  the project but with the conditions locked in the order of their uuid, and
-  only where the hint changes and the same conditions hold (not asked later,
-  still what was asked, a row of that condition in a project that is not a
-  template, not closed).
-
-  After each project's commit its history is written
-  (`projects.check_ticked` / `check_unticked` with `via: "system"`, no
-  person) and its pages are told (`:assignment_updated`); each of the two
-  is guarded on its own — losing one never turns a committed project into a
-  failed one. A project whose write raises or cannot commit is logged and
-  left out; the others are not lost.
-
-  **Call it outside a transaction** (each project is its own transaction, and
-  what it commits must be committed for the pages that are told). Every answer
-  must carry `asked_at` (a `%DateTime{}`): it is what a later question and the
-  dedupe are judged by. Two answers for one condition in a call: the one with
-  the later `asked_at` is kept, and on a tie the later in the list.
+  A condition is skipped when it is no longer what was asked, when a later
+  question took it, when its task is closed or its project is a template.
+  `true` ticks it for the system (over a person's tick only in `system` mode);
+  `false` takes the system's tick back (and a person's in `system` mode);
+  no answer leaves the tick and notes that the application was not heard.
 
   Returns `{:ok, %{ticks: [assignment_uuid], hints: [assignment_uuid],
-  failed: [project_uuid | :hints]}}`: the tasks whose tick changed, those whose
-  hint did, and the projects (or `:hints`) that could not be written.
-  Test seams in `opts`: `:log` and `:tell` replace the two steps after a
-  commit (one function of the written changes / of the rows to tell).
+  failed: [project_uuid]}}`.
   """
   @spec apply_system([map()], keyword()) ::
-          {:ok, %{ticks: [binary()], hints: [binary()], failed: [binary() | :hints]}}
+          {:ok, %{ticks: [binary()], hints: [binary()], failed: [binary()]}}
   def apply_system(answers, opts \\ []) when is_list(answers) do
-    answers = answers |> Enum.map(&answer/1) |> latest_per_condition()
+    answers = Enum.map(answers, &answer/1)
     checks = answers |> Enum.map(& &1.check_uuid) |> fetch_checks()
-
-    {changing, hint_only} =
-      Enum.reduce(answers, {[], []}, fn a, {changing, hints} ->
-        case Map.fetch(checks, a.check_uuid) do
-          {:ok, check} -> classify(a, check, changing, hints)
-          :error -> {changing, hints}
-        end
-      end)
 
     # One project at a time: what one commits is written and told before the
     # next starts, and what one raises does not take the others with it.
-    projects =
-      changing
+    results =
+      answers
+      |> Enum.filter(&changes?(&1, Map.get(checks, &1.check_uuid)))
       |> Enum.group_by(& &1.project_uuid)
       |> Enum.sort_by(&elem(&1, 0))
       |> Enum.map(fn {project_uuid, answers} -> apply_project(project_uuid, answers, opts) end)
-
-    hinted = apply_hints(hint_only, opts)
-
-    results = projects ++ [hinted]
 
     {:ok,
      %{
@@ -1583,19 +1486,6 @@ defmodule PhoenixKitProjects.Checks do
        hints: results |> Enum.flat_map(& &1.hints) |> Enum.uniq(),
        failed: Enum.flat_map(results, & &1.failed)
      }}
-  end
-
-  # Two answers for one condition: the one that asked later (the later in the
-  # list, when they asked together).
-  defp latest_per_condition(answers) do
-    answers
-    |> Enum.reverse()
-    |> Enum.group_by(& &1.check_uuid)
-    |> Enum.map(fn {_uuid, [first | rest]} ->
-      Enum.reduce(rest, first, fn a, best ->
-        if DateTime.compare(a.asked_at, best.asked_at) == :gt, do: a, else: best
-      end)
-    end)
   end
 
   # A project's answers, written under its locks. Only the write can fail the
@@ -1607,9 +1497,9 @@ defmodule PhoenixKitProjects.Checks do
         ticks = for {kind, _, _, row} <- done, kind in [:tick, :untick], do: row
         hints = for {:hint, _, _, row} <- done, do: row
 
-        guarded("history", fn -> Keyword.get(opts, :log, &log_system/1).(done) end)
+        guarded("history", fn -> log_system(done) end)
         told = ticks ++ if(Keyword.get(opts, :announce, false), do: hints, else: [])
-        guarded("pages' news", fn -> Keyword.get(opts, :tell, &tell/1).(told) end)
+        guarded("pages' news", fn -> tell(told) end)
 
         %{ticks: uuids(ticks), hints: uuids(hints), failed: []}
 
@@ -1627,31 +1517,6 @@ defmodule PhoenixKitProjects.Checks do
     error ->
       Logger.warning(
         "[projects] system answers for project #{inspect(project_uuid)} not written: #{String.slice(Exception.message(error), 0, 300)}"
-      )
-
-      :error
-  end
-
-  defp apply_hints([], _opts), do: %{ticks: [], hints: [], failed: []}
-
-  defp apply_hints(hint_only, opts) do
-    case write_hints_guarded(hint_only) do
-      {:ok, rows} ->
-        told = if(Keyword.get(opts, :announce, false), do: rows, else: [])
-        guarded("pages' news", fn -> Keyword.get(opts, :tell, &tell/1).(told) end)
-        %{ticks: [], hints: uuids(rows), failed: []}
-
-      :error ->
-        %{ticks: [], hints: [], failed: [:hints]}
-    end
-  end
-
-  defp write_hints_guarded(hint_only) do
-    {:ok, write_hints(hint_only)}
-  rescue
-    error ->
-      Logger.warning(
-        "[projects] system hints not written: #{String.slice(Exception.message(error), 0, 300)}"
       )
 
       :error
@@ -1726,7 +1591,7 @@ defmodule PhoenixKitProjects.Checks do
         hint_plan(check, code)
 
       {:no_answer, _} ->
-        hint_plan(check, @host_unavailable)
+        hint_plan(check, AssignmentCheck.host_unavailable())
     end
   end
 
@@ -1747,19 +1612,10 @@ defmodule PhoenixKitProjects.Checks do
   defp hint_plan(%AssignmentCheck{system_hint: hint}, hint), do: :skip
   defp hint_plan(_check, hint), do: {:hint, [system_hint: hint]}
 
-  # Read without a lock: what can be settled by the hint alone is, and what
-  # changes a tick waits for its project's lock (and is judged again there).
-  defp classify(a, check, changing, hints) do
-    if current?(check, a) do
-      case plan(check, a) do
-        :skip -> {changing, hints}
-        {:hint, set} -> {changing, [{a, set} | hints]}
-        {_kind, _set} -> {[a | changing], hints}
-      end
-    else
-      {changing, hints}
-    end
-  end
+  # Read without a lock, to leave a project with nothing to write unlocked;
+  # judged again under the locks.
+  defp changes?(_a, nil), do: false
+  defp changes?(a, check), do: current?(check, a) and plan(check, a) != :skip
 
   # Project, then the rows, then the conditions: the order of every writer.
   defp locked_system(project_uuid, answers) do
@@ -1821,60 +1677,6 @@ defmodule PhoenixKitProjects.Checks do
     end
   end
 
-  # One `UPDATE` for every hint that changes alone (no tick): not where a
-  # later question took the condition, nor where it is no longer what was
-  # asked, nor where its task is closed, nor where the row is not the
-  # condition's or its project is a template. The conditions are locked first,
-  # in the order of their uuid — the order of every other writer.
-  defp write_hints(hinted) do
-    repo().transaction(fn ->
-      rows = hinted |> Enum.map(fn {a, _} -> a.check_uuid end) |> lock_hinted()
-
-      wanted =
-        for {a, set} <- hinted,
-            row = Map.get(rows, a.check_uuid),
-            row.uuid == a.assignment_uuid and row.project_uuid == a.project_uuid,
-            do: {a, set[:system_hint]}
-
-      by_row = Map.new(rows, fn {_check, row} -> {row.uuid, row} end)
-
-      if wanted == [],
-        do: [],
-        else: for(uuid <- update_hints(wanted), row = Map.get(by_row, uuid), do: row)
-    end)
-    |> case do
-      {:ok, rows} -> rows
-      {:error, reason} -> raise "hints not written: #{inspect(reason)}"
-    end
-  end
-
-  # The open rows of the conditions (not a sub-project's, not in a template,
-  # not closed), by the condition's uuid, with the conditions locked.
-  defp lock_hinted(check_uuids) do
-    uuids = Enum.uniq(check_uuids)
-
-    locked =
-      from(c in AssignmentCheck,
-        where: c.uuid in ^uuids,
-        order_by: c.uuid,
-        select: c.uuid,
-        lock: "FOR NO KEY UPDATE"
-      )
-      |> repo().all()
-
-    from(c in AssignmentCheck,
-      join: a in Assignment,
-      on: a.uuid == c.assignment_uuid,
-      join: p in Project,
-      on: p.uuid == a.project_uuid,
-      where: c.uuid in ^locked and not p.is_template and is_nil(a.child_project_uuid),
-      select: {c.uuid, a}
-    )
-    |> repo().all()
-    |> without_closed()
-    |> Map.new()
-  end
-
   @doc """
   The uuids among `rows` that are closed to their conditions — done, or under
   a done row — with the rows above them read level by level (a row's parent
@@ -1882,13 +1684,6 @@ defmodule PhoenixKitProjects.Checks do
   """
   @spec closed_among([Assignment.t()]) :: MapSet.t(binary())
   def closed_among(rows) when is_list(rows), do: rows |> with_ancestors() |> closed_uuids()
-
-  # `{condition uuid, row}` pairs whose row is not closed — the rows' ancestors
-  # read level by level for all of them, not a walk per row.
-  defp without_closed(pairs) do
-    closed = pairs |> Enum.map(&elem(&1, 1)) |> closed_among()
-    Enum.reject(pairs, fn {_uuid, row} -> MapSet.member?(closed, row.uuid) end)
-  end
 
   defp with_ancestors(rows),
     do: load_ancestors(Map.new(rows, &{&1.uuid, &1}), rows, @max_ancestor_hops)
@@ -1908,38 +1703,6 @@ defmodule PhoenixKitProjects.Checks do
       parents = repo().all(from(a in Assignment, where: a.uuid in ^missing))
       load_ancestors(Map.merge(known, Map.new(parents, &{&1.uuid, &1})), parents, hops - 1)
     end
-  end
-
-  defp update_hints(wanted) do
-    cols = fn fun -> Enum.map(wanted, fun) end
-    now = now()
-
-    query =
-      from(c in AssignmentCheck,
-        join:
-          v in fragment(
-            "SELECT * FROM unnest(?::text[], ?::timestamptz[], ?::text[], ?::text[], ?::text[], ?::text[], ?::text[]) AS t(uuid, asked_at, hint, mode, check_key, phase, params)",
-            ^cols.(fn {a, _} -> a.check_uuid end),
-            ^cols.(fn {a, _} -> a.asked_at end),
-            ^cols.(fn {_, hint} -> hint end),
-            ^cols.(fn {a, _} -> a.snapshot.mode end),
-            ^cols.(fn {a, _} -> a.snapshot.check_key end),
-            ^cols.(fn {a, _} -> a.snapshot.phase end),
-            ^cols.(fn {a, _} -> Jason.encode!(a.snapshot.params) end)
-          ),
-        on: fragment("?::text", c.uuid) == v.uuid,
-        where:
-          (is_nil(c.system_asked_at) or c.system_asked_at <= v.asked_at) and c.mode == v.mode and
-            c.phase == v.phase and
-            fragment("? IS NOT DISTINCT FROM ?", c.check_key, v.check_key) and
-            c.params == fragment("?::jsonb", v.params) and
-            fragment("? IS DISTINCT FROM ?", c.system_hint, v.hint),
-        update: [set: [system_hint: v.hint, updated_at: ^now]],
-        select: c.assignment_uuid
-      )
-
-    {_n, uuids} = repo().update_all(query, [])
-    Enum.uniq(uuids)
   end
 
   defp log_system(done) do

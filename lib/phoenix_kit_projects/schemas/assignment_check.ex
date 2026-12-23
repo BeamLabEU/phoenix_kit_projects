@@ -83,6 +83,10 @@ defmodule PhoenixKitProjects.Schemas.AssignmentCheck do
   @spec hint_max() :: pos_integer()
   def hint_max, do: @hint_max
 
+  @doc "The hint code the module writes when the application did not answer."
+  @spec host_unavailable() :: String.t()
+  def host_unavailable, do: "host_unavailable"
+
   @doc "The longest a condition's text can be."
   @spec title_max() :: pos_integer()
   def title_max, do: @title_max

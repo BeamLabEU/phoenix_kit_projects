@@ -17,7 +17,7 @@ defmodule PhoenixKitProjects.Web.SystemChecksFormTest do
   @plain_rights ["projects", "projects.admin_all", "projects.manage_library"]
 
   setup %{conn: conn} do
-    FakeCheckCatalog.use_catalog(%{"host.paid" => :enabled}, described: true)
+    FakeCheckCatalog.use_catalog(%{"host.paid" => :enabled})
 
     {:ok, user} =
       Auth.register_user(%{

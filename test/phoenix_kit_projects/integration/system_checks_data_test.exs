@@ -14,8 +14,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
   alias PhoenixKitProjects.Schemas.{AssignmentCheck, Task}
   alias PhoenixKitProjects.Test.FakeCheckCatalog
 
-  # Every check is switched on, and none is described, unless a test says
-  # otherwise: the module's own default (no catalog) is closed.
+  # Every check is switched on unless a test says otherwise.
   setup do
     FakeCheckCatalog.use_catalog(%{}, default: :enabled)
     project = fixture_project()
@@ -610,10 +609,11 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
 
   describe "the check's description" do
     setup do
-      FakeCheckCatalog.use_catalog(
-        %{"host.paid" => :enabled, "host.kind" => :enabled, "host.off" => :disabled},
-        described: true
-      )
+      FakeCheckCatalog.use_catalog(%{
+        "host.paid" => :enabled,
+        "host.kind" => :enabled,
+        "host.off" => :disabled
+      })
     end
 
     defp made(params, extra \\ %{}),
@@ -638,17 +638,6 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
           ] do
         assert {:error, :invalid} = made(bad), inspect(bad)
       end
-
-      assert {:ok, [%{params: %{"kind" => "a", "note" => "n"}}]} =
-               made(%{"kind" => "a", "note" => "n"}, %{"check_key" => "host.kind"})
-
-      assert {:error, :invalid} =
-               made(%{"kind" => "z", "note" => "n"}, %{"check_key" => "host.kind"})
-
-      assert {:error, :invalid} =
-               made(%{"kind" => "a", "note" => String.duplicate("x", 101)}, %{
-                 "check_key" => "host.kind"
-               })
     end
 
     test "a new condition needs a check that is switched on" do
@@ -670,7 +659,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
         %{
           hd(as_items(a.uuid))
           | "check_key" => "host.kind",
-            "params" => %{"kind" => "a", "note" => "x"}
+            "params" => %{"percent" => 50}
         }
       ]
 
@@ -797,15 +786,6 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
 
       assert {:ok, [%{params: ^ok}]} =
                Checks.normalize([sys("start", "x", %{"params" => ok})], system_rights?: true)
-    end
-
-    test "with no catalog configured the module is closed: nothing is on, nothing is described" do
-      Application.delete_env(:phoenix_kit_projects, :check_catalog)
-      assert PhoenixKitProjects.CheckCatalog.state("host.paid") == :undeclared
-      assert PhoenixKitProjects.CheckCatalog.describe("host.paid") == :error
-
-      assert {:error, :check_disabled} =
-               Checks.normalize([sys("start", "x")], system_rights?: true)
     end
   end
 

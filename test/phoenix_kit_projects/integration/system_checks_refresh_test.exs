@@ -128,12 +128,12 @@ defmodule PhoenixKitProjects.Integration.SystemChecksRefreshTest do
 
     test "late", %{project: p, check: check} do
       FakeCheckProvider.set_fun(fn _q ->
-        Process.sleep(500)
+        Process.sleep(3_500)
         %{}
       end)
 
       capture_log(fn ->
-        assert {:ok, %{ticks: [], hints: [_], failed: []}} = refresh(p, ask_timeout: 50)
+        assert {:ok, %{ticks: [], hints: [_], failed: []}} = refresh(p)
       end)
 
       assert %{checked_by_system: true, system_hint: "host_unavailable"} = reload(check)
@@ -409,7 +409,10 @@ defmodule PhoenixKitProjects.Integration.SystemChecksRefreshTest do
       assert CheckCatalog.hint_text("host.paid", "unknown") == "The check did not confirm"
       assert CheckCatalog.hint_text("host.gone", "awaiting") == "The check did not confirm"
 
-      assert CheckCatalog.hint_text("host.paid", Checks.host_unavailable_code()) =~
+      assert CheckCatalog.hint_text(
+               "host.paid",
+               AssignmentCheck.host_unavailable()
+             ) =~
                "not available just now"
     end
   end

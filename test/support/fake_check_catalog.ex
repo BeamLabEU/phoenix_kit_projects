@@ -1,23 +1,21 @@
 defmodule PhoenixKitProjects.Test.FakeCheckCatalog do
   @moduledoc """
-  A stand-in for the catalog of the checks an application declares
-  (`PhoenixKitProjects.CheckCatalog`), for the tests of the writes of
-  conditions: `use_catalog/1` switches it on for one test and puts the
-  states of the checks; `host.paid` is described (an integer percent),
-  `host.kind` too (a select and a string).
+  An application that declares `host.paid` (an integer percent) and puts each
+  test's checks where it wants them, for the tests of the writes of
+  conditions: `use_catalog/1` installs it for one test with the states of the
+  checks, through the real catalog and its settings.
   """
-
-  @behaviour PhoenixKitProjects.CheckCatalog
 
   import ExUnit.Callbacks, only: [on_exit: 1]
 
+  alias PhoenixKitProjects.CheckCatalog
+
   @doc """
   Uses this catalog for the test, with `states` (`%{key => state}`); a key
-  not there is in `opts[:default]` (`:undeclared` unless told). The checks
-  are described (`host.paid`, `host.kind`) only with `described: true`.
+  not there is in `opts[:default]` (`:undeclared` unless told).
   """
   def use_catalog(states, opts \\ []) do
-    Application.put_env(:phoenix_kit_projects, :check_catalog, __MODULE__)
+    previous = Application.fetch_env(:phoenix_kit_projects, :extension_providers)
 
     Application.put_env(
       :phoenix_kit_projects,
@@ -25,58 +23,56 @@ defmodule PhoenixKitProjects.Test.FakeCheckCatalog do
       Keyword.get(opts, :default, :undeclared)
     )
 
-    Application.put_env(
-      :phoenix_kit_projects,
-      :fake_check_described,
-      Keyword.get(opts, :described, false)
-    )
-
     set_states(states)
 
     on_exit(fn ->
-      Application.delete_env(:phoenix_kit_projects, :check_catalog)
       Application.delete_env(:phoenix_kit_projects, :fake_check_states)
       Application.delete_env(:phoenix_kit_projects, :fake_check_default)
-      Application.delete_env(:phoenix_kit_projects, :fake_check_described)
+
+      case previous do
+        {:ok, value} -> Application.put_env(:phoenix_kit_projects, :extension_providers, value)
+        :error -> Application.delete_env(:phoenix_kit_projects, :extension_providers)
+      end
+
+      CheckCatalog.refresh()
     end)
   end
 
   @doc "Changes the states in the middle of a test."
-  def set_states(states),
-    do: Application.put_env(:phoenix_kit_projects, :fake_check_states, states)
+  def set_states(states) do
+    Application.put_env(:phoenix_kit_projects, :fake_check_states, states)
+    Application.put_env(:phoenix_kit_projects, :extension_providers, [__MODULE__])
+    CheckCatalog.refresh()
 
-  @impl true
-  def state(key) do
+    for key <- keys(), state(key) in [:enabled, :disabled] do
+      {:ok, _} = CheckCatalog.set_enabled(key, state(key) == :enabled)
+    end
+
+    :ok
+  end
+
+  def phoenix_kit_project_checks do
+    for key <- keys(), state(key) != :undeclared do
+      %{
+        key: key,
+        name: key,
+        title: "Paid at least %{percent} %",
+        params: [%{key: "percent", type: :integer, min: 1, max: 100, default: 100}],
+        answer: {__MODULE__, :answer}
+      }
+    end
+  end
+
+  def answer(_questions), do: %{}
+
+  defp keys do
+    states = Application.get_env(:phoenix_kit_projects, :fake_check_states, %{})
+    Enum.uniq(["host.paid" | Map.keys(states)])
+  end
+
+  defp state(key) do
     states = Application.get_env(:phoenix_kit_projects, :fake_check_states, %{})
     default = Application.get_env(:phoenix_kit_projects, :fake_check_default, :undeclared)
     Map.get(states, key, default)
   end
-
-  @impl true
-  def describe(key) do
-    if Application.get_env(:phoenix_kit_projects, :fake_check_described, false),
-      do: described(key),
-      else: :error
-  end
-
-  defp described("host.paid") do
-    {:ok,
-     %{
-       title: "Paid at least %{percent} %",
-       params: [%{key: "percent", type: :integer, min: 1, max: 100, default: 100}]
-     }}
-  end
-
-  defp described("host.kind") do
-    {:ok,
-     %{
-       title: "Kind %{kind} with %{note}",
-       params: [
-         %{key: "kind", type: :select, options: [{"a", "A"}, {"b", "B"}]},
-         %{key: "note", type: :string}
-       ]
-     }}
-  end
-
-  defp described(_key), do: :error
 end

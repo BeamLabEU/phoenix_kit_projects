@@ -641,24 +641,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
     ~H"""
     <label class="flex flex-col gap-0.5 text-xs text-base-content/60">
       {Map.get(@param, :label, @param.key)}
-      <select
-        :if={@param.type == :select}
-        id={@field_id}
-        name="value"
-        form={@form_id}
-        class="select select-sm select-bordered min-h-11 w-full sm:w-auto"
-      >
-        <option
-          :for={{v, label} <- @param.options}
-          value={v}
-          selected={to_string(v) == to_string(@value)}
-        >
-          {label}
-        </option>
-      </select>
       <input
-        :if={@param.type != :select}
-        type={if @param.type == :integer, do: "number", else: "text"}
+        type="number"
         id={@field_id}
         name="value"
         form={@form_id}

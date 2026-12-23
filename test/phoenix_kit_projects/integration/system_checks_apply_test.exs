@@ -15,7 +15,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksApplyTest do
   alias PhoenixKitProjects.Web.Api.Json
 
   setup do
-    FakeCheckCatalog.use_catalog(%{"host.paid" => :enabled}, described: true)
+    FakeCheckCatalog.use_catalog(%{"host.paid" => :enabled})
     project = fixture_project()
     {:ok, _} = Projects.start_project(project)
     %{project: project}
@@ -344,7 +344,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksApplyTest do
         assert %{checked_by_system: true, system_hint: "host_unavailable"} = reload(check)
       end
 
-      assert Checks.host_unavailable_code() == "host_unavailable"
+      assert AssignmentCheck.host_unavailable() == "host_unavailable"
     end
   end
 
@@ -590,25 +590,6 @@ defmodule PhoenixKitProjects.Integration.SystemChecksApplyTest do
     end
   end
 
-  describe "apply_system/2: two answers for one condition" do
-    test "the one that asked later is kept, whatever the order of the list", %{project: p} do
-      {a, check} = cond!(p, "system")
-      t1 = DateTime.utc_now()
-      t2 = DateTime.add(t1, 5, :second)
-      # Both are newer than what the condition was last taken for.
-      update!(check, system_asked_at: DateTime.add(t1, -5, :second))
-      early = ask(a, check, {:ok, false, "early"}, t1)
-      late = ask(a, check, {:ok, false, "late"}, t2)
-
-      assert %{hints: [_]} = apply!([late, early])
-      assert reload(check).system_hint == "late"
-
-      update!(check, system_hint: nil)
-      assert %{hints: [_]} = apply!([early, late])
-      assert reload(check).system_hint == "late"
-    end
-  end
-
   describe "apply_system/2: the history of many ticks" do
     test "reads the tasks once, not once per tick", %{project: p} do
       small = for _ <- 1..2, do: cond!(p, "system")
@@ -624,50 +605,6 @@ defmodule PhoenixKitProjects.Integration.SystemChecksApplyTest do
       end
 
       assert reads.(big) == reads.(small)
-    end
-  end
-
-  describe "apply_system/2: what fails after the commit" do
-    test "the history failing leaves the project written, in ticks, told", %{project: p} do
-      {a, check} = cond!(p, "system")
-      ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(p.uuid))
-
-      assert {:ok, %{ticks: ticks, failed: []}} =
-               Checks.apply_system([answer_now(a, check, {:ok, true})],
-                 log: fn _done -> raise "history is down" end
-               )
-
-      assert ticks == [a.uuid]
-      assert reload(check).checked_by_system
-      uuid = a.uuid
-      assert_receive {:projects, :assignment_updated, %{uuid: ^uuid}}
-    end
-
-    test "the news failing leaves the project written, in ticks, and its history there",
-         %{project: p} do
-      {a, check} = cond!(p, "system")
-
-      assert {:ok, %{ticks: ticks, failed: []}} =
-               Checks.apply_system([answer_now(a, check, {:ok, true})],
-                 tell: fn _rows -> raise "pubsub is down" end
-               )
-
-      assert ticks == [a.uuid]
-      assert reload(check).checked_by_system
-      assert_activity_logged("projects.check_ticked", resource_uuid: a.uuid)
-    end
-
-    test "the same for a hint alone", %{project: p} do
-      {a, check} = cond!(p, "system")
-
-      assert {:ok, %{hints: [uuid], failed: []}} =
-               Checks.apply_system([answer_now(a, check, {:ok, false, "late"})],
-                 announce: true,
-                 tell: fn _rows -> raise "pubsub is down" end
-               )
-
-      assert uuid == a.uuid
-      assert reload(check).system_hint == "late"
     end
   end
 

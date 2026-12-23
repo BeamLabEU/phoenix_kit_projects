@@ -1658,95 +1658,36 @@ secret, retries with backoff, and a delivery log). Until then an agent polls
 
 A condition has a `mode` (`manual` | `system` | `system_or_manual`) and, for
 the last two, a `check_key` the application declares. Nothing here names a
-host concept: the keys below are examples (`host.*`).
+host concept (`host.*` are examples). The declaration, `translate/1`, the
+degraded catalog and when the host is asked are in the moduledocs of
+`PhoenixKitProjects.CheckCatalog` and `PhoenixKitProjects.SystemChecks`. What
+a host has to do:
 
-**1. Declare the checks** — a module (the host app, a PhoenixKit module, or one
-listed in `config :phoenix_kit_projects, extension_providers: [Mod]`; the same
-list the extensions use) exports `phoenix_kit_project_checks/0`:
+1. **Declare** `phoenix_kit_project_checks/0` (the shape is in `CheckCatalog`;
+   the only param type is `:integer`). A check is off until the site switches
+   it on.
+2. **Answer**: `answer/1` is **pure** — it gets a batch and reads nothing of the
+   calling process. It runs in a task of `PhoenixKitProjects.AskSupervisor`,
+   3 s per batch. An API `transition` with an `Idempotency-Key` holds a pool
+   connection for the whole question, so do not depend on a second one.
 
-```elixir
-def phoenix_kit_project_checks do
-  [
-    %{
-      key: "host.paid_at_least",              # unique across providers; the first one wins
-      name: "Paid at least N %",
-      description: "…",
-      title: "Paid at least %{percent} %",    # the condition's text; %{param} holes
-      params: [%{key: "percent", type: :integer, min: 1, max: 100, default: 100, label: "Percent"}],
-      answer: {MyApp.ProjectChecks, :answer},        # answer/1 exported (checked)
-      hint_text: {MyApp.ProjectChecks, :hint_text},  # hint_text/1 exported (checked); optional
-      translate: {MyApp.ProjectChecks, :translate}   # translate/1 exported (checked); optional
-    }
-  ]
-end
-```
+   ```elixir
+   # [%{ref: 1, key: "host.paid_at_least", params: %{"percent" => 50},
+   #    root_project_uuid: uuid, project_uuid: uuid}, …]
+   %{1 => {:ok, true}}   # {:ok, false, "awaiting"} | {:error, term}
+   ```
 
-The texts of a declaration are **raw**: the catalog is built once for
-everyone. `translate/1` gets one of them (`name`, `description`, `title`, a
-param's `label`, a select's option label) where it is shown — `CheckCatalog.list/0`
-and `describe/1`, in the viewer's process — and returns it in that process's
-locale. The title's `%{param}` holes must come back untouched (they are filled
-after); a translation that changes them, raises or returns no text leaves the
-whole check in its declared texts, with a warning. Empty texts are not sent.
-`get/1` stays raw.
-
-`type` is `:integer | :string | :select` (`options: [{value, label}]`).
-`Extensions.Registry.refresh/0` rebuilds the catalog; a provider that raises
-makes it *degraded* (not remembered; a key it lacks reads "unavailable"). A
-check is **off until the site switches it on** (`CheckCatalog.set_enabled/2`).
-
-**2. Answer** — `answer/1` is **pure**: it gets a batch and may read nothing of
-the calling process (no locale, no session, no `Process` dictionary) — it runs
-in a task of `PhoenixKitProjects.AskSupervisor`, 3 s per batch, outside any
-transaction of the module. Keep it cheap and do not depend on a fresh DB
-connection: an API `transition` with an `Idempotency-Key` holds one pool
-connection (and an advisory lock) for the whole question, so under load a
-host that needs a second connection in `answer/1` can wait for it until the 3 s
-are up and be taken for "no answer". `root_project_uuid` is the stable part of
-a question; `project_uuid` is one of the projects it stands for:
-
-```elixir
-def answer(questions) do
-  # [%{ref: 1, key: "host.paid_at_least", params: %{"percent" => 50},
-  #    root_project_uuid: uuid, project_uuid: uuid}, …]
-  %{1 => {:ok, true}}   # {:ok, false, "awaiting"} | {:error, term}
-end
-```
-
-One question per `(key, params, root project)`: conditions that are the same
-question share one `ref`. A raise, an exit, a timeout, a wrong shape or a
-missing `ref` is "no answer": the tick stays as it was and the hint is the
-module's `host_unavailable`. The code (`[a-z0-9_]`, ≤ 64) is the only thing the
-module stores and the API shows; put nothing in it you would not show. A text
-for it comes from `hint_text/1`, called in the **viewer's** process (their
-locale), under a `rescue`.
-
-**3. Supervisors** — `PhoenixKitProjects.children/0` returns two
-`Task.Supervisor`s (`AskSupervisor`, `SignalSupervisor` with `max_children:
-50`). A host that collects module children (core's `ModuleRegistry`) gets them
-started with the application; one that does not must start them itself. With
-them not running the application is not asked (a warning, "no answer"), and
-nothing crashes — but nothing is ticked either: a `system` condition that was
-never ticked stays refused (its hint says the check is not available just
-now) and nobody can tick it by hand while its check is switched on. The same
-holds while the host is down or slow: a standing tick stays as it was, a
-never-ticked system-only condition stays open. That is a product decision, not
-a crash — say so in the release notes.
-
-**4. Tell the module when what a check reads changed** —
-`PhoenixKitProjects.SystemChecks.data_changed(project_uuid | [uuid])`, **after
-the commit** (`{:error, :in_transaction}` inside one). The module re-asks the
-conditions of those projects and their sub-projects in the background; the
-signal is not durable (a restart loses it; the next page open or door heals
-it). The module also asks by itself where a person moves a task forward
-(Start/Done, the form, the API's `transition`), and when a page opens (at most
-once per 20 s per condition). It does **not** ask in the cascades that close a
-parent by the saved ticks (`Outline.move/4`, `sync`, `restore`, task
-conversion): there the ticks are as they were.
-
-**API:** a `transition` with an `Idempotency-Key` holds a connection and an
-advisory lock while the host answers (up to 3 s); it is not a transaction, so
-the host is asked. The refusal carries `mode` and `hint_code`, never the text.
+   The hint code (`[a-z0-9_]`, ≤ 64) is all the module stores and the API
+   shows; `hint_text/1` words it, in the viewer's process.
+3. **Supervisors**: `PhoenixKitProjects.children/0` returns `AskSupervisor` and
+   `SignalSupervisor`. A host that does not collect module children starts
+   them itself; without them nothing is asked. While the host is not heard
+   (also when it is down or slow) a standing tick stays and a never-ticked
+   `system` condition stays open: nobody can tick it by hand while its check
+   is switched on. Say so in the release notes.
+4. **Signal** what a check reads changing:
+   `PhoenixKitProjects.SystemChecks.data_changed(project_uuid | [uuid])`,
+   **after the commit**.
 
 ### Embedding host contract
 
