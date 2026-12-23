@@ -46,7 +46,7 @@ defmodule PhoenixKitProjects.Web.TemplatesGateTest do
   end
 
   defp templates! do
-    for name <- ["Alpha kitchen", "Beta wardrobe"],
+    for name <- ["First template", "Second template"],
         do: fixture_template(%{"name" => "#{name} #{System.unique_integer([:positive])}"})
   end
 
