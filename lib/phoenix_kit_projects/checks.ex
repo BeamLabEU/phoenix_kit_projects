@@ -736,7 +736,8 @@ defmodule PhoenixKitProjects.Checks do
   A condition moved to the other phase, or given another mode, check or
   params, loses its tick: "before it starts" and "before it is closed" are
   different confirmations, and so are the answers of two checks. A rename or
-  a move inside the phase keeps it.
+  a move inside the phase keeps it. No screen moves a condition to the other
+  phase; a caller of the context API can, and no history line says it moved.
 
   `opts`: `:system_rights?` (see `normalize/2`); `:known` — the uuids of
   the conditions the form saw. With it only a condition in `known` and

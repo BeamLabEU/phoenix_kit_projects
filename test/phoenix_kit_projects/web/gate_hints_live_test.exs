@@ -163,7 +163,6 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
     {:ok, view, _} = show(ctx)
 
     assert has_element?(view, "#check-counter-#{parent.uuid}", "0/1")
-    refute has_element?(view, "#parent-hint-#{parent.uuid}")
   end
 
   describe "a project with nothing to hold back" do

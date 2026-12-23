@@ -17,6 +17,8 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
 
       case Application.get_env(:phoenix_kit_projects, :test_notice_path) do
         :raise -> raise "no"
+        :exit -> exit(:no)
+        :throw -> throw(:no)
         :locale -> "/" <> Gettext.get_locale()
         path -> path
       end
@@ -97,6 +99,8 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
     for path <- [
           nil,
           :raise,
+          :exit,
+          :throw,
           "https://elsewhere.example/x",
           "//elsewhere.example/x",
           "/\\elsewhere.example",

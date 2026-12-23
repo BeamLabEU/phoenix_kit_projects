@@ -1935,7 +1935,9 @@ reference:
   sub-project's own page; each row's release right is checked in its own
   project, Keep idle and the notify ticks work as for a task, Cancel leaves
   them waiting. The API, a job or any other process collects nothing, so
-  nothing is released.
+  nothing is released. Under `assignee_access` the turn passes all the same:
+  the blocks behind the finished one are entered at once (no dialog lists
+  them), and the waiting steps go on wherever no dialog holds them.
 - **Task ⇄ sub-project in place** (`TaskConversion`): needs `:edit_tasks` +
   `:create_tasks` on the project the row sits in (an expanded sub-project's
   task is converted in ITS project), and, back to a task, `:edit_tasks` in

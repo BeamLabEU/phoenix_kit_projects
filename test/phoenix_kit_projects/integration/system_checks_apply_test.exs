@@ -627,4 +627,24 @@ defmodule PhoenixKitProjects.Integration.SystemChecksApplyTest do
       assert reload(check).system_hint == nil
     end
   end
+
+  test "news that fails after the commit is logged; the tick stands", %{project: p} do
+    {a, check} = cond!(p, "system")
+
+    # Every broadcast raises until the registry is put back.
+    pubsub = :phoenix_kit_internal_pubsub
+    {:ok, adapter} = Registry.meta(pubsub, :pubsub)
+    :ok = Registry.put_meta(pubsub, :pubsub, {NoSuchAdapter, :none})
+    on_exit(fn -> Registry.put_meta(pubsub, :pubsub, adapter) end)
+
+    {result, log} =
+      ExUnit.CaptureLog.with_log(fn ->
+        Checks.apply_system([answer_now(a, check, {:ok, true})])
+      end)
+
+    assert {:ok, %{ticks: [uuid], failed: []}} = result
+    assert uuid == a.uuid
+    assert log =~ "pages' news failed"
+    assert [%{checked_by_system: true}] = Checks.list(a.uuid)
+  end
 end
