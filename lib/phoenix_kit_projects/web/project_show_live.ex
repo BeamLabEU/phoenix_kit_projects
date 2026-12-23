@@ -136,6 +136,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   require Logger
 
+  # A set `Authz` returns, read with `MapSet`'s own functions: the opacity
+  # Dialyzer loses there (see `PhoenixKitProjects.Projects`) shows up here.
+  @dialyzer {:no_opaque, [closes_others?: 2]}
+
   # Default wrapper class for the standalone admin page. Embedders can
   # override via `live_render(... session: %{"wrapper_class" => "..."})`
   # to drop `mx-auto max-w-4xl` and fill a wider host layout.

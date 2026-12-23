@@ -66,6 +66,10 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
 
   require Logger
 
+  # A set `Authz` returns, read with `MapSet`'s own functions: the opacity
+  # Dialyzer loses there (see `PhoenixKitProjects.Projects`) shows up here.
+  @dialyzer {:no_opaque, [own_tasks: 2]}
+
   @sort_fields Hours.sort_fields()
   @sort_field_strs Enum.map(@sort_fields, &Atom.to_string/1)
   @groups ~w(none day person task project)

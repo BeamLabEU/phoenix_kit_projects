@@ -72,6 +72,11 @@ defmodule PhoenixKitProjects.Authz do
   alias PhoenixKitProjects.Extensions
   alias PhoenixKitProjects.Schemas.Project
 
+  # Dialyzer loses the opacity of a `MapSet` that one branch seeds empty and
+  # another builds (see the same note in `PhoenixKitProjects.Projects`): a
+  # false positive.
+  @dialyzer {:no_opaque, [can_each: 4, assignee_each: 4]}
+
   @roles [:owner, :manager, :member, :viewer]
 
   @actions [
