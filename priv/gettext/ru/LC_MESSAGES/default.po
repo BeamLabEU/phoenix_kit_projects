@@ -10867,8 +10867,8 @@ msgstr "Скрыть боковую панель"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8460
 #, elixir-autogen, elixir-format
-msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait. Cancel, and they stay as they are."
-msgstr "Её последняя задача выполнена, значит, эти задачи можно начинать: люди ниже получат уведомление после подтверждения, с вашим комментарием. Нажмите «Оставить в ожидании» у задачи, которая должна подождать. Отмените — и всё останется как есть."
+msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "Её последняя задача выполнена, значит, эти задачи можно начинать: люди ниже получат уведомление после подтверждения, с вашим комментарием. Отмените — и всё останется как есть."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5911
 #, elixir-autogen, elixir-format
@@ -10917,8 +10917,13 @@ msgstr "В этой задаче"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
-msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait."
-msgstr "Когда она будет выполнена, эти задачи можно начинать: люди ниже получат уведомление после подтверждения, с вашим комментарием. Нажмите «Оставить в ожидании» у задачи, которая должна подождать."
+msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment."
+msgstr "Когда она будет выполнена, эти задачи можно начинать: люди ниже получат уведомление после подтверждения, с вашим комментарием."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:8462
+#, elixir-autogen, elixir-format
+msgid "Press “Keep idle” on a task that should wait."
+msgstr "Нажмите «Оставить в ожидании» у задачи, которая должна подождать."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format

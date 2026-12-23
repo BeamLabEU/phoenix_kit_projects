@@ -10806,8 +10806,8 @@ msgstr "Nascondi il pannello laterale"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8460
 #, elixir-autogen, elixir-format
-msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait. Cancel, and they stay as they are."
-msgstr "La sua ultima attività è completata, quindi queste attività possono iniziare: le persone qui sotto vengono avvisate alla conferma, con il tuo commento. Premi «Lascia in attesa» su un'attività che deve aspettare. Annulla e restano come sono."
+msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "La sua ultima attività è completata, quindi queste attività possono iniziare: le persone qui sotto vengono avvisate alla conferma, con il tuo commento. Annulla e restano come sono."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5911
 #, elixir-autogen, elixir-format
@@ -10856,8 +10856,13 @@ msgstr "Su questa attività"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
-msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait."
-msgstr "Una volta completata, queste attività possono iniziare: le persone qui sotto vengono avvisate alla conferma, con il tuo commento. Premi «Lascia in attesa» su un'attività che deve aspettare."
+msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment."
+msgstr "Una volta completata, queste attività possono iniziare: le persone qui sotto vengono avvisate alla conferma, con il tuo commento."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:8462
+#, elixir-autogen, elixir-format
+msgid "Press “Keep idle” on a task that should wait."
+msgstr "Premi «Lascia in attesa» su un'attività che deve aspettare."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format

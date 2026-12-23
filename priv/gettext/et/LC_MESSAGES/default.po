@@ -10806,8 +10806,8 @@ msgstr "Peida külgpaan"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8460
 #, elixir-autogen, elixir-format
-msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait. Cancel, and they stay as they are."
-msgstr "Selle viimane ülesanne on tehtud, seega saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga. Vajuta „Jäta ootele” ülesandel, mis peab ootama. Tühista ja kõik jääb nii, nagu on."
+msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "Selle viimane ülesanne on tehtud, seega saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga. Tühista ja kõik jääb nii, nagu on."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5911
 #, elixir-autogen, elixir-format
@@ -10856,8 +10856,13 @@ msgstr "Selle ülesande juures"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
-msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait."
-msgstr "Kui see on tehtud, saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga. Vajuta „Jäta ootele” ülesandel, mis peab ootama."
+msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment."
+msgstr "Kui see on tehtud, saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:8462
+#, elixir-autogen, elixir-format
+msgid "Press “Keep idle” on a task that should wait."
+msgstr "Vajuta „Jäta ootele” ülesandel, mis peab ootama."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format

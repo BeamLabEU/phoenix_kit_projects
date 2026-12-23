@@ -90,6 +90,9 @@ defmodule PhoenixKitProjects.Handoffs do
       fun.()
     else
       Process.put(@batch, [])
+      # A release inside the batch adds its note for the notices sent at the
+      # end; it goes no further.
+      overrides = Process.get(@overrides)
 
       result =
         try do
@@ -106,9 +109,13 @@ defmodule PhoenixKitProjects.Handoffs do
 
       open_blocks_safely()
       run(Process.delete(@batch) || [])
+      restore_overrides(overrides)
       result
     end
   end
+
+  defp restore_overrides(nil), do: Process.delete(@overrides)
+  defp restore_overrides(overrides), do: Process.put(@overrides, overrides)
 
   # ── Into a block, and on to the next step ───────────────────────────
   #
@@ -133,15 +140,13 @@ defmodule PhoenixKitProjects.Handoffs do
             projects.assignment_completed projects.assignment_reopened)
 
   @typedoc """
-  A block whose turn has come and waits for the page: its row in the parent
-  (`link_uuid`), the block, and the row's own "your turn" notice, unsent.
+  A block whose turn has come and is entered when the page's step is over:
+  its row in the parent (`link_uuid`), the block, and the Done's comment.
   """
   @type held_block :: %{
           required(:link_uuid) => binary(),
           required(:child_uuid) => binary(),
-          optional(:status) => String.t(),
-          optional(:notice) => [{map(), map()}],
-          optional(:actor) => binary() | nil
+          optional(:note) => String.t()
         }
 
   @typedoc """
@@ -204,6 +209,35 @@ defmodule PhoenixKitProjects.Handoffs do
   def enter(blocks) when is_list(blocks) do
     batch(fn -> Enum.each(blocks, &enter_one/1) end)
     :ok
+  end
+
+  @doc """
+  Whether the turn would release the waiting `row` now: nothing open stands
+  before it, here or in the blocks above, and nobody let it go or put it back
+  before. `closing:` counts those rows as done already (a Done about to be
+  made, `closed_by/2`). False on a failed read.
+  """
+  @spec due?(map(), keyword()) :: boolean()
+  def due?(%{uuid: uuid, project_uuid: project_uuid}, opts \\ []) do
+    closing = MapSet.new(Keyword.get(opts, :closing, []))
+    shape = close(load(project_uuid), MapSet.to_list(closing))
+    ctx = %{project_uuid: project_uuid, order: Order.load(project_uuid), closing: closing}
+
+    Map.has_key?(shape.rows, uuid) and clear?(uuid, shape, 0) and
+      Order.clear?(%{uuid: uuid}, ctx) and not moved_before?(uuid)
+  rescue
+    _ -> false
+  catch
+    :exit, _ -> false
+  end
+
+  defp close(shape, uuids) do
+    Enum.reduce(uuids, shape, fn uuid, acc ->
+      case acc.rows do
+        %{^uuid => row} -> %{acc | rows: Map.put(acc.rows, uuid, %{row | status: "done"})}
+        _ -> acc
+      end
+    end)
   end
 
   defp enter_one(%{step_uuid: uuid, project_uuid: project_uuid} = step) do
@@ -541,15 +575,8 @@ defmodule PhoenixKitProjects.Handoffs do
   @spec would_ready(binary(), binary()) :: [map()]
   def would_ready(project_uuid, uuid) do
     shape = load(project_uuid)
-    below = [uuid | descendants(uuid, shape)]
-
-    above =
-      if Outline.parent_auto?(project_uuid),
-        do: closed_above(uuid, shape, below, 0),
-        else: []
-
-    closed = below ++ above
-    after_shape = Enum.reduce(closed, shape, &put_in(&2, [:rows, &1, :status], "done"))
+    closed = closed_with(project_uuid, uuid, shape)
+    after_shape = close(shape, closed)
 
     # A subtask done before unlocked its rows then; they are not offered
     # again. The task asked about always counts: the confirm asks after it.
@@ -566,6 +593,21 @@ defmodule PhoenixKitProjects.Handoffs do
       []
   catch
     :exit, _ -> []
+  end
+
+  @doc "The rows a Done of `uuid` closes: it, its subtasks, the parents that close with it."
+  @spec closed_by(binary(), binary()) :: [binary()]
+  def closed_by(project_uuid, uuid), do: closed_with(project_uuid, uuid, load(project_uuid))
+
+  defp closed_with(project_uuid, uuid, shape) do
+    below = [uuid | descendants(uuid, shape)]
+
+    above =
+      if Outline.parent_auto?(project_uuid),
+        do: closed_above(uuid, shape, below, 0),
+        else: []
+
+    below ++ above
   end
 
   # The parents that close with `uuid`: each whose every other subtask is

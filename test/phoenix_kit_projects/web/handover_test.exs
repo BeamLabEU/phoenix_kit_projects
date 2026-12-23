@@ -132,7 +132,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
         refute has_element?(lv, "#" <> ProjectShowLive.row_picker_id(ctx.next.uuid))
         refute has_element?(lv, form(ctx) <> " [phx-click='next_up_toggle_idle']")
 
-        confirm(lv, ctx.mine, %{"notes" => %{ctx.next.uuid => "The key is at the door"}})
+        confirm(lv, ctx.mine, %{"done_note" => "The key is at the door"})
 
         assert status(ctx.mine) == "done"
         assert status(ctx.next) == "todo"
@@ -238,23 +238,26 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
         assert [_] = ready(ctx.other.user_uuid)
         refute has_element?(lv, form(ctx))
       end
-
-      test "a confirm about the block with no dialog of the page's writes nothing",
-           %{conn: conn} = ctx do
-        {:ok, _} = Projects.update_assignment_status(ctx.block_link, %{status: "done"})
-
-        # That write passed the turn on; put it back for the crafted confirm.
-        {:ok, _} =
-          ctx.following.uuid
-          |> Projects.get_assignment()
-          |> Projects.update_assignment_status(%{status: "waiting"})
-
-        lv = root_page(conn, ctx)
-
-        confirm(lv, ctx.block_link)
-
-        assert status(ctx.following) == "waiting"
-      end
     end
+  end
+
+  test "a right lost while the dialog is open: the row goes on as the turn passes", %{conn: conn} do
+    ctx = tree!(:person)
+    next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
+    {:ok, member} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
+    lv = root_page(conn, ctx)
+    done(lv, ctx.mine)
+
+    {:ok, _} =
+      Projects.update_project(ctx.block, %{
+        "settings" => Map.put(ctx.block.settings, "authz", %{"update_status" => "managers"})
+      })
+
+    confirm(lv, ctx.mine)
+
+    assert member
+    assert status(ctx.mine) == "done"
+    assert status(next) == "todo"
+    assert [_] = ready(ctx.other.user_uuid)
   end
 end

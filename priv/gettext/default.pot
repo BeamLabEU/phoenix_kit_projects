@@ -10803,7 +10803,7 @@ msgstr ""
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8460
 #, elixir-autogen, elixir-format
-msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait. Cancel, and they stay as they are."
+msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
 msgstr ""
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5911
@@ -10853,7 +10853,12 @@ msgstr ""
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
-msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait."
+msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment."
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:8462
+#, elixir-autogen, elixir-format
+msgid "Press “Keep idle” on a task that should wait."
 msgstr ""
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790

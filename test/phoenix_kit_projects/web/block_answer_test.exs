@@ -116,6 +116,28 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
   describe "a comment in the task's own Done dialog" do
     setup :route
 
+    test "the Done's own note reaches a listed block with no comment of its own",
+         %{conn: conn} = ctx do
+      y = step!(ctx.two, "y", ctx.a)
+      {inner, inner_link} = block!(ctx.two, "Inner")
+      z = step!(inner, "z", ctx.b)
+      after!(inner_link, y)
+      finish!(ctx.x)
+
+      conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
+      {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.two.uuid}")
+      render_click(lv, "complete", %{"uuid" => y.uuid})
+
+      render_submit(lv, "next_up_confirm", %{
+        "uuid" => y.uuid,
+        "done_note" => "Use the back door",
+        "notes" => %{inner_link.uuid => ""}
+      })
+
+      assert status(z) == "todo"
+      assert Enum.any?(notices(ctx.b), &(&1.metadata["note"] == "Use the back door"))
+    end
+
     test "reaches the people in the block that follows it", %{conn: conn} = ctx do
       y = step!(ctx.two, "y", ctx.a)
       {inner, inner_link} = block!(ctx.two, "Inner")
@@ -147,8 +169,57 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
     end
   end
 
+  describe "a waiting block row where the turn passes" do
+    setup %{conn: conn} do
+      ctx = route()
+      wait = fn -> Repo.update!(Ecto.Changeset.change(ctx.two_link, status: "waiting")) end
+      conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
+      Map.merge(ctx, %{wait: wait, conn: conn})
+    end
+
+    test "is released and entered with the Done, with nothing to hold", ctx do
+      ctx.wait.()
+      {:ok, lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.one.uuid}")
+      render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
+      render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid, "done_note" => "Gate 4711"})
+
+      refute has_element?(lv, "[phx-click='next_up_toggle_idle']")
+      refute has_element?(lv, "[id^=next-up-form-]")
+      assert status(ctx.two_link) == "todo"
+      assert status(ctx.visit) == "todo"
+      assert [notice] = notices(ctx.b)
+      assert notice.metadata["note"] == "Gate 4711"
+    end
+
+    test "one a person put back to waiting stays", ctx do
+      ctx.wait.()
+
+      PhoenixKitProjects.Activity.log("projects.assignment_made_idle",
+        resource_type: "assignment",
+        resource_uuid: ctx.two_link.uuid,
+        tell: false,
+        metadata: %{}
+      )
+
+      {:ok, lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.one.uuid}")
+      render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
+      render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid})
+
+      assert status(ctx.two_link) == "waiting"
+      assert status(ctx.visit) == "waiting"
+      assert notices(ctx.b) == []
+    end
+  end
+
   describe "entering a held block" do
     setup :route
+
+    test "a step's note does not stay in the process", ctx do
+      step = %{step_uuid: ctx.x.uuid, project_uuid: ctx.one.uuid, note: "once"}
+      assert Handoffs.enter([step]) == :ok
+      assert status(ctx.x) == "todo"
+      assert Process.get(:projects_handoff_overrides) == nil
+    end
 
     test "never raises", ctx do
       block = %{link_uuid: ctx.two_link.uuid, child_uuid: ctx.two.uuid}

@@ -11,7 +11,7 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Members, Projects}
+  alias PhoenixKitProjects.{Features, Members, Projects}
   alias PhoenixKitProjects.Schemas.Assignment
   alias PhoenixKitProjects.Test.Repo
 
@@ -159,7 +159,6 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
     refute has_element?(lv, row(ready), "Kept idle")
 
     assert html =~ "Starts when you confirm — not yours to decide."
-    refute html =~ "Told:"
     refute html =~ "Kept idle"
     refute html =~ "line-through"
 
@@ -189,5 +188,73 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
     render_submit(lv, "next_up_confirm", %{"uuid" => ctx.task.uuid})
     assert Projects.get_assignment(next.uuid).status == "waiting"
     assert notices(d) == []
+  end
+
+  describe "the Done's note" do
+    defp note_of(person), do: Enum.map(notices(person), & &1.metadata["note"])
+
+    test "reaches the next rows the viewer cannot release, released now or before", context do
+      ctx = route(context)
+      d = person!(user!("d"), %{name: "Person d"})
+      e = person!(user!("e"), %{name: "Person e"})
+      next_task(ctx, d)
+      ready = task!(ctx.root, "already", [{"person", e.uuid}], %{"status" => "todo"})
+      {:ok, _} = Projects.add_dependency(ready.uuid, ctx.task.uuid)
+      lv = complete(ctx, member_under_managers(ctx, context))
+
+      render_submit(lv, "next_up_confirm", %{
+        "uuid" => ctx.task.uuid,
+        "done_note" => "Key is at the door"
+      })
+
+      assert note_of(d) == ["Key is at the door"]
+      assert note_of(e) == ["Key is at the door"]
+    end
+
+    test "a comment forged for a row the viewer may not comment on is not sent", context do
+      ctx = route(context)
+      d = person!(user!("d"), %{name: "Person d"})
+      next = next_task(ctx, d)
+      {:ok, _} = Features.set_flags(ctx.root, %{"discussions" => false})
+      lv = complete(ctx, member_under_managers(ctx, context))
+
+      render_submit(lv, "next_up_confirm", %{
+        "uuid" => ctx.task.uuid,
+        "notes" => %{next.uuid => "forged"}
+      })
+
+      assert Projects.get_assignment(next.uuid).status == "todo"
+      assert note_of(d) == [nil]
+    end
+  end
+
+  describe "\"Starts when you confirm\"" do
+    test "is not said of a row something above still holds", context do
+      ctx = route(context)
+      lv_conn = member_under_managers(ctx, context)
+      {:ok, _} = Members.add_member(ctx.block, ctx.a.user_uuid, role: "member")
+      outer = task!(ctx.root, "outer", [], %{"status" => "todo"})
+      {:ok, _} = Projects.add_dependency(ctx.link.uuid, outer.uuid)
+      {:ok, _} = Projects.update_assignment_status(ctx.first, %{status: "todo"})
+
+      {:ok, _} =
+        Projects.update_assignment_form(Projects.get_assignment(ctx.first.uuid), %{
+          "assignees" => [{"person", ctx.a.uuid}]
+        })
+
+      second = Enum.find(Projects.list_assignments(ctx.block.uuid), &(&1.uuid != ctx.first.uuid))
+
+      {:ok, _} =
+        Projects.update_project(Projects.get_project(ctx.block.uuid), %{
+          "settings" => %{"authz" => %{"update_status" => "managers"}}
+        })
+
+      lv = page(ctx, lv_conn)
+      render_click(lv, "toggle_subproject", %{"uuid" => ctx.link.uuid})
+      render_click(lv, "complete", %{"uuid" => ctx.first.uuid})
+
+      assert has_element?(lv, row(second))
+      refute has_element?(lv, row(second), "Starts when you confirm")
+    end
   end
 end

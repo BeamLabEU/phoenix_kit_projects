@@ -1749,19 +1749,38 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         |> Enum.flat_map(&List.wrap(Map.get(shown, &1.uuid)))
       end
 
+    rows = without_blocks_not_due(rows, a)
     next_up = build_next_up(socket, :complete, a, rows, params["force"] == "1", project)
 
     # Rows that need not be on the page are kept by the dialog.
     if inside?, do: %{next_up | rows: rows}, else: next_up
   end
 
-  # A block row under `assignee_access` that already reads "can be started" is
-  # entered as soon as its turn comes: there is nothing to keep idle.
-  defp entered_at_once?(%Assignment{child_project_uuid: child, status: "todo"})
-       when is_binary(child),
-       do: Authz.assignee_access?(child)
+  # A block row the turn itself takes into where it passes: there is nothing
+  # to keep idle and nothing to answer.
+  defp turn_block?(%Assignment{child_project_uuid: child, status: "todo"}) when is_binary(child),
+    do: Authz.assignee_access?(child)
 
-  defp entered_at_once?(_row), do: false
+  defp turn_block?(%Assignment{child_project_uuid: child, status: "waiting"} = row)
+       when is_binary(child),
+       do: Authz.assignee_access?(row.project_uuid)
+
+  defp turn_block?(_row), do: false
+
+  # A waiting block the turn will not take with this Done (held back by what
+  # stands before it, or put back by someone) has no place in its dialog.
+  defp without_blocks_not_due(rows, %Assignment{} = a) do
+    if Enum.any?(rows, &(&1.status == "waiting" and turn_block?(&1))) do
+      closing = Handoffs.closed_by(a.project_uuid, a.uuid)
+
+      Enum.reject(
+        rows,
+        &(&1.status == "waiting" and turn_block?(&1) and not Handoffs.due?(&1, closing: closing))
+      )
+    else
+      rows
+    end
+  end
 
   # `project` is the rows' project: this page's, or — for a sub-project
   # finished from its own page — the project its row sits in.
@@ -1792,24 +1811,31 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           {row.uuid,
            %{
              release: release?,
-             keep: release? and not entered_at_once?(row),
+             keep: release? and not turn_block?(row),
              comment: may_comment_next_up?(socket, scope, project, row)
            }}
         end),
       idle: []
     }
     |> put_next_up_people(socket, project, mode, a, rows)
-    |> put_passing(project, mode, rows)
+    |> put_passing(project, mode, a, rows)
   end
 
   # Rows that are not this viewer's to decide about, and start all the same
   # (`Handoffs`, under `assignee_access`): never said to be kept idle.
-  defp put_passing(next_up, project, mode, rows) do
+  defp put_passing(next_up, project, mode, a, rows) do
     passing =
       if mode in [:complete, :subproject] and Authz.assignee_access?(project) do
-        for row <- rows,
-            get_in(next_up.can, [row.uuid, :release]) != true,
-            row.status == "todo" or not Handoffs.moved_before?(row.uuid),
+        others = Enum.filter(rows, &(get_in(next_up.can, [&1.uuid, :release]) != true))
+
+        # A sub-project that finished by itself is done already.
+        closing =
+          if mode == :complete and others != [],
+            do: Handoffs.closed_by(a.project_uuid, a.uuid),
+            else: []
+
+        for row <- others,
+            row.status == "todo" or Handoffs.due?(row, closing: closing),
             do: row.uuid
       else
         []
@@ -2196,14 +2222,20 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp next_up_release?(%{idle: idle, can: can}, row),
     do: row.uuid not in idle and get_in(can, [row.uuid, :release]) == true
 
-  # What each released task's notice carries: only the ticked people, and
-  # the comment typed for it.
-  defp next_up_overrides(next_up, notes) do
+  # What each listed row's notice carries: only the ticked people, and the
+  # comment typed for it — taken from a row the viewer may release or comment
+  # on. A row that goes on by itself and has none carries the Done's own note.
+  defp next_up_overrides(next_up, notes, noted, goes_on) do
     notes = if is_map(notes), do: notes, else: %{}
 
     Map.new(next_up.uuids, fn uuid ->
       people = next_up.row_keys |> Map.get(uuid, []) |> keys_users()
-      {uuid, %{only: people, note: next_up_note(notes[uuid])}}
+      own = if uuid in noted, do: next_up_note(notes[uuid]), else: ""
+
+      note =
+        if own == "" and uuid in goes_on, do: Map.get(next_up, :done_note, ""), else: own
+
+      {uuid, %{only: people, note: note}}
     end)
   end
 
@@ -2276,13 +2308,26 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
     may? = &may_release_next_up?(scope, project, &1)
 
+    # Asked again now: a right seen when the dialog opened is not trusted.
+    may = for row <- rows, may?.(row), do: row.uuid
+
+    noted =
+      for row <- rows,
+          row.uuid in may or may_comment_next_up?(socket, scope, project, row),
+          do: row.uuid
+
+    passes? = Authz.assignee_access?(project)
+
+    goes_on =
+      for row <- rows, turn_block?(row) or (passes? and row.uuid not in may), do: row.uuid
+
     write = fn ->
       with :ok <- apply_next_up_people(socket, project, a, rows, next_up) do
         run_next_up(socket, a, rows, next_up, may?)
       end
     end
 
-    Handoffs.with_overrides(next_up_overrides(next_up, notes), fn ->
+    Handoffs.with_overrides(next_up_overrides(next_up, notes, noted, goes_on), fn ->
       # What this very Done made ready in its own project is seen to inside
       # the confirm, so the comments written here go with it.
       {result, held} =
@@ -2290,16 +2335,17 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           Handoffs.batch(fn -> in_one_write(socket, write) end)
         end)
 
-      if match?({:ok, _, _}, result), do: answered(held, next_up, a)
+      if match?({:ok, _, _}, result), do: answered(held, next_up, a, may)
 
       result
     end)
   end
 
-  # What the dialog asked about is as it answered. The rest goes on at once;
-  # what lies further up may be what the next dialog asks about.
-  defp answered(held, next_up, a) do
-    offered = offered_uuids(next_up)
+  # What the dialog asked about is as it answered. The rest goes on at once,
+  # a row its viewer may no longer release included; what lies further up may
+  # be what the next dialog asks about.
+  defp answered(held, next_up, a, may) do
+    offered = Enum.filter(offered_uuids(next_up), &(&1 in may))
     here = a && a.project_uuid
     note = Map.get(next_up, :done_note, "")
 
@@ -2531,7 +2577,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp release_next_up(socket, rows, next_up, may?) do
     rows
-    |> Enum.filter(&(&1.uuid not in next_up.idle and &1.status == "waiting" and may?.(&1)))
+    |> Enum.filter(
+      &(&1.uuid not in next_up.idle and &1.status == "waiting" and may?.(&1) and
+          (next_up.mode == :release or not turn_block?(&1) or Handoffs.due?(&1)))
+    )
     |> Enum.reduce_while({:ok, 0}, fn row, {:ok, n} ->
       case set_readiness(socket, row, "todo") do
         :ok -> {:cont, {:ok, n + 1}}
@@ -4700,7 +4749,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   defp offered_rows(uuids),
-    do: uuids |> fresh_next_up_rows() |> Enum.reject(&entered_at_once?/1)
+    do: uuids |> fresh_next_up_rows() |> Enum.reject(&turn_block?/1)
 
   # Under `assignee_access` a question its viewer could not confirm would
   # only hold the rows back: not asked, so they go on.
@@ -9549,6 +9598,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <% end %>
         </:title>
         <% next_rows = next_up_rows(@next_up, @assignments) %>
+        <% keep? = Enum.any?(next_rows, &(get_in(@next_up.can, [&1.uuid, :keep]) == true)) %>
         <.form for={%{}} id={"next-up-form-#{@project.uuid}"} phx-submit="next_up_confirm" class="flex flex-col gap-3">
           <input type="hidden" name="uuid" value={@next_up.task_uuid} />
           <% viewer = assigns[:phoenix_kit_current_user] && assigns[:phoenix_kit_current_user].uuid %>
@@ -9583,7 +9633,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 source_opts={%{project_uuid: @next_up.project_uuid, source: "next_up"}}
                 viewer_uuid={viewer}
                 can_edit={@next_up.can_assign and not @next_up.subproject?}
-                can_remove={true}
+                can_remove
                 tags={Map.get(@next_up.tags, done_picker_id(@next_up.task_uuid), %{})}
                 stacked={true}
                 placeholder={gettext("Add a person, team or department")}
@@ -9602,10 +9652,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               <% @next_up.mode == :release -> %>
                 {gettext("The people below are told it is their turn when you confirm — take off anyone who should not be notified, add anyone who should (they are assigned to it too). A comment goes along with the notification.")}
               <% @next_up.mode == :subproject -> %>
-                {gettext("Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait. Cancel, and they stay as they are.")}
+                {gettext("Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are.")}
               <% true -> %>
-                {gettext("Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait.")}
+                {gettext("Once it is done, these tasks can start: the people below are told when you confirm, with your comment.")}
             <% end %>
+            {if keep? and @next_up.mode != :release,
+              do: gettext("Press “Keep idle” on a task that should wait.")}
           </p>
           <div :for={a <- next_rows} id={"next-up-task-#{a.uuid}"} class="rounded-box border border-base-200 p-3 flex flex-col gap-2">
             <% can = Map.get(@next_up.can, a.uuid, %{release: false, comment: false}) %>
@@ -9642,7 +9694,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 source_opts={%{project_uuid: @next_up.project_uuid, source: "next_up"}}
                 viewer_uuid={viewer}
                 can_edit={@next_up.can_assign and is_nil(a.child_project_uuid)}
-                can_remove={true}
+                can_remove
                 tags={Map.get(@next_up.tags, row_picker_id(a.uuid), %{})}
                 stacked={true}
                 label={gettext("Send a notification to")}

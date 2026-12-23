@@ -10806,8 +10806,8 @@ msgstr "Masquer le panneau latéral"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8460
 #, elixir-autogen, elixir-format
-msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait. Cancel, and they stay as they are."
-msgstr "Sa dernière tâche est terminée, ces tâches peuvent donc commencer : les personnes ci-dessous sont prévenues à la confirmation, avec votre commentaire. Appuyez sur « Laisser en attente » pour une tâche qui doit attendre. Annulez, et rien ne change."
+msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "Sa dernière tâche est terminée, ces tâches peuvent donc commencer : les personnes ci-dessous sont prévenues à la confirmation, avec votre commentaire. Annulez, et rien ne change."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5911
 #, elixir-autogen, elixir-format
@@ -10856,8 +10856,13 @@ msgstr "Sur cette tâche"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
-msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait."
-msgstr "Une fois terminée, ces tâches peuvent commencer : les personnes ci-dessous sont prévenues à la confirmation, avec votre commentaire. Appuyez sur « Laisser en attente » pour une tâche qui doit attendre."
+msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment."
+msgstr "Une fois terminée, ces tâches peuvent commencer : les personnes ci-dessous sont prévenues à la confirmation, avec votre commentaire."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:8462
+#, elixir-autogen, elixir-format
+msgid "Press “Keep idle” on a task that should wait."
+msgstr "Appuyez sur « Laisser en attente » pour une tâche qui doit attendre."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format
