@@ -35,6 +35,7 @@ defmodule PhoenixKitProjects.Web.BlockReleaseTest do
   # and an inner block with one step).
   defp route!(flag) do
     ctx = tree!(:person, flag: flag)
+    if flag == :route, do: passing!(ctx.route)
 
     for row <- [ctx.others, ctx.nobody] do
       {:ok, _} = Projects.update_assignment_status(row, %{status: "done"})

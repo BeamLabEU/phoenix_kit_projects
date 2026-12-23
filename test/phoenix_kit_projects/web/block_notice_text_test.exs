@@ -23,6 +23,7 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
     [a, b, c] = for n <- ~w(a b c), do: person!(user!(n), %{name: "Person #{n}"})
     root = fixture_project(%{"start_mode" => "immediate"})
     flag!(root)
+    passing!(root)
     task = task!(root, "task", [{"person", a.uuid}], %{"status" => "todo"})
     {block, link} = subproject!(root, "A")
     first = task!(block, "first", [{"person", b.uuid}], %{"status" => "waiting"})

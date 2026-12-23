@@ -59,6 +59,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
       conn: conn
     } do
       ctx = tree!(:person)
+      passing!(ctx.route)
       next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
       {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: unquote(role))
 
@@ -80,6 +81,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
 
   test "a role given while the dialog is open changes nothing for the next task", %{conn: conn} do
     ctx = tree!(:person)
+    passing!(ctx.route)
     next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
     lv = root_page(conn, ctx)
     done(lv, ctx.mine)
@@ -101,6 +103,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
   # decide about it.
   test "control: a member's dialog offers the next task's picker", %{conn: conn} do
     ctx = tree!(:person)
+    passing!(ctx.route)
     next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
     made_by!(ctx.mine, ctx.other)
     {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
@@ -116,6 +119,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
     describe "assigned by #{kind}, a task from the root page" do
       setup do
         ctx = tree!(unquote(kind))
+        passing!(ctx.route)
         next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
         other_waiting = task!(ctx.block, "Unrelated", [], %{"status" => "waiting"})
         Map.merge(ctx, %{next: next, unrelated: other_waiting})
@@ -212,6 +216,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
     describe "assigned by #{kind}, the last task of a block" do
       setup do
         ctx = tree!(unquote(kind))
+        passing!(ctx.route)
 
         for row <- [ctx.others, ctx.nobody] do
           {:ok, _} = Projects.update_assignment_status(row, %{status: "done"})
@@ -243,6 +248,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
 
   test "a right lost while the dialog is open: the row goes on as the turn passes", %{conn: conn} do
     ctx = tree!(:person)
+    passing!(ctx.route)
     next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
     {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
     lv = root_page(conn, ctx)

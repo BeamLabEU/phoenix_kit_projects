@@ -757,6 +757,16 @@ defmodule PhoenixKitProjects do
             label: gettext_noop("Assignees can open and work their tasks"),
             default: false,
             requires: []
+          },
+          # The turn passes on by itself: a Done releases what waited on it
+          # and a block whose turn has come is entered (`Handoffs`). Off by
+          # default and not in "Full"; it acts on everything below a project
+          # that turns it on. Separate from who may open the tree.
+          %{
+            key: "turn_passing",
+            label: gettext_noop("The next step opens by itself"),
+            default: false,
+            requires: ["dependencies"]
           }
         ],
         # Hours: the work ledger read back — who worked, on what, when —

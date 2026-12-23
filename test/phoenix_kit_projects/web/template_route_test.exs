@@ -69,7 +69,11 @@ defmodule PhoenixKitProjects.Web.TemplateRouteTest do
   defp route(flag) do
     who = workers()
     template = fixture_template()
-    if flag, do: flag!(template)
+
+    if flag do
+      flag!(template)
+      passing!(template)
+    end
 
     {contract, contract_link} = block!(template, "Contract")
     survey = step!(contract, "survey", who)
@@ -211,6 +215,7 @@ defmodule PhoenixKitProjects.Web.TemplateRouteTest do
     who = workers()
     template = fixture_template()
     flag!(template)
+    passing!(template)
 
     {one, one_link} = block!(template, "One")
     step!(one, "survey", who)

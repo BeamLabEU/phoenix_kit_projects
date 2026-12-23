@@ -101,6 +101,12 @@ defmodule PhoenixKitProjects.AssigneeFixtures do
     project
   end
 
+  @doc "Turns turn passing (`turn_passing`) on or off for `project`."
+  def passing!(project, on? \\ true) do
+    {:ok, project} = Features.set_flags(project, %{"turn_passing" => on?})
+    project
+  end
+
   @doc "The whole tree of the moduledoc."
   def tree!(kind, opts \\ []) do
     PhoenixKitProjects.Extensions.Registry.refresh()

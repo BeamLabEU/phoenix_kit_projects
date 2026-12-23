@@ -1731,9 +1731,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # project would hand its rights to a project that may restrict them.
     project = next_up_project(socket, a.project_uuid)
     # A step of a block open on this page hands the turn on inside the
-    # block: under the flag its dialog names what the block's own page would.
+    # block: where the turn passes, its dialog names what the block's own page would.
     inside? =
-      a.project_uuid != socket.assigns.project.uuid and Authz.assignee_access?(project)
+      a.project_uuid != socket.assigns.project.uuid and Handoffs.passes?(project)
 
     rows =
       if inside? do
@@ -1761,11 +1761,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # A block row the turn itself takes into where it passes: there is nothing
   # to keep idle and nothing to answer.
   defp turn_block?(%Assignment{child_project_uuid: child, status: "todo"}) when is_binary(child),
-    do: Authz.assignee_access?(child)
+    do: Handoffs.passes?(child)
 
   defp turn_block?(%Assignment{child_project_uuid: child, status: "waiting"} = row)
        when is_binary(child),
-       do: Authz.assignee_access?(row.project_uuid)
+       do: Handoffs.passes?(row.project_uuid)
 
   defp turn_block?(_row), do: false
 
@@ -1824,10 +1824,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   # Rows that are not this viewer's to decide about, and start all the same
-  # (`Handoffs`, under `assignee_access`): never said to be kept idle.
+  # (`Handoffs`, where the turn passes): never said to be kept idle.
   defp put_passing(next_up, project, mode, a, rows) do
     passing =
-      if mode in [:complete, :subproject] and Authz.assignee_access?(project) do
+      if mode in [:complete, :subproject] and Handoffs.passes?(project) do
         others = Enum.filter(rows, &(get_in(next_up.can, [&1.uuid, :release]) != true))
 
         # A sub-project that finished by itself is done already.
@@ -2318,7 +2318,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           row.uuid in may or may_comment_next_up?(socket, scope, project, row),
           do: row.uuid
 
-    passes? = Authz.assignee_access?(project)
+    passes? = Handoffs.passes?(project)
 
     goes_on =
       for row <- rows, turn_block?(row) or (passes? and row.uuid not in may), do: row.uuid
@@ -4753,13 +4753,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp offered_rows(uuids),
     do: uuids |> fresh_next_up_rows() |> Enum.reject(&turn_block?/1)
 
-  # Under `assignee_access` a question its viewer could not confirm would
+  # Where the turn passes, a question its viewer could not confirm would
   # only hold the rows back: not asked, so they go on.
   defp may_answer?(socket, project, link) do
     scope = socket.assigns[:phoenix_kit_current_scope]
 
     Authz.can?(scope, project, :view) and
-      (not Authz.assignee_access?(project) or Authz.can?(scope, project, :update_status, link))
+      (not Handoffs.passes?(project) or Authz.can?(scope, project, :update_status, link))
   end
 
   defp next_up_project(socket, project_uuid) do

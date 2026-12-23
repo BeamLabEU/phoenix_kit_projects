@@ -11804,3 +11804,8 @@ msgstr "Les projets dont vous êtes membre ou dans lesquels vous avez une tâche
 #, elixir-autogen, elixir-format
 msgid "You have no projects yet."
 msgstr "Vous n’avez pas encore de projet."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "The next step opens by itself"
+msgstr "L’étape suivante s’ouvre d’elle-même"

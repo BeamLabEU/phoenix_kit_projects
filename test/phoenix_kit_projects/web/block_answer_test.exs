@@ -57,6 +57,7 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
     [a, b] = for n <- ~w(a b), do: person!(user!(n))
     route = fixture_project(%{"start_mode" => "immediate"})
     flag!(route)
+    passing!(route)
     {one, one_link} = block!(route, "One")
     x = step!(one, "x", a)
     {two, two_link} = block!(route, "Two")

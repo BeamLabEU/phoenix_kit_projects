@@ -119,7 +119,7 @@ defmodule PhoenixKitProjects.Handoffs do
 
   # ── Into a block, and on to the next step ───────────────────────────
   #
-  # Under `assignee_access` the people in a block cannot release its steps,
+  # Under `turn_passing` the people in a block cannot release its steps,
   # so the turn enters the block for them: the steps nothing stands before
   # are released, in the blocks inside it too, and their people told. Two
   # ways in. The block's row BECOMES READY, its last predecessor closed
@@ -163,7 +163,7 @@ defmodule PhoenixKitProjects.Handoffs do
 
   @doc """
   Runs `fun` and returns `{result, held}`: the blocks and waiting rows under
-  `assignee_access` whose turn came while it ran, none of them entered or
+  `turn_passing` whose turn came while it ran, none of them entered or
   released yet. A page wraps the step in it, leaves to its dialog the rows
   that dialog asks about and enters the rest at once (`enter/1`). Outside a
   wrapper it happens straight away.
@@ -321,7 +321,7 @@ defmodule PhoenixKitProjects.Handoffs do
   # The waiting rows this one was the last to hold up: released at once, or
   # handed to the page that is there to ask about them.
   defp pass_on({%{to: "done", uuid: uuid, project_uuid: project_uuid}, _cause}) do
-    if AssigneeAccess.flagged?(project_uuid) do
+    if passes?(project_uuid) do
       shape = load(project_uuid)
 
       rows =
@@ -392,7 +392,7 @@ defmodule PhoenixKitProjects.Handoffs do
   # of the block around it. The flag is asked of the block itself: it may
   # sit on it or above.
   defp open_block(link_uuid, child, outer_note) do
-    if AssigneeAccess.flagged?(child) do
+    if passes?(child) do
       note = get_in(Process.get(@overrides) || %{}, [link_uuid, :note])
       release_first(child, if(note in [nil, ""], do: outer_note, else: note))
     end
@@ -445,6 +445,10 @@ defmodule PhoenixKitProjects.Handoffs do
       )
     end
   end
+
+  @doc "Whether `turn_passing` acts on `project`: on there or above. A failed read answers no."
+  @spec passes?(map() | binary() | nil) :: boolean()
+  def passes?(project), do: AssigneeAccess.acting(project, "turn_passing") == :on
 
   @doc "Whether the row was let go or put back once: a Done does not release it again."
   @spec moved_before?(binary()) :: boolean()

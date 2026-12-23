@@ -62,6 +62,11 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
     %{user: user.uuid, person: person.uuid}
   end
 
+  # Someone with the `projects` permission: their notices lead to the admin
+  # page, not to My Projects.
+  defp with_admin_page!(%{user: uuid}),
+    do: PhoenixKitProjects.Test.Access.grant_projects!(Auth.get_user(uuid))
+
   defp task!(project, title, assignee) do
     {:ok, %{assignment: a}} =
       Projects.create_task_with_assignment(
@@ -250,6 +255,7 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
   test "a person's note and a new direction tell the task's people; an agent's note does not",
        ctx do
     %{alice: alice, bob: bob} = ctx.people
+    with_admin_page!(bob)
     a = task!(ctx.project, "Drawings", %{"assigned_person_uuid" => bob.person})
 
     {:ok, fields} = TaskNotes.validate(%{"summary" => "Use the 18 mm board"}, "redirect")
@@ -281,6 +287,7 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
 
   test "a person mentioned from the comments box is told once — by the comment's notice", ctx do
     %{alice: alice, bob: bob, carl: carl} = ctx.people
+    with_admin_page!(carl)
     {:ok, _} = PhoenixKit.Settings.update_setting("mentions_enabled", "true")
     on_exit(fn -> PhoenixKit.Settings.update_setting("mentions_enabled", "false") end)
     a = task!(ctx.project, "Worktop", %{"assigned_person_uuid" => bob.person})
@@ -316,6 +323,7 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
 
   test "a project comment's notice opens the project's Comments tab on the comment", ctx do
     %{alice: alice, carl: carl} = ctx.people
+    with_admin_page!(carl)
     {:ok, _} = PhoenixKit.Settings.update_setting("mentions_enabled", "true")
     on_exit(fn -> PhoenixKit.Settings.update_setting("mentions_enabled", "false") end)
     {:ok, token} = Token.to_string(:user, "user", carl.user, "Carl")

@@ -314,6 +314,9 @@ defmodule PhoenixKitProjects.Features do
     # The people on a task may open the project's tree and work their own
     # tasks (`AssigneeAccess`); acts on the projects below, too.
     :assignee_access,
+    # A Done releases what waited and enters the next block (`Handoffs`);
+    # acts on the projects below, too.
+    :turn_passing,
     # The Discussions extension's two tabs: the project's own thread and
     # every comment on its tasks.
     :project_comments,
@@ -330,7 +333,8 @@ defmodule PhoenixKitProjects.Features do
     :billable,
     :strict_order,
     :conditions,
-    :assignee_access
+    :assignee_access,
+    :turn_passing
   ]
 
   @doc """
@@ -539,7 +543,8 @@ defmodule PhoenixKitProjects.Features do
           "billable" => false,
           "strict_order" => false,
           "conditions" => false,
-          "assignee_access" => false
+          "assignee_access" => false,
+          "turn_passing" => false
         }
       },
       %{
@@ -588,6 +593,7 @@ defmodule PhoenixKitProjects.Features do
           "billable" => false,
           "strict_order" => false,
           "assignee_access" => false,
+          "turn_passing" => false,
           "project_comments" => false,
           "all_comments" => true,
           "portal_submit" => false,

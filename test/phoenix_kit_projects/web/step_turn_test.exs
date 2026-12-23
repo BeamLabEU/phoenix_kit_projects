@@ -31,7 +31,12 @@ defmodule PhoenixKitProjects.Web.StepTurnTest do
     user!("first")
     [a, b, c] = for n <- ~w(a b c), do: person!(user!(n))
     root = fixture_project(%{"start_mode" => "immediate"})
-    if Map.get(context, :flag, true), do: flag!(root)
+
+    if Map.get(context, :flag, true) do
+      flag!(root)
+      passing!(root)
+    end
+
     {block, link} = subproject!(root, "A")
     s1 = step!(block, "s1", a, "todo")
     s2 = block |> step!("s2", b, "waiting") |> after!(s1)

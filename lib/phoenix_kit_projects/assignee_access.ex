@@ -68,10 +68,21 @@ defmodule PhoenixKitProjects.AssigneeAccess do
   and must go on holding it when the flag cannot be read.
   """
   @spec state(map() | binary() | nil) :: :on | :off | :unknown
-  def state(project) do
+  def state(project), do: acting(project, @flag)
+
+  @doc """
+  Whether `flag` acts on `project` the way these flags do: on there or on a
+  project above it, never past a template. `state/1` for any such flag.
+  """
+  @spec acting(map() | binary() | nil, String.t()) :: :on | :off | :unknown
+  def acting(project, flag) do
     case uuid_of(project) do
-      nil -> :off
-      uuid -> if uuid |> line() |> anchor_in(), do: :on, else: :off
+      nil ->
+        :off
+
+      uuid ->
+        line = line(uuid)
+        if topmost(line, Features.on_many(line, flag)), do: :on, else: :off
     end
   rescue
     e -> failed(e, :unknown)
