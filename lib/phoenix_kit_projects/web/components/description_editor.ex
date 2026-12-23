@@ -379,7 +379,7 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
   @doc "A mention context as the search takes it: a JSON string decoded."
   @spec decode_context(term()) :: map() | nil
   def decode_context(json) when is_binary(json) do
-    case Jason.decode(json) do
+    case JSON.decode(json) do
       {:ok, %{} = map} -> map
       _ -> nil
     end

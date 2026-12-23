@@ -38,10 +38,10 @@ defmodule PhoenixKitProjects.Web.ApiKeyGrantsTest do
 
   defp post_json(conn, path, body, headers \\ []) do
     Enum.reduce(headers, conn, fn {k, v}, c -> put_req_header(c, k, v) end)
-    |> post(path, Jason.encode!(body))
+    |> post(path, JSON.encode!(body))
   end
 
-  defp patch_json(conn, path, body), do: patch(conn, path, Jason.encode!(body))
+  defp patch_json(conn, path, body), do: patch(conn, path, JSON.encode!(body))
 
   defp grid(preset) do
     {_k, _l, grid} = Enum.find(ApiAccess.presets(), fn {k, _l, _g} -> k == preset end)

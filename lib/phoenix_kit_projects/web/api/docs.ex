@@ -2037,7 +2037,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
                   {p.name, %{type: schema_type(p.type), description: p.doc}}
                 end)
             },
-            example: e.example && Jason.decode!(e.example)
+            example: e.example && JSON.decode!(e.example)
           }
         }
       })

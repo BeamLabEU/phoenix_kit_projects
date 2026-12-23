@@ -3366,7 +3366,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
   # What a `#` in this form offers: the project's own records and its
   # sub-projects' (`ResourceLinks.search_resources/2` narrows by it).
-  defp mention_context(%{uuid: uuid}) when is_binary(uuid), do: Jason.encode!(%{project: uuid})
+  defp mention_context(%{uuid: uuid}) when is_binary(uuid), do: JSON.encode!(%{project: uuid})
   defp mention_context(_), do: nil
 
   # Indexes the @ and # mentions in a saved description and delivers the

@@ -2299,7 +2299,7 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
   # smaller loss than a rolled-back project.
   # A `#` in the project's own description offers the project's records
   # and its sub-projects' — nothing on a new project, which has none yet.
-  defp mention_context(%{uuid: uuid}) when is_binary(uuid), do: Jason.encode!(%{project: uuid})
+  defp mention_context(%{uuid: uuid}) when is_binary(uuid), do: JSON.encode!(%{project: uuid})
   defp mention_context(_), do: nil
 
   defp sync_mentions(socket, project) do

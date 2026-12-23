@@ -960,7 +960,7 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
     <div
       id={"pkp-keep-stack-#{topic_suffix(@host_topic)}"}
       phx-hook="PkpKeepStack"
-      data-frames={Jason.encode!(Enum.map(@modal_stack, & &1.restore_token))}
+      data-frames={JSON.encode!(Enum.map(@modal_stack, & &1.restore_token))}
       hidden
     >
     </div>

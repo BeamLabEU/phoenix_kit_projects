@@ -226,7 +226,7 @@ defmodule PhoenixKitProjects.Web.ApiDescriptionImagesTest do
 
     ctx.conn
     |> api(ctx.owner_token)
-    |> patch("#{@base}/tasks/#{ctx.a.uuid}", Jason.encode!(%{description: task["description"]}))
+    |> patch("#{@base}/tasks/#{ctx.a.uuid}", JSON.encode!(%{description: task["description"]}))
     |> json_response(200)
 
     assert Projects.get_assignment(ctx.a.uuid).description ==

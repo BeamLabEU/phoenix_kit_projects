@@ -150,7 +150,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowDrawerTest do
     forged = Ecto.UUID.generate()
 
     session =
-      Jason.encode!(%{
+      JSON.encode!(%{
         "live_action" => "new",
         "project_id" => p.uuid,
         "current_user_uuid" => forged,

@@ -202,7 +202,7 @@ defmodule PhoenixKitProjects.Web.OutlineList do
 
         %{
           open:
-            Jason.encode!(%{
+            JSON.encode!(%{
               lv: Atom.to_string(lv),
               session: WebHelpers.encode_emit_session(session, __MODULE__, lv)
             })
@@ -1105,7 +1105,7 @@ defmodule PhoenixKitProjects.Web.OutlineList do
       phx-hook="PkpOutline"
       phx-update="ignore"
       class="rounded-box border border-base-200 bg-base-100 px-2 py-1"
-      data-lines={Jason.encode!(@lines)}
+      data-lines={JSON.encode!(@lines)}
       data-can-edit={if @can.edit, do: "1", else: "0"}
       data-can-tick={if @can.tick, do: "1", else: "0"}
       data-can-nest={if Map.get(@can, :nest, true), do: "1", else: "0"}
