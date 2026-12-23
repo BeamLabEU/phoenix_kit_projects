@@ -741,7 +741,8 @@ defmodule PhoenixKitProjects do
           },
           # The conditions of a task: what is ticked before it starts and
           # before it is closed. Off, none can be added; the ones a task has
-          # are shown, ticked, removed and enforced all the same.
+          # are shown, ticked, removed and enforced all the same. It acts on
+          # everything below a project that turns it on.
           %{
             key: "conditions",
             label: gettext_noop("Conditions on tasks"),

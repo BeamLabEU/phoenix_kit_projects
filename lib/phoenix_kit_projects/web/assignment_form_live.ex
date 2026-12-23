@@ -41,6 +41,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
   alias PhoenixKitProjects.{
     Activity,
+    AssigneeAccess,
     Attachments,
     Authz,
     Checks,
@@ -469,9 +470,10 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     )
   end
 
-  # The project's `conditions` flag, as stored now.
+  # The `conditions` flag as stored now: the project's own (a template's
+  # only way to have it), or on above it, as `assignee_access` acts.
   defp may_add_checks?(%{assigns: %{project: %{uuid: uuid}}}),
-    do: Features.on?(uuid, "conditions")
+    do: Features.on?(uuid, "conditions") or AssigneeAccess.acting(uuid, "conditions") == :on
 
   defp may_add_checks?(_socket), do: false
 

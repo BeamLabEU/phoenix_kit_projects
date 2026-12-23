@@ -129,6 +129,62 @@ defmodule PhoenixKitProjects.Web.ConditionsFlagTest do
     end
   end
 
+  describe "a block inside a project" do
+    setup ctx do
+      {:ok, %{child_project: block}} =
+        Projects.create_subproject(ctx.project.uuid, %{
+          "name" => "Block #{System.unique_integer([:positive])}",
+          "start_mode" => "immediate"
+        })
+
+      {:ok, block: block, a: task!(block, [])}
+    end
+
+    defp block_edit(ctx),
+      do: live(ctx.conn, "/en/admin/projects/#{ctx.block.uuid}/assignments/#{ctx.a.uuid}/edit")
+
+    test "takes the flag from above: the add box and the event work", ctx do
+      on!(ctx.project)
+      {:ok, view, _} = block_edit(ctx)
+
+      assert has_element?(view, "[id^=check-add-form-]")
+      render_submit(view, "check_add", %{"phase" => "start", "title" => "Keys"})
+      view |> form("#assignment-form") |> render_submit()
+
+      assert titles(ctx.a) == ["Keys"]
+    end
+
+    test "off everywhere: both are refused", ctx do
+      {:ok, view, _} = block_edit(ctx)
+
+      refute has_element?(view, "[id^=check-add-form-]")
+      render_submit(view, "check_add", %{"phase" => "start", "title" => "Keys"})
+      view |> form("#assignment-form") |> render_submit()
+
+      assert titles(ctx.a) == []
+    end
+
+    test "its own switch does not reach the project above", ctx do
+      on!(ctx.block)
+      a = task!(ctx.project, [])
+      {:ok, view, _} = edit(ctx, a)
+
+      refute has_element?(view, "[id^=check-add-form-]")
+    end
+  end
+
+  describe "a template" do
+    test "takes its own switch", ctx do
+      template = on!(fixture_template())
+      a = task!(template, [])
+
+      {:ok, view, _} =
+        live(ctx.conn, "/en/admin/projects/#{template.uuid}/assignments/#{a.uuid}/edit")
+
+      assert has_element?(view, "[id^=check-add-form-]")
+    end
+  end
+
   describe "the library task's form follows the site default" do
     test "off: nothing to add", ctx do
       {:ok, view, _} = live(ctx.conn, "/en/admin/projects/tasks/new")
