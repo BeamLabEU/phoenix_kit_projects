@@ -1355,9 +1355,8 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     end
   end
 
-  # V31 — conditions on a step (the owner, 2026-12-16: ticks "before it
-  # starts" and "before it is closed", ticked by a person, remembered with
-  # who and when). A row of its own per condition, not a list on the task:
+  # V31 — conditions on a step: ticks "before it starts" and "before it is
+  # closed", ticked by a person, remembered with who and when. A row of its own per condition, not a list on the task:
   # two people tick two conditions of one task at once, and each keeps its
   # own "who and when". `checked_by_*` name a person or an API key and are
   # not foreign keys on purpose — the same as `started_by_uuid` (V19): the
