@@ -565,7 +565,7 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp field_label("priority"), do: gettext("Priority")
   defp field_label("progress_pct"), do: gettext("Progress")
   defp field_label("repeat_rule"), do: gettext("Repeats")
-  defp field_label("counts_weekends"), do: gettext("Count weekends in schedule")
+  defp field_label("counts_weekends"), do: gettext("Count weekends")
   defp field_label("start_mode"), do: gettext("Start")
   defp field_label("scheduled_start_date"), do: gettext("Start date")
   defp field_label("external_url"), do: gettext("Link")
