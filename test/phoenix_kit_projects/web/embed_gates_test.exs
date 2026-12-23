@@ -311,11 +311,9 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       {:ok, view, _} = embed(conn, ctx, W.ProjectCalendarLive, %{"id" => ctx.other.uuid})
 
       {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
-      tell(view, ctx.other)
       assert_unanswered(view, "toggle_unassigned", %{})
 
       add_viewer!(ctx)
-      tell(view, ctx.other)
 
       refute unanswered?(view, "toggle_unassigned", %{})
       refute :sys.get_state(view.pid).socket.assigns.flash["error"]
@@ -333,7 +331,6 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
         })
 
       {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
-      tell(view, ctx.other)
       assert :sys.get_state(view.pid).socket.assigns.not_found?
       assert_unanswered(view, "toggle_desc", %{})
 
@@ -343,7 +340,6 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       assert_receive {:projects, :closed, _}
 
       add_viewer!(ctx)
-      tell(view, ctx.other)
 
       refute :sys.get_state(view.pid).socket.assigns.not_found?
       refute unanswered?(view, "toggle_desc", %{})

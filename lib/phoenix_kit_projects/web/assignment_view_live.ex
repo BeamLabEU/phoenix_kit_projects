@@ -742,7 +742,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
              :dependency_removed,
              :project_updated,
              :project_labels_changed,
-             :work_logged
+             :work_logged,
+             :project_members_changed,
+             :project_grants_changed
            ] do
     {:noreply, reload(socket)}
   end
