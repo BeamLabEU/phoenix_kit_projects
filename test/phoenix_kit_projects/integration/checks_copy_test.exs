@@ -14,6 +14,8 @@ defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
   setup do
     project = fixture_project()
     {:ok, _} = Projects.start_project(project)
+    # Every copy here is made with adding switched off.
+    refute PhoenixKitProjects.Features.on?(project, "conditions")
     %{project: project}
   end
 

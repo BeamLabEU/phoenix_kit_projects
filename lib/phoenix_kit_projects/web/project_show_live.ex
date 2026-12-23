@@ -534,7 +534,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # the row is ringed, the lens widens if it was hiding the row, the URL's
   # `#task-<uuid>` scrolls to it, and the page's drawer opens the task
   # (`popup_open/1`). A uuid that is not a row of this project is ignored.
-  defp focus_task(socket, ref) when is_binary(ref) do
+  defp focus_task(%{assigns: %{project: %Project{}}} = socket, ref) when is_binary(ref) do
     case find_task(socket.assigns.assignments, ref, socket.assigns.project) do
       nil ->
         socket
@@ -4753,13 +4753,15 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp offered_rows(uuids),
     do: uuids |> fresh_next_up_rows() |> Enum.reject(&turn_block?/1)
 
-  # Where the turn passes, a question its viewer could not confirm would
-  # only hold the rows back: not asked, so they go on.
+  # Where the turn passes or assignees are let in, a question its viewer
+  # could not confirm is not asked: where it passes the rows go on, else
+  # they wait as they are.
   defp may_answer?(socket, project, link) do
     scope = socket.assigns[:phoenix_kit_current_scope]
+    asked? = not (Handoffs.passes?(project) or Authz.assignee_access?(project))
 
     Authz.can?(scope, project, :view) and
-      (not Handoffs.passes?(project) or Authz.can?(scope, project, :update_status, link))
+      (asked? or Authz.can?(scope, project, :update_status, link))
   end
 
   defp next_up_project(socket, project_uuid) do

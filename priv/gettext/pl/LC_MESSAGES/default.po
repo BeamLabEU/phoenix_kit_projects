@@ -11852,7 +11852,7 @@ msgstr "Warunki w zadaniach"
 #: lib/phoenix_kit_projects/web/member_projects_live.ex
 #, elixir-autogen, elixir-format
 msgid "assignee"
-msgstr "wykonawca"
+msgstr "przypisana osoba"
 
 #: lib/phoenix_kit_projects/web/member_projects_live.ex
 #, elixir-autogen, elixir-format

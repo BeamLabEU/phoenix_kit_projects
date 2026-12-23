@@ -35,6 +35,9 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
     {two, two_link} = block!(root, "Two")
     c = step!(two, "c", ctx)
     after!(two_link, one_link)
+    # A block copied from a template: born "can be started", not waiting.
+    {copied, copied_link} = subproject!(root, "Copied")
+    d = step!(copied, "d", ctx)
 
     %{
       root: root,
@@ -47,7 +50,9 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
         site: site_link,
         s: s,
         two: two_link,
-        c: c
+        c: c,
+        copied: copied_link,
+        d: d
       }
     }
   end
@@ -78,7 +83,9 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
     site: "todo",
     s: "todo",
     two: "waiting",
-    c: "waiting"
+    c: "waiting",
+    copied: "todo",
+    d: "todo"
   }
 
   defp notices, do: Repo.all(from(e in Entry, where: not is_nil(e.target_uuid), select: e.action))

@@ -120,6 +120,21 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
       assert Projects.get_assignment(ctx.sub_inherits.uuid).status == "done"
     end
 
+    test "with a task named, its row is the focused one", %{conn: conn} do
+      ctx = tree!(:person)
+
+      {:ok, view, _} =
+        page(ctx, conn, "?open=#{ctx.block.uuid}&task=#{ctx.sub_inherits.uuid}")
+
+      [show] = opened(view)
+
+      assert has_element?(show, "#task-#{ctx.sub_inherits.uuid} .pkp-focus-ring") or
+               has_element?(show, "#task-#{ctx.sub_inherits.uuid}.pkp-focus-ring") or
+               has_element?(show, ".pkp-focus-ring", "Sub inherits")
+
+      refute has_element?(show, ".pkp-focus-ring", "Others")
+    end
+
     test "the page inside does not open what is above the tree", %{conn: conn} do
       ctx = tree!(:person)
 

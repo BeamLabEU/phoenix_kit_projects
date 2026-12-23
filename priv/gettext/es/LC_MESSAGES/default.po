@@ -11788,7 +11788,7 @@ msgstr "Condiciones en las tareas"
 #: lib/phoenix_kit_projects/web/member_projects_live.ex
 #, elixir-autogen, elixir-format
 msgid "assignee"
-msgstr "asignado"
+msgstr "responsable"
 
 #: lib/phoenix_kit_projects/web/member_projects_live.ex
 #, elixir-autogen, elixir-format
