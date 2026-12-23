@@ -7554,9 +7554,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           id={"project-task-links-#{@project.uuid}"}
           class={["relative", @fx.dependencies and @link_pairs != [] && "pl-8 pkp-links-gutter"]}
           phx-hook={if @fx.dependencies, do: "PkpLinks"}
-          data-links={Jason.encode!(@link_pairs)}
+          data-links={JSON.encode!(@link_pairs)}
           data-labels={
-            Jason.encode!(%{
+            JSON.encode!(%{
               before: gettext("Waits on"),
               after: gettext("Unlocks"),
               earlier: gettext("Earlier"),

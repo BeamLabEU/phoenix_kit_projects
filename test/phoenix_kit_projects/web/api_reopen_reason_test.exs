@@ -56,7 +56,7 @@ defmodule PhoenixKitProjects.Web.ApiReopenReasonTest do
     conn
     |> put_req_header("authorization", "Bearer #{token}")
     |> put_req_header("content-type", "application/json")
-    |> post("#{@base}/tasks/#{uuid}/reopen", Jason.encode!(body))
+    |> post("#{@base}/tasks/#{uuid}/reopen", JSON.encode!(body))
   end
 
   defp reason_comments(uuid) do

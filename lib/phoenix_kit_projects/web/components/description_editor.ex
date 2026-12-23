@@ -289,7 +289,7 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
          own JS with no option to drop it or translate it (the
          walk-through, 2026-10-31). --%>
     <%!-- Leaf renders an inline <style> and <script> of its own: both nonces,
-         for a host's nonce policy (`Web.CSP`). Core's floor (3.12) admits
+         for a host's nonce policy (`Web.CSP`). Core's floor (3.13) admits
          only Leaf 0.15+, which takes both. --%>
     <%!-- Leaf 0.15's slash menu is off: it offers task lists, callouts,
          video and super/subscript, which `RichText` (the page's reader)
@@ -379,7 +379,7 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
   @doc "A mention context as the search takes it: a JSON string decoded."
   @spec decode_context(term()) :: map() | nil
   def decode_context(json) when is_binary(json) do
-    case Jason.decode(json) do
+    case JSON.decode(json) do
       {:ok, %{} = map} -> map
       _ -> nil
     end

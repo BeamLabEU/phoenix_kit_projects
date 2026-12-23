@@ -249,7 +249,7 @@ defmodule PhoenixKitProjects.Web.Helpers do
   Render-time JSON encoding of an emit-target session for the
   `phx-value-session` attribute on an `open_embed` button.
 
-  Wrapped (non-bang `Jason.encode/1`) so a caller passing a struct or
+  Wrapped (an encoding error is caught) so a caller passing a struct or
   atom value never crashes the whole view at render time — `<.smart_link>`
   / `<.smart_menu_link>` are the canonical navigation primitives and a
   single bad payload would take down every button rendered on the page.
@@ -264,20 +264,17 @@ defmodule PhoenixKitProjects.Web.Helpers do
   """
   @spec encode_emit_session(term(), module(), module()) :: String.t()
   def encode_emit_session(session_overrides, source, target_lv) do
-    case Jason.encode(session_overrides) do
-      {:ok, json} ->
-        json
+    JSON.encode!(session_overrides)
+  rescue
+    reason in [ErlangError, Protocol.UndefinedError] ->
+      Logger.warning(
+        "[phoenix_kit_projects] #{inspect(source)} session encode failed for " <>
+          "#{inspect(target_lv)}: #{inspect(reason)} " <>
+          "(session=#{inspect(session_overrides)}). " <>
+          "Falling back to empty session — target LV will fail-closed."
+      )
 
-      {:error, reason} ->
-        Logger.warning(
-          "[phoenix_kit_projects] #{inspect(source)} session encode failed for " <>
-            "#{inspect(target_lv)}: #{inspect(reason)} " <>
-            "(session=#{inspect(session_overrides)}). " <>
-            "Falling back to empty session — target LV will fail-closed."
-        )
-
-        "{}"
-    end
+      "{}"
   end
 
   @doc """
@@ -1147,7 +1144,7 @@ defmodule PhoenixKitProjects.Web.Helpers do
   def decode_session(""), do: {:ok, %{}}
 
   def decode_session(json) when is_binary(json) do
-    case Jason.decode(json) do
+    case JSON.decode(json) do
       {:ok, map} when is_map(map) -> {:ok, map}
       _ -> :error
     end

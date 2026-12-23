@@ -61,7 +61,7 @@ defmodule PhoenixKitProjects.Web.OutlineListTest do
       assert html =~ ~s(phx-hook="PkpOutline")
       assert html =~ ~s(data-can-edit="1")
       [json] = Regex.run(~r/data-lines="([^"]*)"/, html, capture: :all_but_first)
-      lines = json |> String.replace("&quot;", "\"") |> Jason.decode!()
+      lines = json |> String.replace("&quot;", "\"") |> JSON.decode!()
       assert Enum.map(lines, &{&1["text"], &1["depth"]}) == [{"Milk", 0}, {"Oat", 1}]
       # The filter and sort strip has nothing to act on.
       refute html =~ ~s(phx-change="list_sort")

@@ -50,7 +50,7 @@ defmodule PhoenixKitProjects.TaskAssigneeApiTest do
   defp create(conn, body) do
     conn
     |> put_req_header("idempotency-key", Ecto.UUID.generate())
-    |> post("#{@base}/tasks", Jason.encode!(body))
+    |> post("#{@base}/tasks", JSON.encode!(body))
   end
 
   defp task(project, title, attrs \\ %{}) do
@@ -95,16 +95,16 @@ defmodule PhoenixKitProjects.TaskAssigneeApiTest do
       assert assignee == %{"kind" => "person", "uuid" => me.person.uuid, "name" => "Max Me"}
 
       resp =
-        patch(conn, "#{@base}/tasks/#{uuid}", Jason.encode!(%{assignee: colleague.person.uuid}))
+        patch(conn, "#{@base}/tasks/#{uuid}", JSON.encode!(%{assignee: colleague.person.uuid}))
 
       assert json_response(resp, 200)["task"]["assignee"]["name"] == "Cora Colleague"
 
-      resp = patch(conn, "#{@base}/tasks/#{uuid}", Jason.encode!(%{assignee: nil}))
+      resp = patch(conn, "#{@base}/tasks/#{uuid}", JSON.encode!(%{assignee: nil}))
       assert json_response(resp, 200)["task"]["assignee"] == nil
 
       # a PATCH that does not mention it leaves it alone
-      _ = patch(conn, "#{@base}/tasks/#{uuid}", Jason.encode!(%{assignee: "me"}))
-      resp = patch(conn, "#{@base}/tasks/#{uuid}", Jason.encode!(%{waiting_on: "the client"}))
+      _ = patch(conn, "#{@base}/tasks/#{uuid}", JSON.encode!(%{assignee: "me"}))
+      resp = patch(conn, "#{@base}/tasks/#{uuid}", JSON.encode!(%{waiting_on: "the client"}))
       assert json_response(resp, 200)["task"]["assignee"]["uuid"] == me.person.uuid
     end
 
@@ -136,19 +136,19 @@ defmodule PhoenixKitProjects.TaskAssigneeApiTest do
              )
 
       # `assignee` makes one the whole list again
-      resp = patch(conn, "#{@base}/tasks/#{uuid}", Jason.encode!(%{assignee: "me"}))
+      resp = patch(conn, "#{@base}/tasks/#{uuid}", JSON.encode!(%{assignee: "me"}))
       task = json_response(resp, 200)["task"]
       assert task["assignee"]["uuid"] == me.person.uuid
       assert length(task["assignees"]) == 1
 
-      resp = patch(conn, "#{@base}/tasks/#{uuid}", Jason.encode!(%{assignees: []}))
+      resp = patch(conn, "#{@base}/tasks/#{uuid}", JSON.encode!(%{assignees: []}))
       assert json_response(resp, 200)["task"]["assignees"] == []
 
       resp =
         patch(
           conn,
           "#{@base}/tasks/#{uuid}",
-          Jason.encode!(%{assignee: "me", assignees: ["me"]})
+          JSON.encode!(%{assignee: "me", assignees: ["me"]})
         )
 
       assert json_response(resp, 422)
@@ -164,7 +164,7 @@ defmodule PhoenixKitProjects.TaskAssigneeApiTest do
         |> put_req_header("idempotency-key", Ecto.UUID.generate())
         |> post(
           "#{@base}/subprojects",
-          Jason.encode!(%{name: "Kitchen", assignees: ["me", colleague.person.uuid]})
+          JSON.encode!(%{name: "Kitchen", assignees: ["me", colleague.person.uuid]})
         )
 
       body = json_response(resp, 201)
@@ -185,7 +185,7 @@ defmodule PhoenixKitProjects.TaskAssigneeApiTest do
         |> put_req_header("idempotency-key", Ecto.UUID.generate())
         |> post(
           "#{@base}/subprojects",
-          Jason.encode!(%{name: "Hall", assignee: "me", assignees: ["me"]})
+          JSON.encode!(%{name: "Hall", assignee: "me", assignees: ["me"]})
         )
 
       assert json_response(refused, 422)
@@ -237,7 +237,7 @@ defmodule PhoenixKitProjects.TaskAssigneeApiTest do
         |> put_req_header("idempotency-key", Ecto.UUID.generate())
         |> post(
           "#{@base}/subprojects",
-          Jason.encode!(%{name: "Pantry", assignees: ["me"]})
+          JSON.encode!(%{name: "Pantry", assignees: ["me"]})
         )
 
       row_uuid = json_response(resp, 201)["task"]["uuid"]
@@ -277,7 +277,7 @@ defmodule PhoenixKitProjects.TaskAssigneeApiTest do
         patch(
           conn,
           "#{@base}/tasks/#{uuid}",
-          Jason.encode!(%{assignee: %{department: me.dept.uuid}})
+          JSON.encode!(%{assignee: %{department: me.dept.uuid}})
         )
 
       assert json_response(resp, 200)["task"]["assignee"]["kind"] == "department"
