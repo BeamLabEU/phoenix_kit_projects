@@ -806,54 +806,17 @@ defmodule PhoenixKitProjects.Notices do
   defp link(action, subject, _meta), do: link(action, subject)
 
   # The host's own page for this notice, else `fallback` (`notice_path/2`'s
-  # contract). Asked in the reader's language, in a process of its own that
-  # is NOT linked to this one: a slow or broken host, its own linked
-  # processes included, costs the notice nothing but the wait.
+  # contract), asked in the reader's language.
   @notice_path :phoenix_kit_project_notice_path
-  @notice_path_wait 1_000
 
   defp host_link(subject, fallback, lang) do
     case Enum.filter(Registry.config_providers(), &function_exported?(&1, @notice_path, 2)) do
-      [] -> fallback
-      providers -> ask_hosts(providers, subject, fallback, lang)
-    end
-  end
+      [] ->
+        fallback
 
-  defp ask_hosts(providers, subject, fallback, lang) do
-    writer = self()
-    callers = [writer | Process.get(:"$callers", [])]
-    answer = make_ref()
-
-    {pid, monitor} =
-      spawn_monitor(fn ->
-        Process.put(:"$callers", callers)
+      providers ->
         path = RecipientLocale.in_locale(lang, fn -> first_path(providers, subject) end)
-        send(writer, {answer, path})
-      end)
-
-    receive do
-      {^answer, path} ->
-        Process.demonitor(monitor, [:flush])
         if local_path?(path), do: path, else: fallback
-
-      {:DOWN, ^monitor, :process, _, _} ->
-        fallback
-    after
-      @notice_path_wait ->
-        Process.exit(pid, :kill)
-
-        receive do
-          {:DOWN, ^monitor, :process, _, _} -> :ok
-        end
-
-        # An answer sent just before the kill must not stay in the mailbox.
-        receive do
-          {^answer, _late} -> :ok
-        after
-          0 -> :ok
-        end
-
-        fallback
     end
   end
 

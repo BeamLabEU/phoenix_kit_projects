@@ -17,9 +17,7 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
 
       case Application.get_env(:phoenix_kit_projects, :test_notice_path) do
         :raise -> raise "no"
-        :slow -> Process.sleep(2_000) && "/late"
         :locale -> "/" <> Gettext.get_locale()
-        :linked_crash -> spawn_link(fn -> exit(:boom) end) && Process.sleep(500) && "/late"
         path -> path
       end
     end
@@ -88,24 +86,17 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
     assert link(ctx, Projects.get_assignment(ctx.mine.uuid)) == "/et"
   end
 
-  test "a process the host linked that crashes does not reach the writer", ctx do
-    own = own_link(ctx)
-    answer(:linked_crash)
-    assert link(ctx, Projects.get_assignment(ctx.mine.uuid)) == own
-  end
-
   test "no provider leaves the module's link", ctx do
     assert own_link(ctx) =~ ctx.mine.uuid
     refute_received {:asked, _, _}
   end
 
-  test "nil, a raise, a slow answer and anything not a local path leave it", ctx do
+  test "nil, a raise and anything not a local path leave it", ctx do
     own = own_link(ctx)
 
     for path <- [
           nil,
           :raise,
-          :slow,
           "https://elsewhere.example/x",
           "//elsewhere.example/x",
           "/\\elsewhere.example",
