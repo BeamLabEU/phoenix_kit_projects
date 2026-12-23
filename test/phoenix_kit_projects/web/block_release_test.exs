@@ -68,8 +68,9 @@ defmodule PhoenixKitProjects.Web.BlockReleaseTest do
     {:ok, lv, _} = conn |> put_test_scope(scope) |> live("/en/admin/projects/#{ctx.route.uuid}")
     render_click(lv, "toggle_subproject", %{"uuid" => ctx.block_link.uuid})
     render_click(lv, "complete", %{"uuid" => ctx.mine.uuid})
-    render_submit(lv, "next_up_confirm", %{"uuid" => ctx.mine.uuid})
+    render_submit(lv, "next_up_confirm", %{"uuid" => ctx.mine.uuid, "done_note" => "Stone is in"})
 
+    # The block's own dialog, for whoever may answer it.
     render_submit(lv, "next_up_confirm", %{
       "uuid" => ctx.block_link.uuid,
       "notes" => %{ctx.link.uuid => "Stone is in"}

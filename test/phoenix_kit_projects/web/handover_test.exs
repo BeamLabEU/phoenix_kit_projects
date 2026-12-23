@@ -1,8 +1,8 @@
 defmodule PhoenixKitProjects.Web.HandoverTest do
   @moduledoc """
-  Someone who is here for their own tasks only closes one: what that unlocks
-  is released from the Done dialog and its people told — nothing else, and
-  nobody is added, taken off or picked.
+  Someone who is here for their own tasks only closes one: the ordinary Done
+  dialog, nothing to decide about the next person's row, which is released by
+  itself and its people told.
   """
 
   use PhoenixKitProjects.LiveCase, async: false
@@ -78,7 +78,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
     end
   end
 
-  test "a role given while the dialog is open ends the hand-over", %{conn: conn} do
+  test "a role given while the dialog is open changes nothing for the next task", %{conn: conn} do
     ctx = tree!(:person)
     next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
     lv = root_page(conn, ctx)
@@ -93,13 +93,13 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
 
     confirm(lv, ctx.mine)
 
-    assert status(next) == "waiting"
-    assert ready(ctx.other.user_uuid) == []
+    assert status(next) == "todo"
+    assert [_] = ready(ctx.other.user_uuid)
   end
 
-  # The control for "none with a button to take them off" below: the same
-  # chips, for someone who may assign.
-  test "control: a member's dialog does offer to take people off", %{conn: conn} do
+  # The control for "no picker for the next task" below: someone who may
+  # decide about it.
+  test "control: a member's dialog offers the next task's picker", %{conn: conn} do
     ctx = tree!(:person)
     next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
     made_by!(ctx.mine, ctx.other)
@@ -109,7 +109,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
     {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.block.uuid}")
     done(lv, ctx.mine)
 
-    assert has_element?(lv, "#next-up-form-#{ctx.block.uuid} [phx-click='remove']")
+    assert has_element?(lv, "#next-up-form-#{ctx.block.uuid} [phx-click='next_up_toggle_idle']")
   end
 
   for kind <- [:person, :team, :department] do
@@ -127,10 +127,10 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
         done(lv, ctx.mine)
 
         assert has_element?(lv, form(ctx))
-        assert render(lv) =~ "Next"
-        # Chips are there (someone else made the task, someone is on the
-        # next one), none with a button to take them off.
-        refute has_element?(lv, form(ctx) <> " [phx-click*='remove']")
+        assert render(lv) =~ "Starts when you confirm"
+        # Nothing to decide about the next person's task.
+        refute has_element?(lv, "#" <> ProjectShowLive.row_picker_id(ctx.next.uuid))
+        refute has_element?(lv, form(ctx) <> " [phx-click='next_up_toggle_idle']")
 
         confirm(lv, ctx.mine, %{"notes" => %{ctx.next.uuid => "The key is at the door"}})
 
@@ -144,31 +144,18 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
         assert Members.role_of(ctx.block, ctx.other.user_uuid) == nil
       end
 
-      test "may leave the row waiting", %{conn: conn} = ctx do
-        lv = root_page(conn, ctx)
-        done(lv, ctx.mine)
-        render_click(lv, "next_up_toggle_idle", %{"uuid" => ctx.next.uuid})
-        confirm(lv, ctx.mine)
-
-        assert status(ctx.mine) == "done"
-        assert status(ctx.next) == "waiting"
-        assert ready(ctx.other.user_uuid) == []
-      end
-
-      test "adds, takes off and picks nobody, and releases no row of the client's",
+      test "may not keep it waiting, pick or add anybody, or reach another row",
            %{conn: conn} = ctx do
         third = person!(user!("third"))
         lv = root_page(conn, ctx)
         done(lv, ctx.mine)
 
         picker = ProjectShowLive.row_picker_id(ctx.next.uuid)
+        send(lv.pid, {PeoplePicker, picker, {:changed, [{"person", third.uuid}]}})
+        assert render(lv) =~ "You may not assign people here."
 
-        for forged <- [[{"person", ctx.other.uuid}, {"person", third.uuid}], []] do
-          send(lv.pid, {PeoplePicker, picker, {:changed, forged}})
-          assert render(lv) =~ "You may not assign people here."
-        end
-
-        render_click(lv, "next_up_toggle_idle", %{"uuid" => ctx.unrelated.uuid})
+        for row <- [ctx.next, ctx.unrelated],
+            do: render_click(lv, "next_up_toggle_idle", %{"uuid" => row.uuid})
 
         confirm(lv, ctx.mine, %{
           "notes" => %{ctx.unrelated.uuid => "go"},
@@ -181,6 +168,20 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
         assert keys(ctx.next) == [{"person", ctx.other.uuid}]
         assert [_] = ready(ctx.other.user_uuid)
         assert ready(third.user_uuid) == []
+      end
+
+      test "a Done that would close someone else's subtask is refused at Confirm",
+           %{conn: conn} = ctx do
+        lv = root_page(conn, ctx)
+        done(lv, ctx.mine)
+
+        theirs = subtask!(ctx.mine, "Theirs", [{"person", ctx.other.uuid}])
+        confirm(lv, ctx.mine)
+
+        assert render(lv) =~ "You don&#39;t have permission to do that here."
+        assert status(ctx.mine) != "done"
+        assert status(theirs) != "done"
+        assert status(ctx.next) == "waiting"
       end
 
       test "what stopped unlocking the row since the dialog opened holds it",
@@ -226,30 +227,18 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
         Map.put(ctx, :following, Projects.get_assignment(link.uuid))
       end
 
-      test "the next block is released from the second dialog", %{conn: conn} = ctx do
+      test "the next block opens by itself, with no second dialog", %{conn: conn} = ctx do
         lv = root_page(conn, ctx)
         done(lv, ctx.mine)
         confirm(lv, ctx.mine)
 
         assert status(ctx.block_link) == "done"
-        assert status(ctx.following) == "waiting"
-        assert has_element?(lv, form(ctx))
-
-        send(
-          lv.pid,
-          {PeoplePicker, ProjectShowLive.row_picker_id(ctx.following.uuid), {:changed, []}}
-        )
-
-        assert render(lv) =~ "You may not assign people here."
-
-        confirm(lv, ctx.block_link)
-
         assert status(ctx.following) == "todo"
         assert [_] = ready(ctx.other.user_uuid)
-        refute render(lv) =~ "You don&#39;t have permission"
+        refute has_element?(lv, form(ctx))
       end
 
-      test "a confirm about the block with no dialog of the page's is refused",
+      test "a confirm about the block with no dialog of the page's writes nothing",
            %{conn: conn} = ctx do
         {:ok, _} = Projects.update_assignment_status(ctx.block_link, %{status: "done"})
 
@@ -263,7 +252,6 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
 
         confirm(lv, ctx.block_link)
 
-        assert render(lv) =~ "You don&#39;t have permission to do that here."
         assert status(ctx.following) == "waiting"
       end
     end

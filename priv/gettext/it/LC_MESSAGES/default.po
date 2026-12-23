@@ -11767,11 +11767,6 @@ msgstr "Gli assegnatari possono aprire e svolgere le proprie attività"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Short note"
-msgstr "Breve nota"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex
-#, elixir-autogen, elixir-format
 msgid "Can start next: %{tasks}"
 msgstr "Poi possono iniziare: %{tasks}"
 
@@ -11790,27 +11785,7 @@ msgstr "Lascia un’attività in attesa, avvisa o commenta"
 msgid "Only the people on this task can move it."
 msgstr "Solo le persone di questa attività possono spostarla."
 
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
-#, elixir-autogen, elixir-format
-msgid "The people of the first step are told: %{names}"
-msgstr "Vengono avvisate le persone del primo passo: %{names}"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
-#, elixir-autogen, elixir-format
-msgid "Nobody else is told — the first step is yours."
-msgstr "Nessun altro viene avvisato: il primo passo è tuo."
-
 #: lib/phoenix_kit_projects/web/project_show_live.ex:9925
 #, elixir-autogen, elixir-format
 msgid "Starts when you confirm — not yours to decide."
 msgstr "Parte quando confermi: non spetta a te deciderlo."
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1894
-#, elixir-autogen, elixir-format
-msgid "Told: %{names}"
-msgstr "Vengono avvisati: %{names}"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1903
-#, elixir-autogen, elixir-format
-msgid "Nobody else is told."
-msgstr "Nessun altro viene avvisato."

@@ -11767,11 +11767,6 @@ msgstr "Täitjad saavad avada ja oma ülesandeid teha"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Short note"
-msgstr "Lühike märkus"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex
-#, elixir-autogen, elixir-format
 msgid "Can start next: %{tasks}"
 msgstr "Järgmisena saab alustada: %{tasks}"
 
@@ -11790,27 +11785,7 @@ msgstr "Jäta ülesanne ootele, teavita või kommenteeri"
 msgid "Only the people on this task can move it."
 msgstr "Seda ülesannet saavad liigutada ainult sellel olevad inimesed."
 
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
-#, elixir-autogen, elixir-format
-msgid "The people of the first step are told: %{names}"
-msgstr "Esimese sammu inimestele teatatakse: %{names}"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
-#, elixir-autogen, elixir-format
-msgid "Nobody else is told — the first step is yours."
-msgstr "Kellelegi teisele ei teatata — esimene samm on sinu oma."
-
 #: lib/phoenix_kit_projects/web/project_show_live.ex:9925
 #, elixir-autogen, elixir-format
 msgid "Starts when you confirm — not yours to decide."
 msgstr "Algab, kui kinnitad — see pole sinu otsustada."
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1894
-#, elixir-autogen, elixir-format
-msgid "Told: %{names}"
-msgstr "Teatatakse: %{names}"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1903
-#, elixir-autogen, elixir-format
-msgid "Nobody else is told."
-msgstr "Kellelegi teisele ei teatata."

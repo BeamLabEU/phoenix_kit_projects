@@ -1,7 +1,7 @@
 defmodule PhoenixKitProjects.Web.BlockAnswerTest do
   @moduledoc """
-  How the turn enters a block, the finer points: a dialog that asks about
-  the next block decides it; a step put back is left alone; the release is
+  How the turn enters a block, the finer points: it is entered in the same
+  Done, unasked; a step put back is left alone; the release is
   written down, told once and never gets in the way of the Done.
   """
 
@@ -79,122 +79,38 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
     }
   end
 
-  describe "the block-finished dialog decides about the next block" do
+  describe "the block behind a finished one" do
     setup %{conn: conn} do
       ctx = route()
       conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
       {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.one.uuid}")
       render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
-      render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid})
+      render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid, "done_note" => "Gate 4711"})
       Map.merge(ctx, %{lv: lv, conn: conn})
     end
 
-    test "nothing inside is released or told before the answer", ctx do
+    test "is entered in the same Done, its people told once, with the comment", ctx do
       assert status(ctx.one_link) == "done"
-      assert status(ctx.two_link) == "waiting"
-      assert status(ctx.visit) == "waiting"
-      assert notices(ctx.b) == []
-
-      # Nothing of any kind reaches the people inside.
-      refute Repo.exists?(
-               from(e in PhoenixKit.Activity.Entry, where: e.target_uuid == ^ctx.b.user_uuid)
-             )
-    end
-
-    test "Confirm opens it, the comment reaching the people inside", ctx do
-      confirm(ctx.lv, ctx, "Gate code 4711")
-
       assert status(ctx.two_link) == "todo"
       assert status(ctx.visit) == "todo"
       assert [notice] = notices(ctx.b)
-      assert notice.metadata["note"] == "Gate code 4711"
+      assert notice.metadata["note"] == "Gate 4711"
     end
 
-    test "\"Keep idle\" holds it", ctx do
-      render_click(ctx.lv, "next_up_toggle_idle", %{"uuid" => ctx.two_link.uuid})
-      render_submit(ctx.lv, "next_up_confirm", %{"uuid" => ctx.one_link.uuid})
-
-      assert status(ctx.two_link) == "waiting"
-      assert status(ctx.visit) == "waiting"
-      assert notices(ctx.b) == []
+    test "nothing is asked about it", ctx do
+      refute has_element?(ctx.lv, "[id^=next-up-form-]")
     end
 
-    test "Cancel leaves it waiting, to be released from the status menu", ctx do
-      render_click(ctx.lv, "next_up_close", %{})
-      assert status(ctx.two_link) == "waiting"
-      assert status(ctx.visit) == "waiting"
-      assert notices(ctx.b) == []
-
-      release(ctx)
-    end
-
-    test "a reload leaves the same", ctx do
-      GenServer.stop(ctx.lv.pid)
-      {:ok, _lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.one.uuid}")
-      assert status(ctx.two_link) == "waiting"
-      assert notices(ctx.b) == []
-
-      release(ctx)
-    end
-
-    test "the predecessor reopened meanwhile: Confirm does not open it", ctx do
+    test "reopening and closing again tells nobody twice", ctx do
       reopen!(ctx.x)
-      confirm(ctx.lv, ctx, "")
+      {:ok, lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.one.uuid}")
+      render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
+      render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid})
 
-      assert status(ctx.two_link) == "waiting"
-      assert status(ctx.visit) == "waiting"
-      assert notices(ctx.b) == []
+      assert status(ctx.two_link) == "todo"
+      assert status(ctx.visit) == "todo"
+      assert length(notices(ctx.b)) == 1
     end
-
-    for answer <- [:confirm, :cancel] do
-      test "a block already open is not held again (#{answer})", ctx do
-        confirm(ctx.lv, ctx, "")
-        assert status(ctx.visit) == "todo"
-        told = length(notices(ctx.b))
-
-        reopen!(ctx.x)
-        {:ok, lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.one.uuid}")
-        render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
-        render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid})
-
-        case unquote(answer) do
-          :confirm -> confirm(lv, ctx, "")
-          :cancel -> render_click(lv, "next_up_close", %{})
-        end
-
-        assert status(ctx.two_link) == "todo"
-        assert status(ctx.visit) == "todo"
-        assert length(notices(ctx.b)) == told
-      end
-    end
-  end
-
-  defp confirm(lv, ctx, note) do
-    render_submit(lv, "next_up_confirm", %{
-      "uuid" => ctx.one_link.uuid,
-      "notes" => %{ctx.two_link.uuid => note}
-    })
-  end
-
-  # From the route's page, as the status menu does it.
-  defp release(ctx) do
-    {:ok, lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.route.uuid}")
-
-    render_click(lv, "set_status", %{
-      "uuid" => ctx.two_link.uuid,
-      "status" => "todo",
-      "from" => "waiting"
-    })
-
-    # "Ready to start" asks first.
-    render_submit(lv, "next_up_confirm", %{
-      "uuid" => ctx.two_link.uuid,
-      "notes" => %{ctx.two_link.uuid => "Now"}
-    })
-
-    assert status(ctx.visit) == "todo"
-    assert [notice] = notices(ctx.b)
-    assert notice.metadata["note"] == "Now"
   end
 
   describe "a comment in the task's own Done dialog" do
@@ -211,6 +127,14 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
       conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
       {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.two.uuid}")
       render_click(lv, "complete", %{"uuid" => y.uuid})
+
+      # The block's row is listed for who hears of it, with nothing to hold.
+      refute has_element?(
+               lv,
+               "[phx-click='next_up_toggle_idle'][phx-value-uuid='#{inner_link.uuid}']"
+             )
+
+      render_click(lv, "next_up_toggle_idle", %{"uuid" => inner_link.uuid})
 
       render_submit(lv, "next_up_confirm", %{
         "uuid" => y.uuid,

@@ -11764,11 +11764,6 @@ msgstr ""
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Short note"
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex
-#, elixir-autogen, elixir-format
 msgid "Can start next: %{tasks}"
 msgstr ""
 
@@ -11787,27 +11782,7 @@ msgstr ""
 msgid "Only the people on this task can move it."
 msgstr ""
 
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
-#, elixir-autogen, elixir-format
-msgid "The people of the first step are told: %{names}"
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
-#, elixir-autogen, elixir-format
-msgid "Nobody else is told — the first step is yours."
-msgstr ""
-
 #: lib/phoenix_kit_projects/web/project_show_live.ex:9925
 #, elixir-autogen, elixir-format
 msgid "Starts when you confirm — not yours to decide."
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1894
-#, elixir-autogen, elixir-format
-msgid "Told: %{names}"
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1903
-#, elixir-autogen, elixir-format
-msgid "Nobody else is told."
 msgstr ""

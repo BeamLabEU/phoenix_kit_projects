@@ -11767,11 +11767,6 @@ msgstr "Zugewiesene können öffnen und ihre Aufgaben bearbeiten"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
-msgid "Short note"
-msgstr "Kurze Notiz"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex
-#, elixir-autogen, elixir-format
 msgid "Can start next: %{tasks}"
 msgstr "Als Nächstes möglich: %{tasks}"
 
@@ -11790,27 +11785,7 @@ msgstr "Aufgabe warten lassen, benachrichtigen oder kommentieren"
 msgid "Only the people on this task can move it."
 msgstr "Nur die Personen dieser Aufgabe können sie verschieben."
 
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1906
-#, elixir-autogen, elixir-format
-msgid "The people of the first step are told: %{names}"
-msgstr "Die Personen des ersten Schritts werden benachrichtigt: %{names}"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1890
-#, elixir-autogen, elixir-format
-msgid "Nobody else is told — the first step is yours."
-msgstr "Sonst wird niemand benachrichtigt — der erste Schritt ist deiner."
-
 #: lib/phoenix_kit_projects/web/project_show_live.ex:9925
 #, elixir-autogen, elixir-format
 msgid "Starts when you confirm — not yours to decide."
 msgstr "Startet, sobald du bestätigst — das entscheidest nicht du."
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1894
-#, elixir-autogen, elixir-format
-msgid "Told: %{names}"
-msgstr "Benachrichtigt: %{names}"
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1903
-#, elixir-autogen, elixir-format
-msgid "Nobody else is told."
-msgstr "Sonst wird niemand benachrichtigt."
