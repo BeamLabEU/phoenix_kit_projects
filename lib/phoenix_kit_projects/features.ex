@@ -309,6 +309,8 @@ defmodule PhoenixKitProjects.Features do
     # A task cannot be started or closed while what it waits on is open;
     # acts on the projects below the one that turns it on, too.
     :strict_order,
+    # Adding conditions to a task. Off hides no condition and lifts none.
+    :conditions,
     # The people on a task may open the project's tree and work their own
     # tasks (`AssigneeAccess`); acts on the projects below, too.
     :assignee_access,
@@ -321,9 +323,15 @@ defmodule PhoenixKitProjects.Features do
   # Not part of "Full tracker": time on the project as a whole and the
   # billable mark are a site's or a project's own choice (the boss,
   # 2026-10-30: off unless someone turns them on); so is the strict order,
-  # which stops work rather than offering it, and assignee access, which
+  # which stops work rather than offering it, conditions, and assignee access, which
   # opens the project to people who are not on it.
-  @opt_in_gates [:project_time, :billable, :strict_order, :assignee_access]
+  @opt_in_gates [
+    :project_time,
+    :billable,
+    :strict_order,
+    :conditions,
+    :assignee_access
+  ]
 
   @doc """
   EVERY catalog flag resolved for one project, `%{flag_key => boolean}`
@@ -530,6 +538,7 @@ defmodule PhoenixKitProjects.Features do
           "project_time" => false,
           "billable" => false,
           "strict_order" => false,
+          "conditions" => false,
           "assignee_access" => false
         }
       },

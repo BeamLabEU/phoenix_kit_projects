@@ -312,6 +312,18 @@ defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
     end
   end
 
+  describe "a block inserted from a template" do
+    test "keeps its conditions, the flag off", %{project: p} do
+      template = fixture_template()
+      row!(template, [c("start", "Measured")])
+
+      {:ok, %{child_project: block}} = Projects.insert_template_copy(p.uuid, template.uuid)
+
+      [copy] = Projects.list_assignments(block.uuid)
+      assert titles(copy.uuid) == [{"start", "Measured"}]
+    end
+  end
+
   describe "a repeating task" do
     test "comes back with its conditions unticked, its subtasks' too", %{project: p} do
       check =

@@ -19,6 +19,7 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
   @plain ["projects", "projects.admin_all", "projects.manage_library"]
 
   setup %{conn: conn} do
+    {:ok, _} = PhoenixKitProjects.Features.set_site_default("conditions", true)
     FakeCheckProvider.install(FakeCheckProvider.no("awaiting"))
 
     {:ok, user} =

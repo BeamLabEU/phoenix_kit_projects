@@ -9,6 +9,7 @@ defmodule PhoenixKitProjects.Web.CheckTaskFormTest do
   alias PhoenixKitProjects.{Checks, Projects}
 
   setup %{conn: conn} do
+    {:ok, _} = PhoenixKitProjects.Features.set_site_default("conditions", true)
     {:ok, conn: put_test_scope(conn, fake_scope())}
   end
 

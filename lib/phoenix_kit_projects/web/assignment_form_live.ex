@@ -464,9 +464,16 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
     assign(socket,
       can_system?: rights?,
-      system_checks: if(rights?, do: CheckDraft.pickable(), else: [])
+      system_checks: if(rights?, do: CheckDraft.pickable(), else: []),
+      can_add_checks?: may_add_checks?(socket)
     )
   end
+
+  # The project's `conditions` flag, as stored now.
+  defp may_add_checks?(%{assigns: %{project: %{uuid: uuid}}}),
+    do: Features.on?(uuid, "conditions")
+
+  defp may_add_checks?(_socket), do: false
 
   # A done task's list is read, a sub-project has none.
   defp editable_checks?(socket),
@@ -2325,15 +2332,30 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   # What the system answers is a right of its own, asked again here for
   # every event that touches it (a forged one changes nothing) — and once
   # more by the write that saves the list.
+  # Nothing is added where the flag is off (`conditions`): asked at the
+  # event, so a form opened while it was on stops offering it.
+  def handle_event(event, params, socket) when event in ~w(check_add check_add_system) do
+    cond do
+      not may_add_checks?(socket) ->
+        {:noreply, assign(socket, can_add_checks?: false)}
+
+      event == "check_add_system" and not system_rights?(socket) ->
+        {:noreply, put_flash(socket, :error, no_system_rights())}
+
+      true ->
+        check_event(event, params, socket)
+    end
+  end
+
   def handle_event(event, params, socket)
-      when event in ~w(check_mode check_pick check_param check_add_system) do
+      when event in ~w(check_mode check_pick check_param) do
     if system_rights?(socket),
       do: check_event(event, params, socket),
       else: {:noreply, put_flash(socket, :error, no_system_rights())}
   end
 
   def handle_event(event, params, socket)
-      when event in ~w(check_add check_titles check_remove check_move),
+      when event in ~w(check_titles check_remove check_move),
       do: check_event(event, params, socket)
 
   # The form shows ticks; it does not take them.
@@ -5858,7 +5880,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
                before it is closed. Several library tasks at once each bring
                their own, so there is no list to edit then. --%>
           <.checks_editor
-            :if={@kind == "task" and length(@library_picked) <= 1}
+            :if={
+              @kind == "task" and length(@library_picked) <= 1 and
+                (@can_add_checks? or @check_draft != [])
+            }
+            can_add?={@can_add_checks?}
             dom={@dom}
             draft={@check_draft}
             names={@check_names}
@@ -6575,6 +6601,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         dom={@dom}
         draft={@check_draft}
         can_system?={@can_system?}
+        can_add?={@can_add_checks?}
       />
       <%!-- Owns the "Add a subtask" line drawn inside the form above. --%>
       <form id={"assignment-subtask-form-#{@dom}"} phx-submit="subtask_add" class="hidden"></form>

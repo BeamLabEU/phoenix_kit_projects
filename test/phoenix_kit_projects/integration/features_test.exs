@@ -123,7 +123,7 @@ defmodule PhoenixKitProjects.Integration.FeaturesTest do
       # The two comment tabs belong to Discussions, which needs the comments
       # module this test site does not register.
       assert Enum.sort(off -- [:project_comments, :all_comments]) ==
-               [:assignee_access, :billable, :project_time, :strict_order]
+               [:assignee_access, :billable, :conditions, :project_time, :strict_order]
     end
   end
 

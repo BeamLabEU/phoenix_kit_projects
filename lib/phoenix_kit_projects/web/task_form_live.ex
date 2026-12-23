@@ -19,7 +19,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   require Logger
 
   alias PhoenixKitAI.Components.AITranslate.FormGlue
-  alias PhoenixKitProjects.{Activity, Authz, L10n, Paths, Projects}
+  alias PhoenixKitProjects.{Activity, Authz, Features, L10n, Paths, Projects}
   alias PhoenixKitProjects.Schemas.Task
   alias PhoenixKitProjects.Web.Components.{AssigneeField, DurationInput}
   alias PhoenixKitProjects.Web.Components.{ConfirmAction, DescriptionEditor}
@@ -117,9 +117,13 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       check_draft: draft,
       check_seq: 0,
       can_system?: rights?,
-      system_checks: if(rights?, do: CheckDraft.pickable(), else: [])
+      system_checks: if(rights?, do: CheckDraft.pickable(), else: []),
+      can_add_checks?: may_add_checks?()
     )
   end
+
+  # A library task has no project: the `conditions` site default decides.
+  defp may_add_checks?, do: Features.site_default_values()["conditions"] == true
 
   defp can_manage?(socket), do: Authz.manage_library?(socket.assigns[:phoenix_kit_current_scope])
 
@@ -353,14 +357,33 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
 
   # The conditions' boxes (outside the form, `checks_forms/1`): the held list.
   def handle_event(event, params, socket)
-      when event in ~w(check_add check_titles check_remove check_move),
+      when event in ~w(check_titles check_remove check_move),
       do: check_event(event, params, socket)
+
+  # Nothing is added where the site has `conditions` off.
+  def handle_event(event, params, socket) when event in ~w(check_add check_add_system) do
+    cond do
+      not may_add_checks?() ->
+        {:noreply, assign(socket, can_add_checks?: false)}
+
+      event == "check_add_system" and not system_rights?(socket) ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Only someone who may change the module's settings can do that.")
+         )}
+
+      true ->
+        check_event(event, params, socket)
+    end
+  end
 
   # What the system answers is a right of its own, asked again here for
   # every event that touches it: a forged one changes nothing — and the
   # save asks once more.
   def handle_event(event, params, socket)
-      when event in ~w(check_mode check_pick check_param check_add_system) do
+      when event in ~w(check_mode check_pick check_param) do
     if system_rights?(socket),
       do: check_event(event, params, socket),
       else:
@@ -748,6 +771,8 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
             <%!-- What must be ticked before a task made from this one starts
                  and before it is closed: copied, unticked, into each row. --%>
             <.checks_editor
+              :if={@can_add_checks? or @check_draft != []}
+              can_add?={@can_add_checks?}
               dom="task"
               draft={@check_draft}
               seq={@check_seq}
@@ -827,7 +852,12 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       </.form>
 
       <%!-- Owns the conditions' boxes drawn inside the form above. --%>
-      <.checks_forms dom="task" draft={@check_draft} can_system?={@can_system?} />
+      <.checks_forms
+        dom="task"
+        draft={@check_draft}
+        can_system?={@can_system?}
+        can_add?={@can_add_checks?}
+      />
 
       <%!-- Modal lives outside the form — see project_form_live.ex. --%>
       <.ai_translate_modal ai_translate={FormGlue.ai_translate_config(assigns)} />

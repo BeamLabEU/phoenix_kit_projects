@@ -739,6 +739,15 @@ defmodule PhoenixKitProjects do
             default: false,
             requires: ["dependencies"]
           },
+          # The conditions of a task: what is ticked before it starts and
+          # before it is closed. Off, none can be added; the ones a task has
+          # are shown, ticked, removed and enforced all the same.
+          %{
+            key: "conditions",
+            label: gettext_noop("Conditions on tasks"),
+            default: false,
+            site_default: true
+          },
           # The people on a task — a team's and a department's members too —
           # may see the project's tree and work their own tasks
           # (`AssigneeAccess`). Off by default and not in "Full": a project

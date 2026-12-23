@@ -23,6 +23,7 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
     conn = put_test_scope(conn, fake_scope(user_uuid: user.uuid))
     project = fixture_project(%{"start_mode" => "immediate"})
     {:ok, _} = Projects.start_project(project)
+    {:ok, _} = Features.set_site_default("conditions", true)
     {:ok, conn: conn, project: project, user: user}
   end
 

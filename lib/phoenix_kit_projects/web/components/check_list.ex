@@ -271,6 +271,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
   attr(:draft, :list, default: [])
   # The settings right: only then are those boxes there.
   attr(:can_system?, :boolean, default: false)
+  # The `conditions` flag: off, there is nothing to add with.
+  attr(:can_add?, :boolean, default: true)
 
   @doc """
   The forms that own the section's boxes (`form=`), drawn **outside** the
@@ -290,6 +292,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
     </form>
     <form
       :for={phase <- AssignmentCheck.phases()}
+      :if={@can_add?}
       id={"check-add-form-#{@dom}-#{phase}"}
       phx-submit="check_add"
       class="hidden"
@@ -299,6 +302,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
     <%= if @can_system? do %>
       <form
         :for={phase <- AssignmentCheck.phases()}
+        :if={@can_add?}
         id={"check-add-system-form-#{@dom}-#{phase}"}
         phx-submit="check_add_system"
         class="hidden"
@@ -363,6 +367,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
   attr(:can_system?, :boolean, default: false)
   # `[%{key, name}]` — the checks the site has switched on, to pick from.
   attr(:system_checks, :list, default: [])
+  # The `conditions` flag: off, the list is kept but takes no new line.
+  attr(:can_add?, :boolean, default: true)
 
   def checks_editor(%{read_only?: true} = assigns) do
     ~H"""
@@ -388,7 +394,12 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
       <p class="text-xs text-base-content/60 -mt-1">
         {@hint || gettext("What must be ticked before the task starts and before it is closed.")}
       </p>
-      <div :for={phase <- AssignmentCheck.phases()} id={"check-lists-#{@dom}-#{phase}"} class="flex flex-col gap-1">
+      <div
+        :for={phase <- AssignmentCheck.phases()}
+        :if={@can_add? or Enum.any?(@draft, &(&1.phase == phase))}
+        id={"check-lists-#{@dom}-#{phase}"}
+        class="flex flex-col gap-1"
+      >
         <h4 class="text-sm font-medium">{phase_title(phase)}</h4>
         <% rows = Enum.filter(@draft, &(&1.phase == phase)) %>
         <ul class="flex flex-col gap-1">
@@ -513,7 +524,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
           </li>
         </ul>
         <%!-- Re-keyed after each add: a fresh, empty box that keeps the cursor. --%>
-        <div class="join w-full">
+        <div :if={@can_add?} class="join w-full">
           <input
             type="text"
             id={"check-add-#{@dom}-#{phase}-#{@seq}"}
@@ -536,7 +547,10 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
         </div>
         <%!-- A condition the system answers: one of the checks the site has
              switched on. Only for whoever may change the module's settings. --%>
-        <div :if={@can_system? and @system_checks != []} class="flex flex-col gap-1 sm:join sm:w-full">
+        <div
+          :if={@can_add? and @can_system? and @system_checks != []}
+          class="flex flex-col gap-1 sm:join sm:w-full"
+        >
           <select
             id={"check-add-system-pick-#{@dom}-#{phase}"}
             name="check_key"
