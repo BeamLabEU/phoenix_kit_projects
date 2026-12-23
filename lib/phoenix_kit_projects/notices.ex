@@ -811,7 +811,8 @@ defmodule PhoenixKitProjects.Notices do
   defp reachable_link(recipient, action, subject, meta) do
     link = link(action, subject, meta)
 
-    if recipient && not Authz.module_reacher?(Scope.for_user(recipient)),
+    # By uuid: dialyzer reads a built scope's MapSet wrongly.
+    if recipient && not Authz.module_reacher?(recipient.uuid),
       do: member_link(subject, link),
       else: link
   end
