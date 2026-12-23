@@ -4393,11 +4393,6 @@ msgstr ""
 msgid "Project setup updated"
 msgstr ""
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:115
-#, elixir-autogen, elixir-format
-msgid "Projects you are a member of."
-msgstr ""
-
 #: lib/phoenix_kit_projects/web/portal_headers.ex:99
 #: lib/phoenix_kit_projects/web/portal_live.ex:615
 #, elixir-autogen, elixir-format
@@ -4837,11 +4832,6 @@ msgstr[1] ""
 #: lib/phoenix_kit_projects/web/project_form_live.ex:240
 #, elixir-autogen, elixir-format
 msgid "You already own this project."
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:122
-#, elixir-autogen, elixir-format
-msgid "You are not a member of any project yet."
 msgstr ""
 
 #: lib/phoenix_kit_projects/web/components/access_panel.ex:137
@@ -11795,4 +11785,19 @@ msgstr ""
 #: lib/phoenix_kit_projects.ex
 #, elixir-autogen, elixir-format
 msgid "Conditions on tasks"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "assignee"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Projects you are a member of or have a task in."
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "You have no projects yet."
 msgstr ""

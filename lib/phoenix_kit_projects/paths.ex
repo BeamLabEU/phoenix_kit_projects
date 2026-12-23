@@ -100,6 +100,14 @@ defmodule PhoenixKitProjects.Paths do
   @spec project(project_ref()) :: String.t()
   def project(%{is_template: true, uuid: uuid}) when is_binary(uuid), do: template(uuid)
   def project(id), do: Routes.path("#{@base}/#{seg(id)}")
+
+  @doc """
+  A project on the user dashboard's "My Projects" page: the way in for
+  someone without the `projects` permission.
+  """
+  @spec member_project(binary()) :: String.t()
+  def member_project(uuid), do: Routes.path("/dashboard/projects") <> "?open=" <> uuid
+
   @doc "The Tasks tab of a project (its list view)."
   @spec project_tasks(project_ref()) :: String.t()
   def project_tasks(id), do: Routes.path("#{@base}/#{seg(id)}/tasks")

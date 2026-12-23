@@ -15,7 +15,7 @@ defmodule PhoenixKitProjects.Web.Widgets.MyTasksWidget do
   import PhoenixKitProjects.Web.Components.AssignmentStatusBadge
   import PhoenixKitProjects.Web.Widgets.Helpers
 
-  alias PhoenixKitProjects.{Paths, Projects}
+  alias PhoenixKitProjects.{Authz, Paths, Projects}
   alias PhoenixKitProjects.Schemas.Assignment
 
   @default_limit 8
@@ -35,7 +35,9 @@ defmodule PhoenixKitProjects.Web.Widgets.MyTasksWidget do
          effective_view(assigns[:view], ~w(detailed compact))
        )
        |> assign(:tasks, my_tasks(scope_user_uuid(assigns[:scope]), limit(settings)))
-       |> assign(:budget, limit(settings))}
+       |> assign(:budget, limit(settings))
+       # The admin page is closed to someone without the module's permission.
+       |> assign(:admin?, Authz.module_reacher?(assigns[:scope]))}
     else
       {:ok, assign(socket, :available, false)}
     end
@@ -95,7 +97,9 @@ defmodule PhoenixKitProjects.Web.Widgets.MyTasksWidget do
             />
             <div class="min-w-0 flex-1">
               <.link
-                navigate={Paths.project(a.project_uuid)}
+                navigate={
+                  if @admin?, do: Paths.project(a.project_uuid), else: Paths.member_project(a.project_uuid)
+                }
                 class="block truncate leading-tight hover:underline"
                 style={fit_text(11, "34cqh", 15)}
               >

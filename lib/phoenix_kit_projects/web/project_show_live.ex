@@ -202,6 +202,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
     {:ok,
      socket
+     # The row a link into the embed named (`?task=` on the router page).
+     |> focus_task(session["task"])
      # The router clause switched to `:popup` mode (its own drawer); an
      # embed follows its session instead — `navigate` or the host's `emit`.
      |> WebHelpers.assign_embed_state(session)

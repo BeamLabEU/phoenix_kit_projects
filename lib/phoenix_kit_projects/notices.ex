@@ -318,7 +318,8 @@ defmodule PhoenixKitProjects.Notices do
               # otherwise be the sender's (the dialect of their page).
               "notification_text" => line(action, subject, actor, meta, lang),
               "notification_icon" => icon(action),
-              "notification_link" => host_link(subject, link(action, subject, meta), lang),
+              "notification_link" =>
+                host_link(subject, reachable_link(recipient, action, subject, meta), lang),
               # Item 20 (2026-11-20): the email's subject and Telegram's
               # first line, and the button's label. A label, never a
               # sentence built from pieces.
@@ -804,6 +805,37 @@ defmodule PhoenixKitProjects.Notices do
   end
 
   defp link(action, subject, _meta), do: link(action, subject)
+
+  # The admin page is closed to someone without the `projects` permission:
+  # their notice leads to the project on My Projects.
+  defp reachable_link(recipient, action, subject, meta) do
+    link = link(action, subject, meta)
+
+    if recipient && not Authz.module_reacher?(Scope.for_user(recipient)),
+      do: member_link(subject, link),
+      else: link
+  end
+
+  # The task named to the page, and the admin link's anchor. A removed task
+  # has neither.
+  defp member_link(subject, admin_link) do
+    page =
+      case {subject, admin_link =~ "task="} do
+        {%Assignment{project_uuid: project_uuid, uuid: uuid}, true} ->
+          Paths.member_project(project_uuid) <> "&task=" <> uuid
+
+        {%Assignment{project_uuid: project_uuid}, false} ->
+          Paths.member_project(project_uuid)
+
+        {%Project{uuid: uuid}, _} ->
+          Paths.member_project(uuid)
+      end
+
+    case String.split(admin_link, "#", parts: 2) do
+      [_, anchor] -> page <> "#" <> anchor
+      _ -> page
+    end
+  end
 
   # The host's own page for this notice, else `fallback` (`notice_path/2`'s
   # contract), asked in the reader's language.

@@ -129,6 +129,25 @@ defmodule PhoenixKitProjects.Members do
 
   def accessible_projects(_), do: []
 
+  @doc """
+  What "My Projects" lists: `accessible_projects/1`, then the projects the
+  user only reaches for being on a task (`AssigneeAccess.projects_for/1`),
+  with the role `"assignee"` — not a role anywhere else. Kept apart from
+  `accessible_projects/1`, which also scopes what a role may read in lists.
+  """
+  @spec listed_projects(binary()) :: [{map(), String.t()}]
+  def listed_projects(user_uuid) when is_binary(user_uuid) do
+    held = accessible_projects(user_uuid)
+    uuids = MapSet.new(held, fn {project, _role} -> project.uuid end)
+
+    held ++
+      for project <- AssigneeAccess.projects_for(user_uuid),
+          not MapSet.member?(uuids, project.uuid),
+          do: {project, "assignee"}
+  end
+
+  def listed_projects(_), do: []
+
   # The "everyone" projects this user reaches through the open viewer seat —
   # none unless they can enter the module (`Authz.module_reacher?/1`), the
   # same condition `Authz.effective_role/2` puts on that seat. The listing and

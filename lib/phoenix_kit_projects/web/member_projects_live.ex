@@ -12,11 +12,11 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
 
   Embedded hub LVs trust their host (`session["current_user_uuid"]`, no
   internal authz on mount) — so THIS page is the authorization boundary:
-  it only lists projects from the viewer's OWN membership rows
-  (`Members.accessible_projects/1` — memberships AND anything the
-  viewer's teams, departments, or site roles grant), and `?open=`
-  resolves against that
-  same list — a foreign uuid simply doesn't open. Inside an opened
+  it only lists the viewer's own projects (`Members.listed_projects/1`:
+  memberships, what their teams, departments or site roles grant, and the
+  trees they have a task in), and `?open=` resolves against that list or a
+  block inside one of its entries — a foreign uuid simply doesn't open.
+  Inside an opened
   project the normal `Authz.can?/4` membership floors apply to every
   event (owner > manager > member > viewer).
 
@@ -35,8 +35,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   import PhoenixKitProjects.Web.Components.PageHeader, only: [page_header: 1]
 
   alias PhoenixKit.Utils.Routes
-  alias PhoenixKitProjects.L10n
-  alias PhoenixKitProjects.Members
+  alias PhoenixKitProjects.{Authz, L10n, Members, Projects}
   alias PhoenixKitProjects.Schemas.Project
   alias PhoenixKitProjects.Web.PopupHostLive
 
@@ -49,7 +48,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
      assign(socket,
        page_title: gettext("My Projects"),
        current_user: user,
-       memberships: (user && Members.accessible_projects(user.uuid)) || []
+       memberships: (user && Members.listed_projects(user.uuid)) || []
      )}
   end
 
@@ -60,29 +59,44 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     # the project from the cached assign. This is the authorization
     # boundary — it reads the DB, not memory.
     user = socket.assigns.current_user
-    memberships = (user && Members.accessible_projects(user.uuid)) || []
+    memberships = (user && Members.listed_projects(user.uuid)) || []
     socket = assign(socket, :memberships, memberships)
 
     open =
       case params["open"] do
-        uuid when is_binary(uuid) and uuid != "" ->
-          # The gate: resolve against the viewer's own membership list only.
-          Enum.find(memberships, fn {p, _role} -> p.uuid == uuid end)
-
-        _ ->
-          nil
+        uuid when is_binary(uuid) and uuid != "" -> open_entry(socket, memberships, uuid)
+        _ -> nil
       end
 
     {:noreply,
      assign(socket,
        url_path: URI.parse(uri).path,
        open: open,
+       open_task: params["task"],
        page_title:
          case open do
            {p, _} -> Project.localized_name(p, L10n.current_content_lang()) || p.name
            _ -> gettext("My Projects")
          end
      )}
+  end
+
+  # The gate: a listed project, or a sub-project of one that the viewer may
+  # view (a block inside it).
+  defp open_entry(socket, listed, uuid) do
+    Enum.find(listed, fn {p, _role} -> p.uuid == uuid end) || nested_entry(socket, listed, uuid)
+  end
+
+  defp nested_entry(socket, listed, uuid) do
+    with {:ok, _} <- Ecto.UUID.cast(uuid),
+         %Project{is_template: false, archived_at: nil} = project <- Projects.get_project(uuid),
+         above = MapSet.new(Projects.parent_chain(uuid), & &1.uuid),
+         {_, role} <- Enum.find(listed, fn {p, _} -> MapSet.member?(above, p.uuid) end),
+         true <- Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :view) do
+      {project, role}
+    else
+      _ -> nil
+    end
   end
 
   @impl true
@@ -105,21 +119,21 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
               "locale" => L10n.current_content_lang(),
               "root_view" => %{
                 "lv" => "PhoenixKitProjects.Web.ProjectShowLive",
-                "session" => %{"id" => project.uuid}
+                "session" => %{"id" => project.uuid, "task" => @open_task}
               }
             })
           )}
         <% else %>
           <.page_header
             title={gettext("My Projects")}
-            description={gettext("Projects you are a member of.")}
+            description={gettext("Projects you are a member of or have a task in.")}
           />
 
           <.empty_state
             :if={@memberships == []}
             variant="featured"
             icon="hero-briefcase"
-            title={gettext("You are not a member of any project yet.")}
+            title={gettext("You have no projects yet.")}
           />
 
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -150,5 +164,6 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   defp role_label("manager"), do: gettext("manager")
   defp role_label("member"), do: gettext("member")
   defp role_label("viewer"), do: gettext("viewer")
+  defp role_label("assignee"), do: gettext("assignee")
   defp role_label(other), do: other
 end

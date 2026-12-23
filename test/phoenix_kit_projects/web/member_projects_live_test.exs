@@ -91,7 +91,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
     conn = put_test_scope(conn, fake_scope(user_uuid: lonely.uuid, permissions: []))
 
     {:ok, _view, html} = live(conn, "/en/dashboard/projects")
-    assert html =~ "not a member of any project"
+    assert html =~ "You have no projects yet."
   end
 
   test "no authenticated user degrades to the empty state (production redirects upstream)" do
@@ -100,7 +100,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
       |> Plug.Test.init_test_session(%{})
 
     {:ok, _view, html} = live(conn, "/en/dashboard/projects")
-    assert html =~ "not a member of any project"
+    assert html =~ "You have no projects yet."
   end
 
   test "Members.projects_for_user returns {project, role} pairs, newest membership first",

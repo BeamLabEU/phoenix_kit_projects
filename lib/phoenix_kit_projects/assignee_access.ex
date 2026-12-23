@@ -79,6 +79,57 @@ defmodule PhoenixKitProjects.AssigneeAccess do
     :exit, _ -> :unknown
   end
 
+  @doc """
+  The projects the user reaches for being on a task: the top project of each
+  flagged tree with one of their tasks, newest first; never a template or an
+  archived one. The same rows `view?/2` asks about, read together: the reads
+  grow with the trees' depth, not with the number of projects.
+  """
+  @spec projects_for(binary()) :: [Project.t()]
+  def projects_for(user_uuid) do
+    with [_ | _] = keys <- People.keys_of_user(user_uuid),
+         [_ | _] = worked <- worked_project_uuids(keys) do
+      tops_of(worked)
+    else
+      _ -> []
+    end
+  rescue
+    e -> failed(e, [])
+  catch
+    :exit, _ -> []
+  end
+
+  defp tops_of(worked) do
+    parents = Projects.parent_map(worked)
+
+    by_uuid =
+      from(p in Project, where: p.uuid in ^Map.keys(parents))
+      |> RepoHelper.repo().all()
+      |> Map.new(&{&1.uuid, &1})
+
+    lines = Enum.map(worked, &line_in(&1, parents, by_uuid, 0))
+    on = lines |> Enum.concat() |> Enum.uniq_by(& &1.uuid) |> Features.on_many(@flag)
+
+    lines
+    |> Enum.map(&topmost(&1, on))
+    |> Enum.reject(&(is_nil(&1) or &1.archived_at != nil))
+    |> Enum.uniq_by(& &1.uuid)
+    |> Enum.sort_by(& &1.inserted_at, {:desc, DateTime})
+  end
+
+  # `line/1` out of rows already read.
+  defp line_in(_uuid, _parents, _by_uuid, hops) when hops > @max_hops, do: []
+
+  defp line_in(uuid, parents, by_uuid, hops) do
+    case by_uuid[uuid] do
+      %Project{is_template: false} = project ->
+        [project | line_in(parents[uuid], parents, by_uuid, hops + 1)]
+
+      _ ->
+        []
+    end
+  end
+
   @doc "May the user see `project` for being on a task of its flagged tree?"
   @spec view?(binary(), map() | binary() | nil) :: boolean()
   def view?(user_uuid, project) do
@@ -134,10 +185,9 @@ defmodule PhoenixKitProjects.AssigneeAccess do
     end
   end
 
-  defp anchor_in(line) do
-    on = Features.on_many(line, @flag)
-    line |> Enum.filter(&on[&1.uuid]) |> List.last()
-  end
+  defp anchor_in(line), do: topmost(line, Features.on_many(line, @flag))
+
+  defp topmost(line, on), do: line |> Enum.filter(&on[&1.uuid]) |> List.last()
 
   defp row_uuids(rows), do: for(%{uuid: uuid} <- rows, is_binary(uuid), do: uuid)
 
@@ -157,6 +207,24 @@ defmodule PhoenixKitProjects.AssigneeAccess do
   defp on_a_task?([], _keys), do: false
 
   defp on_a_task?(project_uuids, keys) do
+    keys
+    |> assigned()
+    |> where([a], a.project_uuid in ^project_uuids)
+    |> RepoHelper.repo().exists?()
+  end
+
+  defp worked_project_uuids(keys) do
+    keys
+    |> assigned()
+    |> select([a], a.project_uuid)
+    |> distinct(true)
+    |> RepoHelper.repo().all()
+  end
+
+  # The tasks that give their assignee the tree: accepted, not a block row,
+  # one of `keys` named on them. `view?/2` and `projects_for/1` both ask
+  # this.
+  defp assigned(keys) do
     persons = for {"person", uuid} <- keys, do: uuid
     teams = for {"team", uuid} <- keys, do: uuid
     departments = for {"department", uuid} <- keys, do: uuid
@@ -164,14 +232,11 @@ defmodule PhoenixKitProjects.AssigneeAccess do
     from(a in Assignment,
       join: r in AssignmentAssignee,
       on: r.assignment_uuid == a.uuid,
-      where:
-        a.project_uuid in ^project_uuids and a.review_status == "accepted" and
-          is_nil(a.child_project_uuid),
+      where: a.review_status == "accepted" and is_nil(a.child_project_uuid),
       where:
         r.person_uuid in ^persons or r.team_uuid in ^teams or
           r.department_uuid in ^departments
     )
-    |> RepoHelper.repo().exists?()
   end
 
   # `%{row_uuid => keys}`: a row's own assignees, else those of the nearest

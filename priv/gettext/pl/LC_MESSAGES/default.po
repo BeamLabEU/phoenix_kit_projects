@@ -4415,11 +4415,6 @@ msgstr "Priorytet"
 msgid "Project setup updated"
 msgstr "Konfiguracja projektu zaktualizowana"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:115
-#, elixir-autogen, elixir-format
-msgid "Projects you are a member of."
-msgstr "Projekty, których jesteś członkiem."
-
 #: lib/phoenix_kit_projects/web/portal_headers.ex:99
 #: lib/phoenix_kit_projects/web/portal_live.ex:615
 #, elixir-autogen, elixir-format
@@ -4861,11 +4856,6 @@ msgstr[2] "Ty + %{count} dodanych osób"
 #, elixir-autogen, elixir-format
 msgid "You already own this project."
 msgstr "Już jesteś właścicielem tego projektu."
-
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:122
-#, elixir-autogen, elixir-format
-msgid "You are not a member of any project yet."
-msgstr "Nie jesteś jeszcze członkiem żadnego projektu."
 
 #: lib/phoenix_kit_projects/web/components/access_panel.ex:137
 #, elixir-autogen, elixir-format
@@ -11863,3 +11853,18 @@ msgstr "Rozpocznie się po potwierdzeniu — to nie ty o tym decydujesz."
 #, elixir-autogen, elixir-format
 msgid "Conditions on tasks"
 msgstr "Warunki w zadaniach"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "assignee"
+msgstr "wykonawca"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Projects you are a member of or have a task in."
+msgstr "Projekty, których jesteś członkiem lub w których masz zadanie."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "You have no projects yet."
+msgstr "Nie masz jeszcze żadnych projektów."

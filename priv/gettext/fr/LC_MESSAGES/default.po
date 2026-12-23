@@ -4396,11 +4396,6 @@ msgstr "Priorité"
 msgid "Project setup updated"
 msgstr "Configuration du projet mise à jour"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:115
-#, elixir-autogen, elixir-format
-msgid "Projects you are a member of."
-msgstr "Les projets dont vous êtes membre."
-
 #: lib/phoenix_kit_projects/web/portal_headers.ex:99
 #: lib/phoenix_kit_projects/web/portal_live.ex:615
 #, elixir-autogen, elixir-format
@@ -4841,11 +4836,6 @@ msgstr[1] "Vous + %{count} ajoutés"
 #, elixir-autogen, elixir-format
 msgid "You already own this project."
 msgstr "Vous possédez déjà ce projet."
-
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:122
-#, elixir-autogen, elixir-format
-msgid "You are not a member of any project yet."
-msgstr "Vous n'êtes encore membre d'aucun projet."
 
 #: lib/phoenix_kit_projects/web/components/access_panel.ex:137
 #, elixir-autogen, elixir-format
@@ -11799,3 +11789,18 @@ msgstr "Démarre à votre confirmation — ce n’est pas à vous d’en décide
 #, elixir-autogen, elixir-format
 msgid "Conditions on tasks"
 msgstr "Conditions sur les tâches"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "assignee"
+msgstr "responsable"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Projects you are a member of or have a task in."
+msgstr "Les projets dont vous êtes membre ou dans lesquels vous avez une tâche."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "You have no projects yet."
+msgstr "Vous n’avez pas encore de projet."

@@ -4396,11 +4396,6 @@ msgstr "Prioriteet"
 msgid "Project setup updated"
 msgstr "Projekti seadistus uuendatud"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:115
-#, elixir-autogen, elixir-format
-msgid "Projects you are a member of."
-msgstr "Projektid, mille liige sa oled."
-
 #: lib/phoenix_kit_projects/web/portal_headers.ex:99
 #: lib/phoenix_kit_projects/web/portal_live.ex:615
 #, elixir-autogen, elixir-format
@@ -4841,11 +4836,6 @@ msgstr[1] "Sina ja veel %{count}"
 #, elixir-autogen, elixir-format
 msgid "You already own this project."
 msgstr "See projekt on juba sinu oma."
-
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:122
-#, elixir-autogen, elixir-format
-msgid "You are not a member of any project yet."
-msgstr "Sa pole veel ühegi projekti liige."
 
 #: lib/phoenix_kit_projects/web/components/access_panel.ex:137
 #, elixir-autogen, elixir-format
@@ -11799,3 +11789,18 @@ msgstr "Algab, kui kinnitad — see pole sinu otsustada."
 #, elixir-autogen, elixir-format
 msgid "Conditions on tasks"
 msgstr "Ülesannete tingimused"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "assignee"
+msgstr "täitja"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Projects you are a member of or have a task in."
+msgstr "Projektid, mille liige sa oled või milles sul on ülesanne."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "You have no projects yet."
+msgstr "Sul pole veel ühtegi projekti."
