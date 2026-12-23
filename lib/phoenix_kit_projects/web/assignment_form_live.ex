@@ -1392,7 +1392,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       closure_tree: nil,
       excluded_closure_uuids: MapSet.new()
     )
-    |> assign_options()
+    |> assign_no_options()
     |> assign_form(Projects.change_assignment(placeholder_assignment))
     |> assign_status_init(%Project{})
   end
@@ -1446,8 +1446,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         # host-side teardown.
         socket
         |> assign_not_found_placeholders()
-        |> put_flash(:error, gettext("Project not found."))
-        |> WebHelpers.close_or_navigate(Paths.projects())
+        |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())
 
       project ->
         # `kind: "subproject"` (V127) routes the same add page into
@@ -1552,14 +1551,12 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       {nil, _} ->
         socket
         |> assign_not_found_placeholders()
-        |> put_flash(:error, gettext("Project not found."))
-        |> WebHelpers.close_or_navigate(Paths.projects())
+        |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())
 
       {_, nil} ->
         socket
         |> assign_not_found_placeholders()
-        |> put_flash(:error, gettext("Task not found."))
-        |> WebHelpers.close_or_navigate(Paths.project(project_id))
+        |> WebHelpers.close_refused(gettext("Task not found."), Paths.project(project_id))
 
       {project, %Assignment{child_project_uuid: child_uuid} = assignment}
       when is_binary(child_uuid) ->
@@ -1674,8 +1671,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   defp apply_action(socket, action, _params) when action in [:new, :edit] do
     socket
     |> assign_not_found_placeholders()
-    |> put_flash(:error, gettext("Project not found."))
-    |> WebHelpers.close_or_navigate(Paths.projects())
+    |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())
   end
 
   # A linked sub-project has a page of its own, so the header's name links
@@ -1746,6 +1742,23 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       person_options: load_people(),
       project_labels: load_project_labels(socket),
       selected_labels: current_label_uuids(socket)
+    )
+  end
+
+  # The same assigns for a refused form: none of the lists is read.
+  defp assign_no_options(socket) do
+    assign(socket,
+      task_options: [],
+      library_tasks: [],
+      library_q: "",
+      library_picked: [],
+      library_recent: [],
+      library_often: [],
+      team_options: [],
+      department_options: [],
+      person_options: [],
+      project_labels: [],
+      selected_labels: []
     )
   end
 
@@ -3846,8 +3859,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       {:error, :project, :not_found} ->
         {:noreply,
          socket
-         |> put_flash(:error, gettext("Project not found."))
-         |> WebHelpers.close_or_navigate(Paths.projects())}
+         |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
     end
   end
 

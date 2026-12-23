@@ -97,8 +97,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
         available_deps: []
       )
       |> assign_form(Projects.change_task(%Task{}))
-      |> put_flash(:error, no_permission())
-      |> WebHelpers.close_or_navigate(Paths.tasks())
+      |> WebHelpers.close_refused(no_permission(), Paths.tasks())
     end
   end
 
@@ -224,8 +223,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
           available_deps: []
         )
         |> assign_form(Projects.change_task(%Task{}))
-        |> put_flash(:error, gettext("Task not found."))
-        |> WebHelpers.close_or_navigate(Paths.tasks())
+        |> WebHelpers.close_refused(gettext("Task not found."), Paths.tasks())
 
       task ->
         socket
@@ -256,8 +254,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       available_deps: []
     )
     |> assign_form(Projects.change_task(%Task{}))
-    |> put_flash(:error, gettext("Task not found."))
-    |> WebHelpers.close_or_navigate(Paths.tasks())
+    |> WebHelpers.close_refused(gettext("Task not found."), Paths.tasks())
   end
 
   defp assign_form(socket, cs) do

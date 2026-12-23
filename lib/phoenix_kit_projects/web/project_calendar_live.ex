@@ -44,7 +44,6 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
   alias PhoenixKitProjects.Schemas.{Assignment, Project, ProjectEvent}
   alias PhoenixKitProjects.Web.AssigneeFilter
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
-  alias PhoenixKitProjects.Web.WriteGate
   alias PhoenixLiveCalendar.Utils.DateHelpers
 
   require Logger
@@ -90,9 +89,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
         {:ok,
          socket
          |> assign(default_assigns(session))
-         |> put_flash(:error, gettext("Project not found."))
-         |> WriteGate.seal()
-         |> WebHelpers.close_or_navigate(Paths.projects())}
+         |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
 
       project ->
         # Same :view gate as the show page, and for the same reason: this
@@ -129,9 +126,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
           {:ok,
            socket
            |> assign(default_assigns(session))
-           |> put_flash(:error, gettext("Project not found."))
-           |> WriteGate.seal()
-           |> WebHelpers.close_or_navigate(Paths.projects())}
+           |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
         end
     end
   end
@@ -943,8 +938,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
         else
           {:noreply,
            socket
-           |> put_flash(:error, gettext("You no longer have access to this project."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
+           |> WebHelpers.close_refused(
+             gettext("You no longer have access to this project."),
+             Paths.projects()
+           )}
         end
     end
   end

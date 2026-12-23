@@ -14,7 +14,7 @@ defmodule PhoenixKitProjects.Web.ViewGuard do
   use Gettext, backend: PhoenixKitProjects.Gettext
 
   import Phoenix.Component, only: [assign: 3]
-  import Phoenix.LiveView, only: [attach_hook: 4, put_flash: 3]
+  import Phoenix.LiveView, only: [attach_hook: 4]
 
   alias PhoenixKitProjects.{Authz, Paths, Projects}
   alias PhoenixKitProjects.Schemas.Project
@@ -59,8 +59,7 @@ defmodule PhoenixKitProjects.Web.ViewGuard do
     else
       {:halt,
        socket
-       |> put_flash(:error, gettext("Project not found."))
-       |> WebHelpers.close_or_navigate(Paths.projects())}
+       |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
     end
   end
 

@@ -188,8 +188,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   defp not_found(socket) do
     socket
     |> assign(not_found?: true, project: nil, assignment: nil, page_title: gettext("Task"))
-    |> put_flash(:error, gettext("Task not found."))
-    |> WebHelpers.close_or_navigate(Paths.projects())
+    |> WebHelpers.close_refused(gettext("Task not found."), Paths.projects())
   end
 
   defp reload(

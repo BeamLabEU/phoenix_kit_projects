@@ -35,11 +35,14 @@ defmodule PhoenixKitProjects.Web.WriteGate do
   end
 
   @doc """
-  Halts every later event, bar leaving, on a page refused at mount: its
-  searches and previews would answer on what the refused page still holds.
+  Halts every later event, bar leaving, on a refused page: a scripted
+  client can stay on it after the host took it off the screen. A second
+  refusal (a reload) seals it again.
   """
   def seal(socket) do
-    Phoenix.LiveView.attach_hook(socket, :projects_sealed, :handle_event, fn
+    socket
+    |> Phoenix.LiveView.detach_hook(:projects_sealed, :handle_event)
+    |> Phoenix.LiveView.attach_hook(:projects_sealed, :handle_event, fn
       "cancel", _params, socket -> {:cont, socket}
       _event, _params, socket -> {:halt, socket}
     end)

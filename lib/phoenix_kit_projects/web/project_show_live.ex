@@ -247,8 +247,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          wrapper_class: Map.get(session, "wrapper_class", @default_wrapper_class)
        )
      )
-     |> put_flash(:error, gettext("Project not found."))
-     |> WebHelpers.close_or_navigate(Paths.projects())}
+     |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
   end
 
   def mount(%{"id" => id} = params, session, socket) do
@@ -280,8 +279,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {:ok,
          socket
          |> assign(not_found_assigns())
-         |> put_flash(:error, gettext("Project not found."))
-         |> WebHelpers.close_or_navigate(Paths.projects())}
+         |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
 
       project ->
         # The :view gate. It was missing: this page relied on the admin
@@ -495,8 +493,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           {:ok,
            socket
            |> assign(not_found_assigns())
-           |> put_flash(:error, gettext("Project not found."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
+           |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
         end
     end
   end

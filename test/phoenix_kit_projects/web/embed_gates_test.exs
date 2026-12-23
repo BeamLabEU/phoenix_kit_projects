@@ -10,7 +10,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Features, Projects}
+  alias PhoenixKitProjects.Projects
   alias PhoenixKitProjects.Web, as: W
 
   setup do
@@ -152,19 +152,39 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
       assert secrets(html) == []
     end
+  end
 
-    test "a refused task form suggests no library task", %{conn: conn} = ctx do
-      Features.set_site_default("library", true)
-
+  describe "a refused add-task form" do
+    setup %{conn: conn} = ctx do
       {:ok, view, _} =
         embed(conn, ctx, W.AssignmentFormLive, %{
           "live_action" => "new",
           "project_id" => ctx.other.uuid
         })
 
+      {:ok, view: view}
+    end
+
+    test "holds no library, team or department", %{view: view} do
+      assigns = :sys.get_state(view.pid).socket.assigns
+
+      for key <- [:library_tasks, :task_options, :team_options, :department_options],
+          do: assert(assigns[key] == [], inspect(key))
+    end
+
+    test "does not open the library tab", %{view: view} do
+      assert secrets(render_click(view, "set_task_mode", %{"tab" => "existing"})) == []
+      assert_unanswered(view, "set_task_mode", %{"tab" => "existing"})
+    end
+
+    test "takes no tick on a library task", %{view: view} = ctx do
+      assert_unanswered(view, "library_toggle", %{"uuid" => ctx.library.uuid})
+    end
+
+    test "suggests no library task for a typed title", %{view: view} do
       html =
         render_change(view, "validate", %{
-          "assignment" => %{},
+          "assignment" => %{"description" => "x"},
           "task" => %{"title" => "Secretlibrary"},
           "task_mode" => "new"
         })
@@ -172,4 +192,114 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       assert secrets(html) == []
     end
   end
+
+  # An event a sealed page would otherwise act on, per refused page.
+  defp refusals(ctx) do
+    missing = Ecto.UUID.generate()
+
+    [
+      {W.ProjectShowLive, %{"id" => ctx.other.uuid}, "side_panel_wide", %{"wide" => true}},
+      {W.ProjectShowLive, %{"id" => missing}, "side_panel_wide", %{"wide" => true}},
+      {W.ProjectShowLive, %{}, "side_panel_wide", %{"wide" => true}},
+      {W.ProjectGanttLive, %{"id" => ctx.other.uuid}, "toggle_subproject", %{"event-id" => "x"}},
+      {W.ProjectGanttLive, %{"id" => missing}, "toggle_subproject", %{"event-id" => "x"}},
+      {W.ProjectCalendarLive, %{"id" => ctx.other.uuid}, "toggle_unassigned", %{}},
+      {W.ProjectCalendarLive, %{"id" => missing}, "toggle_unassigned", %{}},
+      {W.AssignmentViewLive, %{"project_id" => ctx.other.uuid, "id" => ctx.theirs.uuid},
+       "toggle_desc", %{}},
+      {W.TaskFormLive, %{"live_action" => "edit", "id" => ctx.library.uuid}, "validate",
+       %{"task" => %{"title" => "Typed"}}},
+      {W.TaskFormLive, %{"live_action" => "new"}, "validate", %{"task" => %{"title" => "Typed"}}},
+      {W.TemplateFormLive, %{"live_action" => "new"}, "validate",
+       %{"project" => %{"name" => "Typed"}}},
+      {W.TemplateFormLive, %{"live_action" => "edit", "id" => ctx.template.uuid}, "validate",
+       %{"project" => %{"name" => "Typed"}}},
+      {W.ProjectFormLive, %{"live_action" => "new"}, "validate",
+       %{"project" => %{"name" => "Typed"}}},
+      {W.ProjectFormLive, %{"live_action" => "edit", "id" => ctx.other.uuid}, "validate",
+       %{"project" => %{"name" => "Typed"}}},
+      {W.ProjectFormLive, %{"live_action" => "edit"}, "validate",
+       %{"project" => %{"name" => "Typed"}}},
+      {W.AssignmentFormLive, %{"live_action" => "new", "project_id" => ctx.other.uuid},
+       "library_search", %{"library_q" => "a"}},
+      {W.AssignmentFormLive,
+       %{"live_action" => "edit", "project_id" => ctx.other.uuid, "id" => ctx.theirs.uuid},
+       "library_search", %{"library_q" => "a"}},
+      {W.AssignmentFormLive,
+       %{"live_action" => "edit", "project_id" => ctx.route.uuid, "id" => ctx.theirs.uuid},
+       "library_search", %{"library_q" => "a"}}
+    ]
+  end
+
+  test "no refused page acts on a later event", %{conn: conn} = ctx do
+    answered =
+      for {lv, session, event, params} <- refusals(ctx),
+          {:ok, view, _} = embed(conn, ctx, lv, session),
+          not unanswered?(view, event, params),
+          do: {lv, session["live_action"], event}
+
+    assert answered == []
+  end
+
+  describe "a page refused after it opened" do
+    test "takes no further event: the task view", %{conn: conn} = ctx do
+      {:ok, view, _} =
+        embed(conn, ctx, W.AssignmentViewLive, %{
+          "project_id" => ctx.block.uuid,
+          "id" => ctx.mine.uuid
+        })
+
+      refute unanswered?(view, "toggle_desc", %{})
+      unassign_and_tell(view, ctx)
+
+      assert_unanswered(view, "toggle_desc", %{})
+    end
+
+    test "takes no further event: the calendar", %{conn: conn} = ctx do
+      {:ok, view, _} = embed(conn, ctx, W.ProjectCalendarLive, %{"id" => ctx.block.uuid})
+
+      refute unanswered?(view, "toggle_unassigned", %{})
+      unassign_and_tell(view, ctx)
+
+      assert_unanswered(view, "toggle_unassigned", %{})
+    end
+  end
+
+  test "a member's add-task form keeps the library", %{conn: conn} = ctx do
+    {:ok, _} = PhoenixKitProjects.Members.add_member(ctx.other, ctx.user.uuid, role: "member")
+
+    {:ok, view, _} =
+      embed(conn, ctx, W.AssignmentFormLive, %{
+        "live_action" => "new",
+        "project_id" => ctx.other.uuid
+      })
+
+    html = render_click(view, "set_task_mode", %{"tab" => "existing"})
+    assert ctx.library.title in secrets(html)
+  end
+
+  # The viewer's access ends and the page hears of it.
+  defp unassign_and_tell(view, ctx) do
+    {:ok, _} = Projects.update_assignment_form(ctx.mine, %{"assignees" => []})
+
+    for row <- Projects.list_assignments(ctx.block.uuid),
+        row.uuid != ctx.mine.uuid,
+        do: {:ok, _} = Projects.update_assignment_form(row, %{"assignees" => []})
+
+    for m <- PhoenixKitProjects.Members.list_members(ctx.block.uuid),
+        m.user_uuid == ctx.user.uuid,
+        do: {:ok, _} = PhoenixKitProjects.Members.remove_member(ctx.block, ctx.user.uuid)
+
+    send(view.pid, {:projects, :project_updated, %{uuid: ctx.block.uuid}})
+    render(view)
+  end
+
+  defp unanswered?(view, event, params) do
+    before = :sys.get_state(view.pid).socket.assigns
+    render_click(view, event, params)
+    Map.delete(:sys.get_state(view.pid).socket.assigns, :flash) == Map.delete(before, :flash)
+  end
+
+  defp assert_unanswered(view, event, params),
+    do: assert(unanswered?(view, event, params), "answered #{event}")
 end

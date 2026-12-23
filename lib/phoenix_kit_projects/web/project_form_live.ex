@@ -543,9 +543,7 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
           selected_template: nil
         )
         |> assign_form(Projects.change_project(%Project{}))
-        |> put_flash(:error, gettext("Project not found."))
-        |> WriteGate.seal()
-        |> WebHelpers.close_or_navigate(Paths.projects())
+        |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())
 
       project ->
         # The record the form edits holds short refs (`#ACME-42`) where the
@@ -599,8 +597,7 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
       selected_template: nil
     )
     |> assign_form(Projects.change_project(%Project{}))
-    |> put_flash(:error, gettext("Project not found."))
-    |> WebHelpers.close_or_navigate(Paths.projects())
+    |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())
   end
 
   # `:new` as the router's permission would have it: without it, no template
@@ -617,9 +614,10 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
       selected_template: nil
     )
     |> assign_form(Projects.change_project(project))
-    |> WriteGate.refuse()
-    |> WriteGate.seal()
-    |> WebHelpers.close_or_navigate(Paths.projects())
+    |> WebHelpers.close_refused(
+      gettext("You don't have permission to do that here."),
+      Paths.projects()
+    )
   end
 
   defp apply_new(socket, params) do

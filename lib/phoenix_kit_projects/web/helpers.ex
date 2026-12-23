@@ -39,6 +39,7 @@ defmodule PhoenixKitProjects.Web.Helpers do
   alias PhoenixKit.Utils.RecipientLocale
   alias PhoenixKitProjects.{Authz, Extensions, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
+  alias PhoenixKitProjects.Web.WriteGate
   alias PhoenixKitWeb.Components.Core.Input
 
   require Logger
@@ -792,10 +793,11 @@ defmodule PhoenixKitProjects.Web.Helpers do
   > **This helper reconstructs identity, NOT authorization.** Core's
   > `:phoenix_kit_ensure_admin` `on_mount` (the `permission: "projects"`
   > gate) runs only for router-mounted admin pages — never for an
-  > off-router `live_render` mount. Embedded mutation handlers are therefore
-  > NOT role-gated, so the **host MUST gate the embedding page** to
-  > projects-authorized users. The reconstructed user only drives audit
-  > attribution (`Activity.actor_uuid/1`) and the comments composer.
+  > off-router `live_render` mount. So every embeddable page asks its own
+  > rights of this user's scope (`Authz`), at mount and at its events, and
+  > an embed without the uuid is refused what needs one. The user it names
+  > is what those checks trust, besides audit attribution
+  > (`Activity.actor_uuid/1`) and the comments composer.
   >
   > The reconstructed scope is a **snapshot** taken at mount. Unlike the
   > standalone admin page it carries no live scope-refresh hook, so a
@@ -909,6 +911,20 @@ defmodule PhoenixKitProjects.Web.Helpers do
 
         Phoenix.LiveView.push_navigate(socket, to: target)
     end
+  end
+
+  @doc """
+  Refuses a page of the module, at mount or later: says why, takes no
+  further event (`Web.WriteGate.seal/1`) and closes it. Every refusal of an
+  embeddable page goes through here.
+  """
+  @spec close_refused(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def close_refused(socket, message, fallback_path) do
+    socket
+    |> Phoenix.LiveView.put_flash(:error, message)
+    |> WriteGate.seal()
+    |> close_or_navigate(fallback_path)
   end
 
   @doc """
