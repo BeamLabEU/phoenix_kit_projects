@@ -316,12 +316,12 @@ Repo-local aliases:
   comment rendering.
 - **Embedding: identity ≠ authorization.** The `permission: "projects"` gate
   lives in core's `:phoenix_kit_ensure_admin` `on_mount`, which runs only for
-  router-mounted admin pages — never for an off-router `live_render`. Embedded
-  mutation handlers are therefore NOT role-gated;
-  `session["current_user_uuid"]` reconstructs the viewer for audit and the
-  comments composer only. The **host** must gate the embedding page to
-  projects-authorized users and source the uuid from its own trusted
-  server-side scope, never request params. Pass a string UUID, never a `%User{}`
+  router-mounted admin pages — never for an off-router `live_render`. So every
+  embeddable page asks its own rights (`Authz`) of the viewer it rebuilds from
+  `session["current_user_uuid"]`, at mount and at its events, and an embed
+  without the uuid is refused what needs one. Those checks trust the uuid: the
+  **host** must source it from its own trusted server-side scope, never request
+  params. Pass a string UUID, never a `%User{}`
   struct — a struct serializes the password hash into the client-readable
   signed session.
 - **Client-supplied embed sessions are sanitized.** `phx-value-session` on an

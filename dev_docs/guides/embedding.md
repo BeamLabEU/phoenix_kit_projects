@@ -46,12 +46,11 @@ ran in our own UI yet stayed un-insertable until it was added to the list.)
 > ⚠️ **Identity ≠ authorization.** The `permission: "projects"` gate lives
 > in core's `:phoenix_kit_ensure_admin` `on_mount`, which runs only for
 > router-mounted admin pages — **never** for an off-router `live_render`
-> mount. So embedded mutation handlers are NOT role-gated, and
-> `current_user_uuid` reconstructs the viewer for audit + the comments
-> composer only. **The host MUST gate the embedding page to
-> projects-authorized users** (and source the uuid from its own trusted
-> scope, never request params — the signed session stops client tampering,
-> not unauthorized hosts).
+> mount. So every embeddable page asks its own rights of the user named by
+> `current_user_uuid`, at mount and at its events, and an embed without the
+> uuid is refused what needs one. Those checks trust the uuid: **source it
+> from the host's own trusted scope, never request params** (the signed
+> session stops client tampering, not a host passing on what it was sent).
 
 Common shape for **read-only LVs** (Overview / Projects / Templates /
 Tasks / ProjectShow / ProjectGantt):
