@@ -66,10 +66,6 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
 
   require Logger
 
-  # A set `Authz` returns, read with `MapSet`'s own functions: the opacity
-  # Dialyzer loses there (see `PhoenixKitProjects.Projects`) shows up here.
-  @dialyzer {:no_opaque, [own_tasks: 2]}
-
   @sort_fields Hours.sort_fields()
   @sort_field_strs Enum.map(@sort_fields, &Atom.to_string/1)
   @groups ~w(none day person task project)
@@ -454,49 +450,22 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
         %{project_options: options} -> Enum.map(options, &elem(&1, 1))
       end
 
-    projects =
-      (uuids ++ Enum.map(rows, & &1.project.uuid))
-      |> Hours.projects_by_uuid()
-
-    may_log = Map.new(projects, fn {uuid, p} -> {uuid, Authz.can?(scope, p, :log_time)} end)
-
-    # The viewer's staff keys are read only where the project's right is
-    # refused somewhere: without any they are nobody's assignee.
-    staff? =
-      not Enum.all?(Map.values(may_log)) and
-        People.keys_of_user(Authz.subject_user_uuid_of(scope)) != []
-
-    projects
+    (uuids ++ Enum.map(rows, & &1.project.uuid))
+    |> Hours.projects_by_uuid()
     |> Map.new(fn {uuid, project} ->
-      may_log? = may_log[uuid]
-      own = if may_log? or not staff?, do: nil, else: own_tasks(scope, project)
-
       {uuid,
        %{
-         # Someone here for their own tasks only (`assignee_access`) logs on
-         # those and nothing else: nil for everyone whose right is the
-         # project's.
-         own_tasks: own,
          # Logging needs the project's work ledger ON as well as the
          # right to log: the site-wide page shows many projects, and one
          # whose ledger is off takes no entries here either (the project
          # page and the API refuse the same).
-         log: (may_log? or own != nil) and Features.on?(project, "ledger"),
+         log: Authz.can?(scope, project, :log_time) and Features.on?(project, "ledger"),
          manage: Authz.can?(scope, project, :edit_tasks),
          # Entering time for somebody else is its own row in the project's
          # "who can" panel.
          for_others: Authz.can?(scope, project, :log_time_for_others)
        }}
     end)
-  end
-
-  # The tasks of `project` the flag lets the viewer log on, or nil for none.
-  defp own_tasks(scope, project) do
-    if Authz.assignee_access?(project) do
-      rows = Projects.list_assignments(project.uuid)
-      own = Authz.assignee_each(scope, project, :log_time, rows)
-      if MapSet.size(own) > 0, do: own
-    end
   end
 
   defp resolve_offset(socket) do
@@ -788,7 +757,6 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
          {:ok, minutes} <- minutes(params["duration"]),
          {:ok, actor} <- log_actor(socket, project_uuid, params["person"]),
          {:ok, task_uuid} <- log_task(project_uuid, params["task"]),
-         :ok <- own_task(socket, project_uuid, task_uuid),
          {:ok, times} <- log_times(params, minutes, socket.assigns.offset),
          {:ok, _entry} <-
            Ledger.log_time(
@@ -924,13 +892,7 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
            socket.assigns[:log_form],
          {:ok, project_uuid} <- log_project(socket, %{"project" => project}) do
       {tasks, more?} =
-        Hours.search_tasks(
-          [project_uuid],
-          q,
-          limit,
-          L10n.current_content_lang(),
-          own_task_uuids(socket, project_uuid)
-        )
+        Hours.search_tasks([project_uuid], q, limit, L10n.current_content_lang())
 
       {Enum.map(tasks, &task_row/1), more?}
     else
@@ -1202,22 +1164,6 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
   # Empty means the project itself — only where the project keeps time on
   # the project as a whole (its `project_time` flag, off unless the site or
   # the project turns it on), as the project page's Log time asks.
-  defp own_task_uuids(socket, project_uuid),
-    do: get_in(socket.assigns.perms, [project_uuid, :own_tasks])
-
-  # Whoever logs on their own tasks only logs on one of them.
-  defp own_task(socket, project_uuid, task_uuid) do
-    case own_task_uuids(socket, project_uuid) do
-      nil ->
-        :ok
-
-      own ->
-        if MapSet.member?(own, task_uuid),
-          do: :ok,
-          else: {:error, gettext("You don't have permission to log time here.")}
-    end
-  end
-
   defp log_task(project_uuid, blank) when blank in [nil, ""] do
     if feature_on?(project_uuid, "project_time"),
       do: {:ok, nil},
@@ -1297,9 +1243,7 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     project = Projects.get_project(entry.project_uuid)
 
     Authz.can?(scope, project, :edit_tasks) or
-      (mine?(socket, entry) and
-         (Authz.can?(scope, project, :log_time) or
-            Authz.assignee_may?(scope, project, :log_time, %{uuid: entry.assignment_uuid})))
+      (Authz.can?(scope, project, :log_time) and mine?(socket, entry))
   end
 
   # Whether a row is the viewer's own, for the menu: the same rule as
@@ -2159,12 +2103,8 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
   defp row_amendable?(assigns, row) do
     perms = Map.get(assigns.perms, row.project.uuid, %{})
 
-    own = perms[:own_tasks]
-
     row.entry.kind == "time" and row.entry.uuid not in assigns.invoiced and
-      (perms[:manage] == true or
-         (perms[:log] == true and row_mine?(assigns, row) and
-            (is_nil(own) or MapSet.member?(own, row.entry.assignment_uuid))))
+      (perms[:manage] == true or (perms[:log] == true and row_mine?(assigns, row)))
   end
 
   # The loaded rows under their group's heading, in the order they came:

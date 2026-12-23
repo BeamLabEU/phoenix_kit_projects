@@ -148,23 +148,6 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
     refute Enum.any?(offered, &(&1.uuid == follower.uuid))
   end
 
-  test "the own-task search looks past the first fifty of the project" do
-    ctx = tree!(:person)
-    for n <- 1..51, do: task!(ctx.block, "Filler #{n}")
-    last = task!(ctx.block, "Mine at the end", [ctx.key])
-
-    {[found], false} =
-      PhoenixKitProjects.Hours.search_tasks(
-        [ctx.block.uuid],
-        "",
-        10,
-        "en",
-        MapSet.new([last.uuid])
-      )
-
-    assert found.uuid == last.uuid
-  end
-
   test "the Hours tab leaves out a template found under the project", %{conn: conn} do
     ctx = tree!(:person)
     {:ok, block} = Features.set_flags(ctx.block, %{"ledger" => true})
@@ -242,29 +225,25 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
       })
     end
 
-    test "logs on their own task, not another's or the project itself", %{conn: conn} do
+    test "takes no entry from someone here for their own tasks only", %{conn: conn} do
       ctx = tree!(:person)
       lv = hours(conn, ctx)
 
       for task <- [ctx.others.uuid, "", ctx.mine.uuid], do: log(lv, ctx, task)
 
-      assert [entry] = Ledger.list_entries(ctx.block.uuid)
-      assert entry.assignment_uuid == ctx.mine.uuid
-
-      render_click(lv, "delete_entry", %{"uuid" => entry.uuid})
       assert Ledger.list_entries(ctx.block.uuid) == []
     end
 
-    test "leaves an entry of theirs alone once the task is no longer theirs", %{conn: conn} do
+    test "nor does it let them change one, which they logged on the task", %{conn: conn} do
       ctx = tree!(:person)
-      second = task!(ctx.block, "Second", [ctx.key])
-      lv = hours(conn, ctx)
-      log(lv, ctx, ctx.mine.uuid)
-      [entry] = Ledger.list_entries(ctx.block.uuid)
 
-      # Still on another task, so the page stays open.
-      assert second.uuid != ctx.mine.uuid
-      unassign(ctx.mine)
+      {:ok, entry} =
+        Ledger.log_time(ctx.block, 30,
+          assignment_uuid: ctx.mine.uuid,
+          actor_uuid: ctx.user.uuid
+        )
+
+      lv = hours(conn, ctx)
       render_click(lv, "delete_entry", %{"uuid" => entry.uuid})
 
       assert [_] = Ledger.list_entries(ctx.block.uuid)

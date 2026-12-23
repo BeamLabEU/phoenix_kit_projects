@@ -692,11 +692,11 @@ defmodule PhoenixKitProjects.Hours do
   """
   @spec search_tasks([binary()] | :all, String.t(), pos_integer(), String.t() | nil) ::
           {[map()], boolean()}
-  def search_tasks(project_uuids, query, limit, lang \\ nil, only \\ nil)
-  def search_tasks(:all, _query, _limit, _lang, _only), do: {[], false}
-  def search_tasks([], _query, _limit, _lang, _only), do: {[], false}
+  def search_tasks(project_uuids, query, limit, lang \\ nil)
+  def search_tasks(:all, _query, _limit, _lang), do: {[], false}
+  def search_tasks([], _query, _limit, _lang), do: {[], false}
 
-  def search_tasks(project_uuids, query, limit, lang, only) when is_list(project_uuids) do
+  def search_tasks(project_uuids, query, limit, lang) when is_list(project_uuids) do
     lang = lang || L10n.current_content_lang()
     limit = limit |> max(1) |> min(50)
     q = query |> to_string() |> String.trim()
@@ -714,7 +714,6 @@ defmodule PhoenixKitProjects.Hours do
 
     rows =
       base
-      |> among(only)
       |> matching_task(q)
       |> RepoHelper.repo().all()
       |> Enum.map(&task_option(&1, lang))
@@ -723,10 +722,6 @@ defmodule PhoenixKitProjects.Hours do
   rescue
     _ -> {[], false}
   end
-
-  # `only`: the task uuids to search among (nil: all), applied before the limit.
-  defp among(queryable, nil), do: queryable
-  defp among(queryable, uuids), do: where(queryable, [a], a.uuid in ^Enum.to_list(uuids))
 
   defp matching_task(queryable, ""), do: queryable
 
