@@ -934,7 +934,8 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
 
       project ->
         if WebHelpers.template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]) do
-          {:noreply, socket |> assign(project: project) |> load_calendar()}
+          {:noreply,
+           socket |> WebHelpers.lift_refusal() |> assign(project: project) |> load_calendar()}
         else
           {:noreply,
            socket

@@ -14,7 +14,7 @@ defmodule PhoenixKitProjects.Web.ViewGuard do
   use Gettext, backend: PhoenixKitProjects.Gettext
 
   import Phoenix.Component, only: [assign: 3]
-  import Phoenix.LiveView, only: [attach_hook: 4]
+  import Phoenix.LiveView, only: [attach_hook: 4, put_flash: 3]
 
   alias PhoenixKitProjects.{Authz, Paths, Projects}
   alias PhoenixKitProjects.Schemas.Project
@@ -41,7 +41,11 @@ defmodule PhoenixKitProjects.Web.ViewGuard do
 
   def attach(socket), do: socket
 
-  defp rewatch(%{assigns: %{pkp_view_watched: false, project: project}} = socket, event)
+  # No project: the page refused itself and dropped it.
+  defp rewatch(
+         %{assigns: %{pkp_view_watched: false, project: %Project{} = project}} = socket,
+         event
+       )
        when event in @flag_signals,
        do: assign(socket, :pkp_view_watched, Authz.assignee_access?(project.uuid))
 
@@ -59,7 +63,8 @@ defmodule PhoenixKitProjects.Web.ViewGuard do
     else
       {:halt,
        socket
-       |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
+       |> put_flash(:error, gettext("Project not found."))
+       |> WebHelpers.close_or_navigate(Paths.projects())}
     end
   end
 

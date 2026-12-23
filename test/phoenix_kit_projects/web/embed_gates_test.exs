@@ -10,7 +10,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.Projects
+  alias PhoenixKitProjects.{Members, Projects}
   alias PhoenixKitProjects.Web, as: W
 
   setup do
@@ -128,7 +128,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       assert picked(view) == []
 
       # Someone on a task of a project the viewer is a member of still is.
-      {:ok, _} = PhoenixKitProjects.Members.add_member(ctx.route, ctx.user.uuid, role: "member")
+      {:ok, _} = Members.add_member(ctx.route, ctx.user.uuid, role: "member")
       {:ok, view, _} = embed(conn, ctx, W.OverviewLive, %{})
       render_click(view, "assignee_pick", %{"uuid" => ctx.person.uuid})
       assert picked(view) == [ctx.person.uuid]
@@ -290,8 +290,92 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     end
   end
 
+  # A refusal after opening lasts only while the right is missing; one at
+  # mount is final.
+  describe "refused, then given back, the page answers" do
+    test "the project page: the task moved away and back", %{conn: conn} = ctx do
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
+
+      unassign_and_tell(view, ctx)
+      assert_unanswered(view, "side_panel_wide", %{"wide" => true})
+
+      mine = Projects.get_assignment(ctx.mine.uuid)
+      {:ok, _} = Projects.update_assignment_form(mine, %{"assignees" => [ctx.key]})
+      tell(view, ctx.block)
+
+      refute unanswered?(view, "side_panel_wide", %{"wide" => true})
+    end
+
+    test "the calendar: a member removed and added back", %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectCalendarLive, %{"id" => ctx.other.uuid})
+
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      tell(view, ctx.other)
+      assert_unanswered(view, "toggle_unassigned", %{})
+
+      add_viewer!(ctx)
+      tell(view, ctx.other)
+
+      refute unanswered?(view, "toggle_unassigned", %{})
+      refute :sys.get_state(view.pid).socket.assigns.flash["error"]
+    end
+
+    test "the task view: a member removed and added back", %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      topic = "gates-view-#{uniq()}"
+
+      {:ok, view, _} =
+        embed(conn, ctx, W.AssignmentViewLive, %{
+          "project_id" => ctx.other.uuid,
+          "id" => ctx.theirs.uuid,
+          "pubsub_topic" => topic
+        })
+
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      tell(view, ctx.other)
+      assert :sys.get_state(view.pid).socket.assigns.not_found?
+      assert_unanswered(view, "toggle_desc", %{})
+
+      # Its own close button still leaves.
+      PhoenixKitProjects.PubSub.subscribe(topic)
+      render_click(view, "close", %{})
+      assert_receive {:projects, :closed, _}
+
+      add_viewer!(ctx)
+      tell(view, ctx.other)
+
+      refute :sys.get_state(view.pid).socket.assigns.not_found?
+      refute unanswered?(view, "toggle_desc", %{})
+    end
+  end
+
+  test "cancel still closes a refused form", %{conn: conn} = ctx do
+    for {lv, session} <- [
+          {W.AssignmentFormLive, %{"live_action" => "new", "project_id" => ctx.other.uuid}},
+          {W.ProjectFormLive, %{"live_action" => "new"}},
+          {W.TemplateFormLive, %{"live_action" => "new"}},
+          {W.TaskFormLive, %{"live_action" => "new"}}
+        ] do
+      topic = "gates-cancel-#{uniq()}"
+      {:ok, view, _} = embed(conn, ctx, lv, Map.put(session, "pubsub_topic", topic))
+
+      PhoenixKitProjects.PubSub.subscribe(topic)
+      render_click(view, "cancel", %{})
+      assert_receive {:projects, :closed, _}, 500, "#{inspect(lv)} did not close"
+    end
+  end
+
+  defp add_viewer!(ctx),
+    do: {:ok, _} = Members.add_member(ctx.other, ctx.user.uuid, role: "member")
+
+  defp tell(view, project) do
+    send(view.pid, {:projects, :project_updated, %{uuid: project.uuid}})
+    render(view)
+  end
+
   test "a member's add-task form keeps the library", %{conn: conn} = ctx do
-    {:ok, _} = PhoenixKitProjects.Members.add_member(ctx.other, ctx.user.uuid, role: "member")
+    {:ok, _} = Members.add_member(ctx.other, ctx.user.uuid, role: "member")
 
     {:ok, view, _} =
       embed(conn, ctx, W.AssignmentFormLive, %{
@@ -311,9 +395,9 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
         row.uuid != ctx.mine.uuid,
         do: {:ok, _} = Projects.update_assignment_form(row, %{"assignees" => []})
 
-    for m <- PhoenixKitProjects.Members.list_members(ctx.block.uuid),
+    for m <- Members.list_members(ctx.block.uuid),
         m.user_uuid == ctx.user.uuid,
-        do: {:ok, _} = PhoenixKitProjects.Members.remove_member(ctx.block, ctx.user.uuid)
+        do: {:ok, _} = Members.remove_member(ctx.block, ctx.user.uuid)
 
     send(view.pid, {:projects, :project_updated, %{uuid: ctx.block.uuid}})
     render(view)
