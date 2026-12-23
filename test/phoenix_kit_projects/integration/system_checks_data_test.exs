@@ -14,6 +14,9 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
   alias PhoenixKitProjects.Schemas.{AssignmentCheck, Task}
   alias PhoenixKitProjects.Test.FakeCheckCatalog
 
+  # The title of `sys/3`'s condition: made from its check, whatever was sent.
+  @paid "Paid at least 50 %"
+
   # Every check is switched on unless a test says otherwise.
   setup do
     FakeCheckCatalog.use_catalog(%{}, default: :enabled)
@@ -92,7 +95,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
 
       assert shape(a.uuid) == [
                {"start", "Plain", "manual", nil, %{}},
-               {"finish", "Paid", "system", "host.paid", %{"percent" => 50}}
+               {"finish", @paid, "system", "host.paid", %{"percent" => 50}}
              ]
 
       assert [%{system_hint: nil, system_asked_at: nil, checked_by_system: false}, _] =
@@ -103,15 +106,15 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
       assert {:ok, [%{mode: "manual", check_key: nil, params: %{}}]} =
                Checks.normalize([c("start", "Plain")])
 
-      assert {:ok, [%{mode: "system_or_manual", check_key: "k", params: %{"n" => 1}}]} =
+      assert {:ok, [%{mode: "system_or_manual", params: %{"percent" => 1}}]} =
                Checks.normalize(
                  [
                    %{
                      phase: :start,
                      title: "T",
                      mode: :system_or_manual,
-                     check_key: "k",
-                     params: %{n: 1}
+                     check_key: "host.paid",
+                     params: %{percent: 1}
                    }
                  ],
                  system_rights?: true
@@ -323,7 +326,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
       task = library!([sys("start", "Lib")])
       assert [%{"mode" => "system", "check_key" => "host.paid"}] = task.checks
       a = row!(p, [sys("finish", "Row")])
-      assert [{"finish", "Row", "system", "host.paid", _}] = shape(a.uuid)
+      assert [{"finish", @paid, "system", "host.paid", _}] = shape(a.uuid)
     end
   end
 
@@ -339,14 +342,14 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
       {:ok, a} = Projects.create_assignment_from_template(task.uuid, %{"project_uuid" => p.uuid})
 
       assert [
-               {"start", "Lib", "system", "host.paid", %{"percent" => 50}},
+               {"start", @paid, "system", "host.paid", %{"percent" => 50}},
                {"finish", "Plain", "manual", nil, %{}}
              ] = shape(a.uuid)
 
       assert {:ok, %{root: root}} =
                Projects.create_assignments_with_closure(task.uuid, p.uuid, %{"status" => "todo"})
 
-      assert [{"start", "Lib", "system", _, _}, _] = shape(root.uuid)
+      assert [{"start", @paid, "system", _, _}, _] = shape(root.uuid)
     end
 
     test "create_assignment with the library's own list, and not more of it", %{
@@ -356,7 +359,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
       attrs = %{"project_uuid" => p.uuid, "task_uuid" => task.uuid}
 
       assert {:ok, a} = Projects.create_assignment(attrs, checks: task.checks)
-      assert [{"start", "Lib", "system", _, _}, _] = shape(a.uuid)
+      assert [{"start", @paid, "system", _, _}, _] = shape(a.uuid)
 
       # Twice the library has one.
       assert {:error, %Ecto.Changeset{}} =
@@ -399,7 +402,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
 
       assert [
                {"start", "Renamed", "manual", nil, %{}},
-               {"finish", "Paid", "system", "host.paid", %{"percent" => 50}}
+               {"finish", @paid, "system", "host.paid", %{"percent" => 50}}
              ] =
                shape(a.uuid)
     end
@@ -410,7 +413,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
             do: if(i["uuid"] == system.uuid, do: %{i | "title" => "Hacked"}, else: i)
 
       assert {:ok, _} = form(a, items)
-      assert [_, {"finish", "Paid", "system", _, _}] = shape(a.uuid)
+      assert [_, {"finish", @paid, "system", _, _}] = shape(a.uuid)
     end
 
     test "changed, made manual, moved, removed, added: refused, nothing written", %{
@@ -454,7 +457,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
 
       assert [
                {"start", "Plain", "manual", nil, %{}},
-               {"finish", "Paid", "system", "host.paid", %{"percent" => 50}}
+               {"finish", @paid, "system", "host.paid", %{"percent" => 50}}
              ] =
                shape(a.uuid)
     end
@@ -472,7 +475,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
 
       assert [
                {"start", "Plain 2", "manual", nil, %{}},
-               {"finish", "Paid", "system", "host.paid", %{"percent" => 50}}
+               {"finish", @paid, "system", "host.paid", %{"percent" => 50}}
              ] =
                shape(a.uuid)
 
@@ -491,7 +494,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
       assert {mine.mode, mine.check_key} == {"manual", nil}
 
       assert shape(other.uuid) == [
-               {"start", "Other's", "system", "host.paid", %{"percent" => 50}}
+               {"start", @paid, "system", "host.paid", %{"percent" => 50}}
              ]
 
       # With a mode of its own it is a making.
@@ -580,7 +583,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
       ]
 
       assert {:ok, updated} = Projects.update_task(task, %{"checks" => same})
-      assert [%{"title" => "Plain 2"}, %{"title" => "Lib", "mode" => "system"}] = updated.checks
+      assert [%{"title" => "Plain 2"}, %{"title" => @paid, "mode" => "system"}] = updated.checks
 
       for bad <- [
             [c("finish", "Plain")],
@@ -725,7 +728,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
       assert {:ok, a} =
                Projects.create_assignment(attrs, checks: [sys("start", "Nothing to pay")])
 
-      assert [{"start", "Lib", "system", "host.paid", %{"percent" => 50}}] = shape(a.uuid)
+      assert [{"start", @paid, "system", "host.paid", %{"percent" => 50}}] = shape(a.uuid)
     end
 
     test "a copy of the library's is not asked for its check, with the right either",
@@ -737,7 +740,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
       assert {:ok, a} =
                Projects.create_assignment(attrs, checks: task.checks, system_rights?: true)
 
-      assert [{"start", "Lib", "system", _, _}, {"finish", "Plain", "manual", _, _}] =
+      assert [{"start", @paid, "system", _, _}, {"finish", "Plain", "manual", _, _}] =
                shape(a.uuid)
 
       # A new one that the library does not have still needs a check that is on.
@@ -771,21 +774,20 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
                )
     end
 
-    test "params of a condition with no description are bounded" do
-      big = %{"note" => String.duplicate("x", 5000)}
+    test "params of a check nobody declares are bounded before anything else" do
+      gone = fn length ->
+        sys("start", "x", %{
+          "check_key" => "host.gone",
+          "params" => %{"note" => String.duplicate("x", length)}
+        })
+      end
 
-      assert {:error, :invalid} =
-               Checks.normalize([sys("start", "x", %{"params" => big})], system_rights?: true)
+      for normalize <- [&Checks.normalize/2, &Checks.normalize_defaults/2] do
+        assert {:error, :invalid} = normalize.([gone.(5000)], system_rights?: true)
+      end
 
-      assert {:error, :invalid} =
-               Checks.normalize_defaults([sys("start", "x", %{"params" => big})],
-                 system_rights?: true
-               )
-
-      ok = %{"note" => String.duplicate("x", 1000)}
-
-      assert {:ok, [%{params: ^ok}]} =
-               Checks.normalize([sys("start", "x", %{"params" => ok})], system_rights?: true)
+      assert {:error, :check_disabled} = Checks.normalize([gone.(1000)], system_rights?: true)
+      assert {:ok, [_]} = Checks.normalize_defaults([gone.(1000)], system_rights?: true)
     end
   end
 

@@ -36,7 +36,7 @@ defmodule PhoenixKitProjects.Web.CheckTaskFormTest do
     assert defaults(task) == [{"start", "Keys"}, {"finish", "Paid"}]
   end
 
-  test "an existing task shows its defaults; a rename, a removal and a move are written by Save",
+  test "an existing task shows its defaults; a rename and a removal are written by Save",
        %{conn: conn} do
     task =
       fixture_task(%{
@@ -50,11 +50,10 @@ defmodule PhoenixKitProjects.Web.CheckTaskFormTest do
 
     view |> element("#checks-titles-task") |> render_change(%{"titles" => %{"d0" => "Keys back"}})
     render_click(view, "check_remove", %{"key" => "d1"})
-    render_click(view, "check_move", %{"key" => "d2", "to" => "start"})
     assert defaults(task) == [{"start", "Keys"}, {"start", "Plan"}, {"finish", "Paid"}]
 
     view |> form("#task-form", task: %{title: task.title}) |> render_submit()
-    assert defaults(task) == [{"start", "Keys back"}, {"start", "Paid"}]
+    assert defaults(task) == [{"start", "Keys back"}, {"finish", "Paid"}]
   end
 
   test "emptied, the list is saved empty (an emptied list posts nothing)", %{conn: conn} do

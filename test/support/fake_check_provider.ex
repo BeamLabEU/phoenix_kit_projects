@@ -11,7 +11,7 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
   every batch. `uninstall` runs on the test's exit.
 
   Keys: `host.paid` (an integer `percent`, 1..100, default 100) and
-  `host.kind` (an integer `level`, 1..3, default 1).
+  `host.kind` (an integer `level`, 1..3, with no default).
 
   `translate/1` answers in the language of the calling process: Estonian when
   the process holds `Process.put(:fake_locale, "et")`, the declared texts
@@ -101,7 +101,7 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
         key: "host.kind",
         name: "Kind",
         title: "Kind %{level}",
-        params: [%{key: "level", type: :integer, min: 1, max: 3, default: 1}],
+        params: [%{key: "level", type: :integer, min: 1, max: 3}],
         answer: {__MODULE__, :answer},
         hint_text: {__MODULE__, :hint_text},
         translate: {__MODULE__, :translate}

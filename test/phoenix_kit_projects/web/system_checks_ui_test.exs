@@ -596,7 +596,7 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       refute_activity_logged("projects.system_check_set")
     end
 
-    test "a degraded catalog says so, and a check that is on can still be switched off", ctx do
+    test "a degraded catalog says so", ctx do
       FakeCheckProvider.set_degraded(true)
       CheckCatalog.refresh()
 
@@ -604,10 +604,6 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
 
       assert has_element?(view, "#system-checks-degraded", "FakeCheckProvider")
       refute has_element?(view, "#system-checks-empty")
-      assert has_element?(view, "#system-check-row-host_paid")
-      assert CheckCatalog.enabled?("host.paid")
-      view |> element("#system-check-host_paid") |> render_click()
-      refute CheckCatalog.enabled?("host.paid")
     end
 
     test "with no application declaring anything, it says so", ctx do

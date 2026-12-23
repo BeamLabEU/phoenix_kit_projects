@@ -43,8 +43,8 @@ defmodule PhoenixKitProjects.Web.CheckDraftSystemTest do
 
     test "a param with no default starts at what its box shows first" do
       assert [e] = add!([], "finish", "host.kind")
-      assert e.params == %{"kind" => "a", "note" => ""}
-      assert e.title == "Kind a with "
+      assert e.params == %{"level" => 1}
+      assert e.title == "Kind 1"
     end
 
     test "a blank key or a phase that does not exist adds nothing" do
@@ -97,7 +97,7 @@ defmodule PhoenixKitProjects.Web.CheckDraftSystemTest do
       assert {:ok, [e]} =
                CheckDraft.handle("check_pick", %{"key" => e.key, "check_key" => "host.kind"}, [e])
 
-      assert {e.check_key, e.title} == {"host.kind", "Kind a with "}
+      assert {e.check_key, e.title} == {"host.kind", "Kind 1"}
     end
 
     test "manual and back: manual has no check; the system's mode takes one that is on" do
