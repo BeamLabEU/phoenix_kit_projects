@@ -58,6 +58,8 @@ defmodule PhoenixKitProjects.Extensions.Extension do
       `nil`. A tab that never navigates or opens a dialog ignores all three.
     * `"host_paths"` — `%{"new_task" => path}`: the hub's own pages, so a tab
       can link to them without naming this module's routes.
+    * `"intent"` — `"add"` when the tab was opened from the "Add to
+      project…" menu (below), otherwise `nil`. Read it only at mount.
 
   A tab may offer a way to add something from the project page's "Add to
   project…" menu (`add: %{label: "Interaction", icon: "hero-chat-bubble-left"}`,
