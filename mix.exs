@@ -111,7 +111,7 @@ defmodule PhoenixKitProjects.MixProject do
 
   defp deps do
     [
-      # Floor 3.12.0, ceiling open through every core 3.x. 3.7.0 brought the
+      # Floor 3.13.0, ceiling open through every core 3.x. 3.7.0 brought the
       # `PeoplePicker` the assignee fields and the next-up dialogs are built on
       # (with `PhoenixKitProjects.PeopleSource`); 3.10.0 `PhoenixKitWeb.CSP`
       # (`Web.CSP` calls it directly) and `<.person_chip>`; 3.11.0 the Settings
@@ -129,7 +129,7 @@ defmodule PhoenixKitProjects.MixProject do
       # the breakage lands only on consumers. Core majors are not assumed
       # compatible. `core_pin_conformance_test.exs` guards this, and
       # `core_ui_api_conformance_test.exs` the core attrs and slots the pages use.
-      pk_dep(:phoenix_kit, ">= 3.12.0 and < 4.0.0"),
+      pk_dep(:phoenix_kit, ">= 3.13.0 and < 4.0.0"),
       # PhoenixKitAI owns the generic AI-translation pipeline this module's
       # `AITranslatable` / `AITranslateBinding` code plugs into, and calls
       # `handle_ai_usage/1` back. 0.28 is the release this package is built and

@@ -11,14 +11,14 @@ dependency chains within a project, sub-projects, workflow statuses, a
 per-project extension hub (files, whiteboards, events, discussions, a public
 portal), dashboard widgets and a public issue portal.
 
-- **Depends on:** `phoenix_kit` `>= 3.12.0 and < 4.0.0` (Hex — floor 3.12.0,
-  the first core whose admin header shows an edit page's `page_heading`
-  (`Web.Crumbs.edit_titles/2`), whose `Languages` has `native_display_name/2`
-  (the language tabs) and whose Leaf is 0.15; it also carries `PeoplePicker`
+- **Depends on:** `phoenix_kit` `>= 3.13.0 and < 4.0.0` (Hex — floor 3.13.0,
+  the core this module is built and tested against. It carries the admin
+  header's `page_heading` (`Web.Crumbs.edit_titles/2`),
+  `Languages.native_display_name/2` (the language tabs) and Leaf 0.15 (3.12.0), `PeoplePicker`
   (3.7.0), `PhoenixKitWeb.CSP` and `<.person_chip>` (3.10.0), the Settings
   overview reading `settings_tabs/0`'s `metadata` and `Leaf.Markdown.to_html/2`
-  (3.11.0), all called with no fallback. Match a floor to the version that ships
-  what it is for; the compound form keeps the ceiling open across later 3.x
+  (3.11.0), all called with no fallback. Never set a floor below the version
+  that ships what the code calls; the compound form keeps the ceiling open across later 3.x
   minors and `core_pin_conformance_test.exs` guards it),
   `phoenix_kit_ai` `~> 0.28` (hard — the AI-translation pipeline),
   `phoenix_kit_comments` `~> 0.5` (hard — `ProjectShowLive` does
@@ -420,7 +420,7 @@ core's `guides/content-security-policy.md`). Templates read the nonce through
   `script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script) || ""}` and
   `style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}`; a new render does
   the same. `style_nonce` is Leaf 0.13.5; this module requires no Leaf
-  version of its own, but its core floor (3.12.0) admits only Leaf 0.15 and
+  version of its own, but its core floor (3.13.0) admits only Leaf 0.15 and
   later, so both attributes are always there (`leaf_csp_test.exs` asserts
   it). With a style nonce Leaf hands its `style`
   attributes to the hook as `data-leaf-style`, so the `leaf.js` the page
