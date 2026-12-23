@@ -20,7 +20,6 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
 
   alias PhoenixKitProjects.{CheckCatalog, Checks, L10n}
   alias PhoenixKitProjects.Schemas.AssignmentCheck
-  alias PhoenixKitProjects.Web.CheckDraft
 
   @doc "`{ticked, all}` of a list of conditions."
   @spec progress([map()]) :: {non_neg_integer(), non_neg_integer()}
@@ -353,8 +352,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
   # `Web.CheckDraft` entries.
   attr(:draft, :list, required: true)
   attr(:names, :map, default: %{})
-  # Ticks are pressed on a stored condition of a project's task only.
-  attr(:can_tick?, :boolean, default: false)
+  # Whether a stored condition's tick is shown (a template's rows have none).
+  attr(:ticks?, :boolean, default: false)
   # A done task's list is read, not edited.
   attr(:read_only?, :boolean, default: false)
   # Counts new adds, so the add box is empty and keeps the cursor.
@@ -383,8 +382,6 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
   end
 
   def checks_editor(assigns) do
-    assigns = assign(assigns, states: states(assigns.draft))
-
     ~H"""
     <fieldset id={"checks-section-#{@dom}"} class="fieldset flex flex-col gap-3">
       <legend class="fieldset-legend">{gettext("Conditions")}</legend>
@@ -402,27 +399,12 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
             data-mode={e.mode}
           >
             <.tick
-              :if={@can_tick? and CheckDraft.tickable?(e)}
+              :if={@ticks? and e.uuid}
               id={"checks-section-#{@dom}-tick-#{e.uuid}"}
               check={e}
               row_uuid=""
-              can_tick?={true}
-              locked?={not person_may?(e, @states)}
+              can_tick?={false}
             />
-            <span
-              :if={@can_tick? and CheckDraft.tickable?(e) and not person_may?(e, @states)}
-              id={"check-locked-#{@dom}-#{e.key}"}
-              class="basis-full text-xs text-base-content/60 sm:basis-auto"
-            >
-              {Checks.error_message(:system_only)}
-            </span>
-            <span
-              :if={@can_tick? and e.uuid && not CheckDraft.tickable?(e)}
-              id={"check-save-to-tick-#{@dom}-#{e.key}"}
-              class="basis-full text-xs text-base-content/60 sm:basis-auto"
-            >
-              {gettext("Save to tick")}
-            </span>
             <%= if e.mode == "manual" do %>
               <input
                 type="text"
@@ -480,18 +462,6 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
                 aria-label={gettext("Move down")}
               >
                 <.icon name="hero-arrow-down" class="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                id={"check-other-#{@dom}-#{e.key}"}
-                phx-click="check_move"
-                phx-value-key={e.key}
-                phx-value-to={if phase == "start", do: "finish", else: "start"}
-                class="btn btn-ghost btn-square size-11 min-h-11"
-                title={other_list(phase)}
-                aria-label={other_list(phase)}
-              >
-                <.icon name="hero-arrows-up-down" class="w-4 h-4" />
               </button>
               <button
                 type="button"
@@ -656,7 +626,4 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
     </label>
     """
   end
-
-  defp other_list("start"), do: gettext("Move to “before it is closed”")
-  defp other_list("finish"), do: gettext("Move to “before it starts”")
 end

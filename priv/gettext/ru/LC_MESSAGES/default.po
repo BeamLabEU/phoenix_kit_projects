@@ -11532,16 +11532,6 @@ msgstr "Переместить вверх"
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
-msgid "Move to “before it is closed”"
-msgstr "Перенести в «До закрытия»"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Move to “before it starts”"
-msgstr "Перенести в «До начала»"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
 msgid "New condition"
 msgstr "Новое условие"
 
@@ -11579,11 +11569,6 @@ msgstr "У подпроекта нет собственных условий."
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
 msgstr "Сначала сохраните изменённые условия, потом закройте задачу."
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Save to tick"
-msgstr "Сохраните, чтобы отметить"
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format

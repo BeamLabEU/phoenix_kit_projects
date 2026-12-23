@@ -532,23 +532,6 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   # defaults as the form shows them.
   defp new_checks(socket), do: CheckDraft.items(socket.assigns.check_draft)
 
-  defp fresh_assignment(%{assigns: %{assignment: %Assignment{uuid: uuid}}}) when is_binary(uuid),
-    do: Projects.get_assignment(uuid)
-
-  defp fresh_assignment(_socket), do: nil
-
-  defp may_tick_now?(socket, %Assignment{project_uuid: project_uuid} = fresh) do
-    case Projects.get_project(project_uuid) do
-      %Project{} = project ->
-        project.is_template != true and
-          PhoenixKitProjects.Extensions.enabled?(project, "tasks") and
-          Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :update_status, fresh)
-
-      _ ->
-        false
-    end
-  end
-
   defp save_edit_title(socket, %Assignment{task_uuid: task_uuid}) do
     with {:changed, title, titles} <- title_change(socket),
          %Task{} = task <- Projects.get_task(task_uuid),
@@ -2337,8 +2320,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
   # ── Conditions (V31) ────────────────────────────────────────────
   #
-  # The list is held in the form (`CheckDraft`) and goes with Save, whole;
-  # a tick is the one thing written at once.
+  # The list is held in the form (`CheckDraft`) and goes with Save, whole.
 
   # What the system answers is a right of its own, asked again here for
   # every event that touches it (a forged one changes nothing) — and once
@@ -2354,49 +2336,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       when event in ~w(check_add check_titles check_remove check_move),
       do: check_event(event, params, socket)
 
-  # A condition of the task being edited, ticked or taken back — written now,
-  # not at Save, for whoever may move the task (`:update_status`, asked again
-  # here against the stored project and task). What is typed and not saved yet
-  # stays as it is: only the tick is put into the held list.
-  def handle_event(
-        event,
-        %{"check_uuid" => check_uuid},
-        %{assigns: %{live_action: :edit, kind: "task"}} = socket
-      )
-      when event in ~w(tick_check untick_check) do
-    with true <- is_binary(check_uuid) and check_uuid in socket.assigns.checks_known,
-         true <-
-           Enum.any?(
-             socket.assigns.check_draft,
-             &(&1.uuid == check_uuid and CheckDraft.tickable?(&1))
-           ),
-         %Assignment{} = fresh <- fresh_assignment(socket),
-         true <- may_tick_now?(socket, fresh) do
-      opts = [assignment_uuid: fresh.uuid, actor_uuid: Activity.actor_uuid(socket)]
-
-      result =
-        if event == "tick_check",
-          do: Checks.tick(check_uuid, opts),
-          else: Checks.untick(check_uuid, opts)
-
-      case result do
-        {:ok, check} ->
-          draft = CheckDraft.put_tick(socket.assigns.check_draft, check)
-          {:noreply, assign(socket, check_draft: draft, check_names: Checks.names(draft))}
-
-        {:error, reason} when is_atom(reason) ->
-          {:noreply, put_flash(socket, :error, Checks.error_message(reason))}
-
-        {:error, _changeset} ->
-          {:noreply, put_flash(socket, :error, gettext("Could not save the tick."))}
-      end
-    else
-      _ ->
-        {:noreply,
-         put_flash(socket, :error, gettext("You don't have permission to do that here."))}
-    end
-  end
-
+  # The form shows ticks; it does not take them.
   def handle_event(event, _params, socket) when event in ~w(tick_check untick_check),
     do: {:noreply, socket}
 
@@ -5922,13 +5862,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
             dom={@dom}
             draft={@check_draft}
             names={@check_names}
+            ticks?={@live_action == :edit and Map.get(@project, :is_template) != true}
             seq={@check_seq}
             read_only?={@checks_closed?}
             can_system?={@can_system?}
             system_checks={@system_checks}
-            can_tick?={
-              @live_action == :edit and @can_set_status? and Map.get(@project, :is_template) != true
-            }
           />
         </section>
 

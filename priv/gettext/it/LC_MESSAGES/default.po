@@ -11469,16 +11469,6 @@ msgstr "Sposta su"
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
-msgid "Move to “before it is closed”"
-msgstr "Sposta in «Prima della chiusura»"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Move to “before it starts”"
-msgstr "Sposta in «Prima dell'avvio»"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
 msgid "New condition"
 msgstr "Nuova condizione"
 
@@ -11516,11 +11506,6 @@ msgstr "Un sottoprogetto non ha condizioni proprie."
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
 msgstr "Salva prima le condizioni modificate, poi chiudi l'attività."
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Save to tick"
-msgstr "Salva per spuntare"
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format

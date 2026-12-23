@@ -1,17 +1,13 @@
 defmodule PhoenixKitProjects.Web.CheckDraft do
   @moduledoc """
   The list of conditions a form holds while it is open: what the task has,
-  what was added, taken away or moved since, and nothing written until the
-  form is saved (a tick is the one thing that is written at once).
+  what was added, taken away or reordered since, and nothing written until the
+  form is saved.
 
   An entry is `%{key, uuid, phase, title, checked_at, checked_by_uuid,
   checked_by_key_uuid}`: `uuid` is the stored condition's (nil for a new one),
   `key` names the entry in the form (the uuid, or `"n<number>"`), the three
-  `checked_*` fields are what the stored one shows, `stored_phase` the list it
-  is stored in (nil for a new one): while `phase` differs, the form holds a
-  move that is not saved, and a tick would land on the stored condition;
-  `stored_tick` is the tick the stored one has, shown again when the entry is
-  moved back.
+  `checked_*` fields are what the stored one shows.
 
   What the system answers (V32) rides on the entry: `mode`, `check_key`,
   `params` (what the form holds), `stored_mode` (the mode it was opened
@@ -35,8 +31,6 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
           optional(:manual_title) => String.t(),
           key: String.t(),
           uuid: binary() | nil,
-          stored_phase: String.t() | nil,
-          stored_tick: {DateTime.t() | nil, binary() | nil, binary() | nil, boolean()} | nil,
           phase: String.t(),
           title: String.t(),
           checked_at: DateTime.t() | nil,
@@ -67,9 +61,6 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
       %{
         key: c.uuid,
         uuid: c.uuid,
-        stored_phase: c.phase,
-        stored_tick:
-          {c.checked_at, c.checked_by_uuid, c.checked_by_key_uuid, c.checked_by_system},
         phase: c.phase,
         title: c.title,
         checked_at: c.checked_at,
@@ -135,32 +126,6 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
   @spec in_phase([entry()], String.t()) :: [entry()]
   def in_phase(entries, phase), do: Enum.filter(entries, &(&1.phase == phase))
 
-  @doc "Whether the entry is a stored condition in the list it is stored in: the one a tick may be put on."
-  @spec tickable?(entry()) :: boolean()
-  def tickable?(%{uuid: uuid, phase: phase, stored_phase: phase}) when is_binary(uuid), do: true
-  def tickable?(_entry), do: false
-
-  @doc "Merges what the form shows for a stored condition's tick (after a tick written at once)."
-  @spec put_tick([entry()], AssignmentCheck.t()) :: [entry()]
-  def put_tick(entries, %AssignmentCheck{} = c) do
-    Enum.map(entries, fn
-      %{uuid: uuid} = e when uuid == c.uuid ->
-        %{
-          e
-          | checked_at: c.checked_at,
-            checked_by_uuid: c.checked_by_uuid,
-            checked_by_key_uuid: c.checked_by_key_uuid,
-            checked_by_system: c.checked_by_system,
-            system_hint: c.system_hint,
-            stored_tick:
-              {c.checked_at, c.checked_by_uuid, c.checked_by_key_uuid, c.checked_by_system}
-        }
-
-      e ->
-        e
-    end)
-  end
-
   @doc """
   Answers a form's condition event: `{:ok, entries}` or `{:error, message}`.
 
@@ -168,9 +133,7 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
       text is nothing to add.
     * `"check_titles"` — `%{"titles" => %{key => text}}`: what the boxes hold.
     * `"check_remove"` — `%{"key"}`.
-    * `"check_move"` — `%{"key", "to"}`: `"up"` / `"down"` in its phase, or
-      `"start"` / `"finish"` — the other list (a stored one loses its tick
-      when it is saved there).
+    * `"check_move"` — `%{"key", "to"}`: `"up"` / `"down"` in its phase.
   """
   @spec handle(String.t(), map(), [entry()]) :: {:ok, [entry()]} | {:error, String.t()}
   def handle(event, params, entries)
@@ -202,20 +165,6 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
 
   def handle("check_move", %{"key" => key, "to" => to}, entries) when to in ~w(up down),
     do: {:ok, shift(entries, key, if(to == "up", do: -1, else: 1))}
-
-  def handle("check_move", %{"key" => key, "to" => phase}, entries)
-      when phase in ["start", "finish"] do
-    case Enum.find(entries, &(&1.key == key)) do
-      %{phase: ^phase} ->
-        {:ok, entries}
-
-      %{} = e ->
-        {:ok, Enum.reject(entries, &(&1.key == key)) ++ [moved(e, phase)]}
-
-      nil ->
-        {:ok, entries}
-    end
-  end
 
   # A new condition the system answers (the editor's "+ Add a system check"):
   # at the end of the phase, the check's own text and default params, the mode
@@ -336,29 +285,6 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
     end
   end
 
-  # A condition in the other list is a different confirmation: it comes
-  # unticked, as the store will have it — and with its tick again when it is
-  # moved back to the list it is stored in.
-  defp moved(%{stored_phase: phase, stored_tick: {at, by, key, system?}} = e, phase),
-    do: %{
-      e
-      | phase: phase,
-        checked_at: at,
-        checked_by_uuid: by,
-        checked_by_key_uuid: key,
-        checked_by_system: system?
-    }
-
-  defp moved(e, phase),
-    do: %{
-      e
-      | phase: phase,
-        checked_at: nil,
-        checked_by_uuid: nil,
-        checked_by_key_uuid: nil,
-        checked_by_system: false
-    }
-
   # One place up or down among the entries of its own phase.
   defp shift(entries, key, step) do
     case Enum.find(entries, &(&1.key == key)) do
@@ -391,8 +317,6 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
     %{
       key: key,
       uuid: nil,
-      stored_phase: nil,
-      stored_tick: nil,
       phase: phase,
       title: title,
       checked_at: nil,

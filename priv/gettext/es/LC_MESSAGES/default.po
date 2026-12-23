@@ -11469,16 +11469,6 @@ msgstr "Subir"
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
-msgid "Move to “before it is closed”"
-msgstr "Mover a «Antes de cerrarla»"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Move to “before it starts”"
-msgstr "Mover a «Antes de empezar»"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
 msgid "New condition"
 msgstr "Nueva condición"
 
@@ -11516,11 +11506,6 @@ msgstr "Un subproyecto no tiene condiciones propias."
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
 msgstr "Guarde primero las condiciones modificadas y cierre la tarea después."
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Save to tick"
-msgstr "Guarde para marcar"
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format

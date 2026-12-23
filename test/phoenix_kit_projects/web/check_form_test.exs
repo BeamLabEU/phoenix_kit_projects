@@ -88,33 +88,7 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
       end
     end
 
-    test "a stored condition is tickable only in the list it is stored in" do
-      stored = %{uuid: "u1", phase: "start", title: "A", checked_at: nil}
-
-      [e] =
-        CheckDraft.from_checks([
-          Map.merge(stored, %{
-            checked_by_uuid: nil,
-            checked_by_key_uuid: nil,
-            checked_by_system: false,
-            mode: "manual",
-            check_key: nil,
-            params: %{},
-            system_hint: nil
-          })
-        ])
-
-      assert CheckDraft.tickable?(e)
-      {:ok, [moved]} = CheckDraft.handle("check_move", %{"key" => e.key, "to" => "finish"}, [e])
-      refute CheckDraft.tickable?(moved)
-      {:ok, [back]} = CheckDraft.handle("check_move", %{"key" => e.key, "to" => "start"}, [moved])
-      assert CheckDraft.tickable?(back)
-
-      [new] = CheckDraft.from_defaults([%{"phase" => "start", "title" => "N"}])
-      refute CheckDraft.tickable?(new)
-    end
-
-    test "up and down stay within the phase; the other list drops the tick" do
+    test "up and down stay within the phase; nothing moves a condition to the other one" do
       d =
         CheckDraft.from_defaults([
           %{"phase" => "start", "title" => "A"},
@@ -127,15 +101,7 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
       assert ["B", "A"] == for(e <- d2, e.phase == "start", do: e.title)
       assert {:ok, ^d2} = CheckDraft.handle("check_move", %{"key" => b.key, "to" => "up"}, d2)
 
-      {:ok, d3} = CheckDraft.handle("check_move", %{"key" => a.key, "to" => "finish"}, d)
-      assert ["X", "A"] == for(e <- d3, e.phase == "finish", do: e.title)
-
-      ticked = [%{hd(d) | uuid: "u1", checked_at: DateTime.utc_now(), checked_by_uuid: "p"}]
-
-      {:ok, [moved]} =
-        CheckDraft.handle("check_move", %{"key" => hd(d).key, "to" => "finish"}, ticked)
-
-      assert moved.checked_at == nil and moved.uuid == "u1"
+      assert {:ok, ^d} = CheckDraft.handle("check_move", %{"key" => a.key, "to" => "finish"}, d)
     end
   end
 
@@ -173,7 +139,7 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
       assert titles(a) == [{"start", "Keys"}, {"finish", "Paid"}]
     end
 
-    test "a rename, a removal and a move are held and written by Save", ctx do
+    test "a rename and a removal are held and written by Save", ctx do
       a =
         task!(ctx.project, "Measure", [
           c("start", "Keys"),
@@ -193,7 +159,7 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
       assert titles(a) == [{"start", "Keys"}, {"start", "Plan"}, {"finish", "Paid"}]
 
       save(view)
-      assert titles(a) == [{"start", "Keys back"}, {"start", "Paid"}]
+      assert titles(a) == [{"start", "Keys back"}, {"finish", "Paid"}]
     end
 
     test "Save with nothing touched leaves the list and its ticks as they are", ctx do
@@ -223,46 +189,27 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
       assert {"finish", "Elsewhere"} in titles(a)
     end
 
-    test "a tick is written at once, with who; the unsaved edits stay; the twin takes it back",
-         ctx do
-      a = task!(ctx.project, "Measure", [c("start", "Keys")])
-      [keys] = Checks.list(a.uuid)
-      {:ok, view, _} = edit(ctx, a)
-      add(view, a.uuid, "finish", "Unsaved")
-
-      render_click(view, "tick_check", %{"check_uuid" => keys.uuid})
-
-      assert [%{checked_by_uuid: by}] = Checks.list(a.uuid)
-      assert by == ctx.user.uuid
-      assert has_element?(view, "#checks-section-#{a.uuid}-tick-#{keys.uuid}[aria-checked=true]")
-      assert has_element?(view, "#check-lists-#{a.uuid}-finish input[value=Unsaved]")
-
-      render_click(view, "untick_check", %{"check_uuid" => keys.uuid})
-      assert [%{checked_at: nil}] = Checks.list(a.uuid)
-      assert has_element?(view, "#checks-section-#{a.uuid}-tick-#{keys.uuid}[aria-checked=false]")
-    end
-
-    test "a condition moved to the other list in the form cannot be ticked until saved", ctx do
-      a = task!(ctx.project, "Measure", [c("start", "Keys")])
-      [keys] = Checks.list(a.uuid)
+    test "the ticks are shown, not taken; a colleague's tick survives the save", ctx do
+      a = task!(ctx.project, "Measure", [c("start", "Keys"), c("finish", "Paid")])
+      [keys, paid] = Checks.list(a.uuid)
       {:ok, view, _} = edit(ctx, a)
       tick = "#checks-section-#{a.uuid}-tick-#{keys.uuid}"
 
-      assert has_element?(view, tick)
-      refute has_element?(view, "#check-save-to-tick-#{a.uuid}-#{keys.uuid}")
-
-      render_click(view, "check_move", %{"key" => keys.uuid, "to" => "finish"})
-
-      refute has_element?(view, tick)
-      assert has_element?(view, "#check-save-to-tick-#{a.uuid}-#{keys.uuid}")
-
-      # A forged tick lands nowhere either.
+      assert has_element?(view, "#{tick}[disabled][aria-checked=false]")
       render_click(view, "tick_check", %{"check_uuid" => keys.uuid})
-      assert [%{checked_at: nil}] = Checks.list(a.uuid)
+      assert [%{checked_at: nil}, _] = Checks.list(a.uuid)
 
-      render_click(view, "check_move", %{"key" => keys.uuid, "to" => "start"})
-      assert has_element?(view, tick)
-      refute has_element?(view, "#check-save-to-tick-#{a.uuid}-#{keys.uuid}")
+      {:ok, _} = Checks.tick(paid.uuid, assignment_uuid: a.uuid, actor_uuid: ctx.user.uuid)
+      render_click(view, "untick_check", %{"check_uuid" => paid.uuid})
+
+      view
+      |> element("#checks-titles-#{a.uuid}")
+      |> render_change(%{"titles" => %{keys.uuid => "Keys back"}})
+
+      save(view)
+
+      assert [%{title: "Keys back", checked_at: nil}, %{checked_at: %DateTime{}}] =
+               Checks.list(a.uuid)
     end
 
     test "an add event whose title is not text changes nothing", ctx do
@@ -297,57 +244,8 @@ defmodule PhoenixKitProjects.Web.CheckFormTest do
       {:ok, view, _} =
         live(conn, "/en/admin/projects/#{ctx.project.uuid}/assignments/#{a.uuid}/edit")
 
-      refute has_element?(view, "#checks-section-#{a.uuid}-tick-#{keys.uuid}")
+      assert has_element?(view, "#checks-section-#{a.uuid}-tick-#{keys.uuid}[disabled]")
       assert has_element?(view, "#check-who-#{a.uuid}-#{keys.uuid}")
-    end
-
-    test "a tick on a condition the form never showed is refused, nothing written", ctx do
-      a = task!(ctx.project, "Measure", [c("start", "Keys")])
-      other = task!(ctx.project, "Other", [c("start", "Plan")])
-      [theirs] = Checks.list(other.uuid)
-      {:ok, view, _} = edit(ctx, a)
-
-      render_click(view, "tick_check", %{"check_uuid" => theirs.uuid})
-      assert [%{checked_at: nil}] = Checks.list(other.uuid)
-    end
-
-    test "a tick is refused once the tasks extension is switched off", ctx do
-      a = task!(ctx.project, "Measure", [c("start", "Keys")])
-      [keys] = Checks.list(a.uuid)
-      {:ok, view, _} = edit(ctx, a)
-
-      {:ok, _} = PhoenixKitProjects.Extensions.disable(ctx.project, "tasks")
-      render_click(view, "tick_check", %{"check_uuid" => keys.uuid})
-
-      assert [%{checked_at: nil}] = Checks.list(a.uuid)
-    end
-
-    test "someone who may not move the task cannot tick, though they see the list", ctx do
-      a = task!(ctx.project, "Measure", [c("start", "Keys")])
-      [keys] = Checks.list(a.uuid)
-
-      {:ok, other} =
-        Auth.register_user(%{
-          "email" => "check-form-no-#{System.unique_integer([:positive])}@example.com",
-          "password" => "ValidPassword123!"
-        })
-
-      {:ok, _} = Members.add_member(ctx.project, other.uuid, role: "member")
-
-      {:ok, _} =
-        PhoenixKitProjects.Authz.set_overrides(ctx.project, %{"update_status" => "managers"})
-
-      conn =
-        put_test_scope(ctx.conn, fake_scope(user_uuid: other.uuid, permissions: ["projects"]))
-
-      {:ok, view, _} =
-        live(conn, "/en/admin/projects/#{ctx.project.uuid}/assignments/#{a.uuid}/edit")
-
-      assert has_element?(view, "#checks-section-#{a.uuid}")
-      assert has_element?(view, "#check-row-#{a.uuid}-#{keys.uuid}")
-      refute has_element?(view, "#checks-section-#{a.uuid}-tick-#{keys.uuid}")
-      render_click(view, "tick_check", %{"check_uuid" => keys.uuid})
-      assert [%{checked_at: nil}] = Checks.list(a.uuid)
     end
 
     test "the list of a done task is read, not edited; a forged event changes nothing", ctx do

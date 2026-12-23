@@ -11466,16 +11466,6 @@ msgstr ""
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
-msgid "Move to “before it is closed”"
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Move to “before it starts”"
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
 msgid "New condition"
 msgstr ""
 
@@ -11512,11 +11502,6 @@ msgstr ""
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
-msgstr ""
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Save to tick"
 msgstr ""
 
 #: lib/phoenix_kit_projects/web/insert_block.ex

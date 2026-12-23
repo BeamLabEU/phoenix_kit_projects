@@ -376,7 +376,7 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
       refute Enum.any?(Checks.list(a.uuid), &(&1.uuid == keys.uuid))
 
       ops = changes |> Enum.map(& &1["op"]) |> Enum.sort()
-      assert ops == ["added", "moved", "removed", "renamed"]
+      assert ops == ["added", "removed", "renamed"]
       assert %{"title" => "Keys"} = Enum.find(changes, &(&1["op"] == "removed"))
 
       assert %{"from" => "Measured", "title" => "Measured twice"} =

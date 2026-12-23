@@ -11469,16 +11469,6 @@ msgstr "Nach oben"
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
-msgid "Move to “before it is closed”"
-msgstr "In „Vor dem Abschluss“ verschieben"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Move to “before it starts”"
-msgstr "In „Vor dem Start“ verschieben"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
 msgid "New condition"
 msgstr "Neue Bedingung"
 
@@ -11516,11 +11506,6 @@ msgstr "Ein Teilprojekt hat keine eigenen Bedingungen."
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
 msgstr "Speichern Sie zuerst die geänderten Bedingungen und schließen Sie die Aufgabe danach ab."
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Save to tick"
-msgstr "Zum Abhaken speichern"
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format

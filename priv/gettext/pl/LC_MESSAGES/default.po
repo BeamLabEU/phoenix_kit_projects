@@ -11532,16 +11532,6 @@ msgstr "Przesuń w górę"
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
-msgid "Move to “before it is closed”"
-msgstr "Przenieś do „Przed zamknięciem”"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Move to “before it starts”"
-msgstr "Przenieś do „Przed rozpoczęciem”"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
 msgid "New condition"
 msgstr "Nowy warunek"
 
@@ -11579,11 +11569,6 @@ msgstr "Podprojekt nie ma własnych warunków."
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
 msgstr "Najpierw zapisz zmienione warunki, potem zamknij zadanie."
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Save to tick"
-msgstr "Zapisz, aby odhaczyć"
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format

@@ -168,7 +168,7 @@ defmodule PhoenixKitProjects.Web.CheckDraftSystemTest do
 
       for {event, params} <- [
             {"check_remove", %{"key" => e.key}},
-            {"check_move", %{"key" => e.key, "to" => "finish"}}
+            {"check_move", %{"key" => e.key, "to" => "up"}}
           ] do
         assert {:error, :system_rights} = CheckDraft.handle(event, params, [e], false)
         assert {:ok, _} = CheckDraft.handle(event, params, [e], true)

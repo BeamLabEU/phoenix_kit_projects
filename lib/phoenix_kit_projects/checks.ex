@@ -916,11 +916,6 @@ defmodule PhoenixKitProjects.Checks do
         do: [%{"op" => "renamed", "phase" => e.phase, "from" => old.title, "title" => e.title}],
         else: []
 
-    moved =
-      if old.phase != e.phase,
-        do: [%{"op" => "moved", "from" => old.phase, "phase" => e.phase, "title" => e.title}],
-        else: []
-
     mode_set =
       if {old.mode, old.check_key, old.params} != {e.mode, e.check_key, e.params},
         do: [
@@ -935,7 +930,7 @@ defmodule PhoenixKitProjects.Checks do
         ],
         else: []
 
-    renamed ++ moved ++ mode_set
+    renamed ++ mode_set
   end
 
   # Only the conditions that stayed in their phase are compared: a removal

@@ -11469,16 +11469,6 @@ msgstr "Liiguta üles"
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
-msgid "Move to “before it is closed”"
-msgstr "Teisalda lahtrisse „Enne sulgemist“"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Move to “before it starts”"
-msgstr "Teisalda lahtrisse „Enne algust“"
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
 msgid "New condition"
 msgstr "Uus tingimus"
 
@@ -11516,11 +11506,6 @@ msgstr "Alamprojektil pole oma tingimusi."
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
 msgstr "Salvesta kõigepealt muudetud tingimused ja sulge ülesanne alles seejärel."
-
-#: lib/phoenix_kit_projects/web/components/check_list.ex
-#, elixir-autogen, elixir-format
-msgid "Save to tick"
-msgstr "Märkimiseks salvesta"
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format

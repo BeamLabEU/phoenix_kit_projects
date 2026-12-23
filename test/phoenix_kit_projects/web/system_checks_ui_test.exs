@@ -456,7 +456,6 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
       refute has_element?(view, "#check-system-fields-#{dom}-#{ctx.paid.uuid}")
       refute has_element?(view, "#check-remove-#{dom}-#{ctx.paid.uuid}")
       refute has_element?(view, "#check-up-#{dom}-#{ctx.paid.uuid}")
-      refute has_element?(view, "#check-other-#{dom}-#{ctx.paid.uuid}")
     end
 
     test "the manual row and «Add» stay; «+ Add a system check» is not offered", ctx do
@@ -479,7 +478,7 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
             {"check_add_system", %{"phase" => "start", "check_key" => "host.paid"}},
             {"check_param", %{"key" => ctx.paid.uuid, "param" => "percent", "value" => "1"}},
             {"check_remove", %{"key" => ctx.paid.uuid}},
-            {"check_move", %{"key" => ctx.paid.uuid, "to" => "start"}}
+            {"check_move", %{"key" => ctx.paid.uuid, "to" => "up"}}
           ] do
         assert render_click(view, event, params) =~ "Only someone who may change the module"
       end
