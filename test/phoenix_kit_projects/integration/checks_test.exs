@@ -422,7 +422,7 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
       assert {:error, :closed} = Checks.replace(Projects.get_assignment(a.uuid), sent)
     end
 
-    test "a real reorder of what the form saw is still one, the unseen condition keeps its place",
+    test "a real reorder of what the form saw is still one, the unseen condition goes last",
          %{project: p} do
       a = row!(p, [c("start", "A"), c("start", "C"), c("start", "D")])
       [ka, kc, kd] = Checks.list(a.uuid)
@@ -430,8 +430,29 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
       sent = for k <- [kd, ka], do: %{"uuid" => k.uuid, "phase" => "start", "title" => k.title}
       assert {:ok, [%{"op" => "reordered"}]} = Checks.replace(a, sent, known: [ka.uuid, kd.uuid])
 
-      # C followed A (the one before it that the form kept), and A now follows D.
       assert Enum.map(Checks.list(a.uuid), & &1.uuid) == [kd.uuid, ka.uuid, kc.uuid]
+    end
+
+    test "a save that changes something puts the unseen ones at the end of their phase", %{
+      project: p
+    } do
+      a = row!(p, [c("start", "A"), c("start", "C"), c("start", "D"), c("finish", "F")])
+      [ka, _kc, kd, kf] = Checks.list(a.uuid)
+
+      sent = [
+        %{"uuid" => ka.uuid, "phase" => "start", "title" => "A2"},
+        %{"uuid" => kd.uuid, "phase" => "start", "title" => "D"}
+      ]
+
+      assert {:ok, [%{"op" => "renamed"}]} =
+               Checks.replace(a, sent, known: [ka.uuid, kd.uuid])
+
+      assert titles(a.uuid) == [
+               {"start", "A2"},
+               {"start", "D"},
+               {"start", "C"},
+               {"finish", "F"}
+             ]
     end
 
     test "taking one out is not a reorder of the rest", %{project: p} do

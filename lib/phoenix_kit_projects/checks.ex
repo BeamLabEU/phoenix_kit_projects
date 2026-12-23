@@ -657,57 +657,19 @@ defmodule PhoenixKitProjects.Checks do
     do: [system_rights?: Keyword.get(opts, :system_rights?, false), stored: current]
 
   # What the list is to become: the one sent, and — when the form says what
-  # it saw (`known`) — the conditions it did not see, which stay where they
-  # are: each keeps its place after the nearest condition above it in its
-  # phase that the list still holds, so the order of the ones the form saw
-  # and sent is all that is compared. Without `known` the list sent is the
-  # whole list.
+  # it saw (`known`) — the conditions it did not see, marked `unseen`, at the
+  # end of their phase. Without `known` the list sent is the whole list.
   defp target(_current, wanted, nil), do: wanted
 
   defp target(current, wanted, known) do
     seen = known |> List.wrap() |> Enum.flat_map(&uuid_list/1) |> MapSet.new()
     listed = for e <- wanted, e.uuid, into: MapSet.new(), do: e.uuid
 
-    unseen =
+    wanted ++
       for c <- current,
           not MapSet.member?(seen, c.uuid),
           not MapSet.member?(listed, c.uuid),
-          into: MapSet.new(),
-          do: c.uuid
-
-    if MapSet.size(unseen) == 0 do
-      wanted
-    else
-      Enum.flat_map(AssignmentCheck.phases(), &weave_phase(&1, current, wanted, unseen))
-    end
-  end
-
-  # One phase: the unseen conditions are tied to the nearest condition above
-  # them that the list sent keeps in this phase (`nil`: the head), and
-  # follow it wherever the list puts it. They keep all they are — the mode
-  # and the check too.
-  defp weave_phase(phase, current, wanted, unseen) do
-    sent = Enum.filter(wanted, &(&1.phase == phase))
-    kept = for e <- sent, e.uuid, into: MapSet.new(), do: e.uuid
-
-    {_anchor, tied} =
-      current
-      |> Enum.filter(&(&1.phase == phase))
-      |> Enum.reduce({nil, []}, fn c, {anchor, tied} ->
-        cond do
-          MapSet.member?(unseen, c.uuid) ->
-            {anchor, [{anchor, as_entry(c)} | tied]}
-
-          MapSet.member?(kept, c.uuid) ->
-            {c.uuid, tied}
-
-          true ->
-            {anchor, tied}
-        end
-      end)
-
-    by_anchor = tied |> Enum.reverse() |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    Map.get(by_anchor, nil, []) ++ Enum.flat_map(sent, &[&1 | Map.get(by_anchor, &1.uuid, [])])
+          do: as_entry(c)
   end
 
   defp as_entry(%AssignmentCheck{} = c) do
@@ -717,7 +679,8 @@ defmodule PhoenixKitProjects.Checks do
       title: c.title,
       mode: c.mode,
       check_key: c.check_key,
-      params: c.params
+      params: c.params,
+      unseen: true
     }
   end
 
@@ -728,9 +691,17 @@ defmodule PhoenixKitProjects.Checks do
     end
   end
 
+  # Whether the save changes nothing: the unseen conditions are not the
+  # form's to move, so they are left out of the comparison.
   defp same?(current, wanted) do
-    Enum.map(current, &fingerprint/1) ==
-      wanted |> positioned() |> Enum.map(fn {e, _} -> fingerprint(e) end)
+    unseen = for %{unseen: true, uuid: uuid} <- wanted, into: MapSet.new(), do: uuid
+    listed = for {e, _} <- positioned(wanted), do: e
+
+    [was, now] =
+      for list <- [current, listed],
+          do: for(c <- list, not MapSet.member?(unseen, c.uuid), do: fingerprint(c))
+
+    was == now
   end
 
   defp fingerprint(c), do: {c.uuid, c.phase, c.title, c.mode, c.check_key, c.params}
@@ -769,10 +740,10 @@ defmodule PhoenixKitProjects.Checks do
 
   `opts`: `:system_rights?` (see `normalize/2`); `:known` — the uuids of
   the conditions the form saw. With it only a condition in `known` and
-  missing from `items` is deleted; one it did not see (added since) stays
-  where it is — after the condition above it that the list keeps — with
-  its mode, and does not count when the order is compared. Without it
-  `items` is the whole list.
+  missing from `items` is deleted; one it did not see (added since) is never
+  lost: a save that changes the list puts it at the end of its phase, and it
+  does not count when the order is compared. Without it `items` is the whole
+  list.
   """
   @spec replace(Assignment.t(), term(), keyword()) :: {:ok, [change()]} | {:error, refusal()}
   def replace(%Assignment{} = assignment, items, opts \\ []) do
@@ -938,6 +909,7 @@ defmodule PhoenixKitProjects.Checks do
   defp reordered(current, kept, by_uuid) do
     stayed =
       for {e, _} <- kept,
+          not Map.get(e, :unseen, false),
           Map.fetch!(by_uuid, e.uuid).phase == e.phase,
           into: MapSet.new(),
           do: e.uuid
