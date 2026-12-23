@@ -11574,11 +11574,6 @@ msgstr "La plantilla cambió mientras se copiaba. Inténtalo de nuevo."
 
 #: lib/phoenix_kit_projects/web/gate_hints.ex
 #, elixir-autogen, elixir-format
-msgid "subtasks are done — tick the conditions"
-msgstr "subtareas hechas — marca las condiciones"
-
-#: lib/phoenix_kit_projects/web/gate_hints.ex
-#, elixir-autogen, elixir-format
 msgid "waiting for: %{list}"
 msgstr "espera a: %{list}"
 

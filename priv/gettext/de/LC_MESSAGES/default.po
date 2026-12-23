@@ -11574,11 +11574,6 @@ msgstr "Die Vorlage hat sich beim Kopieren geändert. Bitte erneut versuchen."
 
 #: lib/phoenix_kit_projects/web/gate_hints.ex
 #, elixir-autogen, elixir-format
-msgid "subtasks are done — tick the conditions"
-msgstr "Teilaufgaben erledigt — Bedingungen abhaken"
-
-#: lib/phoenix_kit_projects/web/gate_hints.ex
-#, elixir-autogen, elixir-format
 msgid "waiting for: %{list}"
 msgstr "wartet auf: %{list}"
 

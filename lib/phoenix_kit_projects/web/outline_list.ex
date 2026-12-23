@@ -37,7 +37,6 @@ defmodule PhoenixKitProjects.Web.OutlineList do
   }
 
   alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
-  alias PhoenixKitProjects.Web.Components.CheckList
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
   alias PhoenixKitProjects.Web.ProjectShowLive
 
@@ -177,25 +176,10 @@ defmodule PhoenixKitProjects.Web.OutlineList do
       done: a.status == "done",
       ref: Refs.task_ref(project.key, a.number) || "",
       count: if(count && count.total > 0, do: "#{count.done}/#{count.total}", else: ""),
-      checks: checks_counter(socket, a),
       kind: if(Assignment.subproject?(a), do: "project", else: "task")
     }
 
     Map.merge(base, opener(a, project, socket))
-  end
-
-  # The counter at the end of a task's line, worded here ("✓ ticked/all");
-  # "" for a task with none (its line is drawn as before). A template is never
-  # drawn as this list (`style/3`), so its rows tick nothing here.
-  defp checks_counter(socket, %Assignment{uuid: uuid}) do
-    case get_in(socket.assigns, [:check_view, :rows, uuid]) do
-      [_ | _] = checks ->
-        {done, all} = CheckList.progress(checks)
-        "✓ #{done}/#{all}"
-
-      _ ->
-        ""
-    end
   end
 
   # The primary title: what the form's Title box edits. A translated title

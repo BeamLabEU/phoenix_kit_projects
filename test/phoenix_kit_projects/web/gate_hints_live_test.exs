@@ -2,8 +2,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
   @moduledoc """
   What the page says in advance about a step that is held back: the board's
   Start and Done buttons and the status menus' entries are off with the
-  reason as text beside them, a parent whose subtasks are done and that did
-  not close says what is left, and a project with no condition to tick and no
+  reason as text beside them, and a project with no condition to tick and no
   strict order looks as it always did. The server still judges the step.
   """
 
@@ -154,47 +153,17 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
     end
   end
 
-  describe "a parent whose subtasks are done" do
-    setup ctx do
-      parent = task!(ctx.project, "Bathroom", [c("finish", "Inspected")])
-      child = task!(ctx.project, "Tiles", [], "in_progress")
-      {:ok, _} = Outline.move(Projects.get_assignment(child.uuid), parent.uuid, :last)
-      %{parent: parent, child: child}
-    end
+  test "a parent held open with its subtasks done shows its counter, no line of its own", ctx do
+    parent = task!(ctx.project, "Bathroom", [c("finish", "Inspected")])
+    child = task!(ctx.project, "Tiles", [], "in_progress")
+    {:ok, _} = Outline.move(Projects.get_assignment(child.uuid), parent.uuid, :last)
+    {:ok, _} = Projects.complete_assignment(Projects.get_assignment(child.uuid), nil)
+    assert Projects.get_assignment(parent.uuid).status != "done"
 
-    test "says to tick the conditions when that is all that is left", ctx do
-      {:ok, _} = Projects.complete_assignment(Projects.get_assignment(ctx.child.uuid), nil)
+    {:ok, view, _} = show(ctx)
 
-      # The last subtask done would close the parent: its condition holds it.
-      assert Projects.get_assignment(ctx.parent.uuid).status != "done"
-
-      {:ok, view, _} = show(ctx)
-
-      assert text(view, "#parent-hint-#{ctx.parent.uuid}") ==
-               "subtasks are done — tick the conditions"
-
-      # Nothing is left to say once what holds it is ticked.
-      tick_all!(ctx.parent)
-      {:ok, view, _} = show(ctx)
-      refute has_element?(view, "#parent-hint-#{ctx.parent.uuid}")
-    end
-
-    test "is not said while a subtask is open", ctx do
-      {:ok, view, _} = show(ctx)
-      refute has_element?(view, "#parent-hint-#{ctx.parent.uuid}")
-    end
-
-    test "is not said when the parent is not closed by its subtasks", ctx do
-      {:ok, _} =
-        Projects.update_project(ctx.project, %{
-          "settings" => %{"outline" => %{"complete_parent" => false}}
-        })
-
-      {:ok, _} = Projects.complete_assignment(Projects.get_assignment(ctx.child.uuid), nil)
-
-      {:ok, view, _} = show(ctx)
-      refute has_element?(view, "#parent-hint-#{ctx.parent.uuid}")
-    end
+    assert has_element?(view, "#check-counter-#{parent.uuid}", "0/1")
+    refute has_element?(view, "#parent-hint-#{parent.uuid}")
   end
 
   describe "a project with nothing to hold back" do

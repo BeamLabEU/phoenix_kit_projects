@@ -2,8 +2,7 @@ defmodule PhoenixKitProjects.Web.GateHints do
   @moduledoc """
   What the page says in advance about the two steps a task may be held back
   from — **start** and **done** (`PhoenixKitProjects.Gate`): the caption that
-  stands under a button or a menu entry, and the line at a parent whose
-  subtasks are all done and that did not close by itself.
+  stands under a button or a menu entry.
 
   Everything comes from one `Gate.context/2` per page load, built from the
   rows the page already holds; the rows are judged in memory, as the write
@@ -40,13 +39,13 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   @typedoc """
   `rows`: `%{row_uuid => %{"in_progress" => hint, "done" => hint}}`, only the
-  steps that are held back; `parents`: `%{row_uuid => line}`.
+  steps that are held back.
   """
-  @type t :: %{rows: %{binary() => %{optional(String.t()) => hint()}}, parents: map()}
+  @type t :: %{rows: %{binary() => %{optional(String.t()) => hint()}}}
 
   @doc "Nothing is held back."
   @spec empty() :: t()
-  def empty, do: %{rows: %{}, parents: %{}}
+  def empty, do: %{rows: %{}}
 
   @doc """
   The hints for the rows of `project` (its own rows, as the page holds them)
@@ -71,7 +70,7 @@ defmodule PhoenixKitProjects.Web.GateHints do
           uuid -> Enum.filter(rows, &(&1.uuid == uuid))
         end
 
-      judged |> judge(ctx, rows) |> render(project, rows, scope)
+      judged |> judge(ctx, rows) |> render(project, scope)
     else
       empty()
     end
@@ -116,7 +115,7 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   # ── What is said ────────────────────────────────────────────────────
 
-  defp render(reasons, project, rows, scope) do
+  defp render(reasons, project, scope) do
     all = reasons |> Map.values() |> Enum.flat_map(&Map.values/1) |> List.flatten()
     open = Projects.open_projects(all, scope)
     # The words of every reason in the viewer's language, read once.
@@ -128,10 +127,6 @@ defmodule PhoenixKitProjects.Web.GateHints do
          Map.new(steps, fn {step, list} -> {step, Enum.map(list, &words[reason_id(&1)])} end)}
       end)
 
-    parent_auto? = Outline.parent_auto?(project)
-    by_parent = Enum.group_by(rows, & &1.parent_uuid)
-    rows_by_uuid = Map.new(rows, &{&1.uuid, &1})
-
     texts =
       for {uuid, steps} <- reasons,
           held = Map.reject(steps, fn {_step, list} -> list == [] end),
@@ -140,15 +135,7 @@ defmodule PhoenixKitProjects.Web.GateHints do
         {uuid, Map.new(held, fn {step, list} -> {step, hint(list, project, open)} end)}
       end
 
-    parents =
-      for {uuid, steps} <- reasons,
-          steps["done"] != [],
-          parent_auto? and parent_waiting?(rows_by_uuid[uuid], by_parent),
-          into: %{} do
-        {uuid, parent_line(steps["done"], open)}
-      end
-
-    %{rows: texts, parents: parents}
+    %{rows: texts}
   end
 
   defp reason_id(%{kind: kind, uuid: uuid}), do: {kind, uuid}
@@ -160,18 +147,6 @@ defmodule PhoenixKitProjects.Web.GateHints do
   # own changes would lift. A row of another project is lifted there.
   defp own?(%{kind: :check}, _project_uuid), do: true
   defp own?(%{kind: :order, project_uuid: uuid}, project_uuid), do: uuid == project_uuid
-
-  # A task whose subtasks are all done and that is still open: what closing
-  # it would need is the line at it (`Outline`'s climb closes it when it can).
-  defp parent_waiting?(%{child_project_uuid: nil, status: status, uuid: uuid}, by_parent)
-       when status != "done" do
-    case Map.get(by_parent, uuid, []) do
-      [] -> false
-      children -> Enum.all?(children, &(&1.status == "done"))
-    end
-  end
-
-  defp parent_waiting?(_row, _by_parent), do: false
 
   defp mask(reasons, open), do: Projects.mask_refusals(reasons, &Map.get(open, &1, false))
 
@@ -185,21 +160,6 @@ defmodule PhoenixKitProjects.Web.GateHints do
     {system, manual} = masked |> Enum.filter(&(&1.kind == :check)) |> Enum.split_with(&system?/1)
 
     [tick_part(length(manual)), system_part(system) | waiting_parts(masked)]
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join("; ")
-  end
-
-  # The parent's line: its subtasks are done, so it is the parent's own
-  # conditions and order that are left.
-  defp parent_line(reasons, open) do
-    masked = mask(reasons, open)
-
-    [
-      if(Enum.any?(masked, &(&1.kind == :check)),
-        do: gettext("subtasks are done — tick the conditions")
-      )
-      | waiting_parts(masked)
-    ]
     |> Enum.reject(&is_nil/1)
     |> Enum.join("; ")
   end

@@ -11574,11 +11574,6 @@ msgstr "Mall muutus kopeerimise ajal. Proovi uuesti."
 
 #: lib/phoenix_kit_projects/web/gate_hints.ex
 #, elixir-autogen, elixir-format
-msgid "subtasks are done — tick the conditions"
-msgstr "alamülesanded tehtud — märgi tingimused"
-
-#: lib/phoenix_kit_projects/web/gate_hints.ex
-#, elixir-autogen, elixir-format
 msgid "waiting for: %{list}"
 msgstr "ootab: %{list}"
 

@@ -3393,15 +3393,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 open?={MapSet.member?(@ck_open, @a.uuid)}
                 template?={@is_template}
               />
-              <%!-- Its subtasks are done and it did not close: what is left. --%>
-              <span
-                :if={@gate && Map.get(@gate.parents, @a.uuid)}
-                id={"parent-hint-#{@a.uuid}"}
-                class="inline-flex max-w-full items-start gap-1 text-warning max-sm:basis-full"
-              >
-                <.icon name="hero-lock-closed" class="w-3.5 h-3.5 shrink-0 mt-px" />
-                <span class="min-w-0 [overflow-wrap:anywhere]">{Map.get(@gate.parents, @a.uuid)}</span>
-              </span>
               <%!-- Work that started and then had something before it
                    reopened is ON HOLD — derived, never stored: it clears
                    itself when what it waits on is done again. Beside the
@@ -4125,9 +4116,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> MapSet.new()
   end
 
-  # What holds each row's start and close back, and the parents whose subtasks
-  # are done and that did not close: one context for the page, from the rows
-  # it already holds. The server judges the step all the same.
+  # What holds each row's start and close back: one context for the page, from
+  # the rows it already holds. The server judges the step all the same.
   defp load_gate_hints(socket) do
     %{project: project, assignments: assignments, subproject_child_tasks: child_tasks} =
       socket.assigns
@@ -4142,12 +4132,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         [%{project_uuid: uuid} | _] = rows, acc ->
           case Map.get(projects, uuid) do
             %Project{} = child ->
-              more = GateHints.build(child, rows, scope)
-
-              %{
-                rows: Map.merge(acc.rows, more.rows),
-                parents: Map.merge(acc.parents, more.parents)
-              }
+              %{rows: Map.merge(acc.rows, GateHints.build(child, rows, scope).rows)}
 
             _ ->
               acc

@@ -11574,11 +11574,6 @@ msgstr "Le modèle a changé pendant la copie. Réessayez."
 
 #: lib/phoenix_kit_projects/web/gate_hints.ex
 #, elixir-autogen, elixir-format
-msgid "subtasks are done — tick the conditions"
-msgstr "sous-tâches terminées — cochez les conditions"
-
-#: lib/phoenix_kit_projects/web/gate_hints.ex
-#, elixir-autogen, elixir-format
 msgid "waiting for: %{list}"
 msgstr "attend : %{list}"
 
