@@ -91,21 +91,10 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
         # Two runs at once: the second waits here, then finds the record.
         repo.query!("SELECT pg_advisory_xact_lock(hashtext('pkp_legacy_event_times'))")
 
-        # A forced run leaves what an earlier run moved or spared alone.
         except =
-          case {not_ran(force), last_run()} do
-            {{:error, :already_ran, record}, _} ->
-              repo.rollback({:already_ran, record})
-
-            {:ok, %{} = record} ->
-              # A later cutoff would reach rows the first run left on purpose.
-              if later_than_recorded?(before, record),
-                do: repo.rollback("--before is later than the recorded run's; use the same one")
-
-              except ++ recorded(record, "uuids") ++ recorded(record, "except")
-
-            {:ok, _} ->
-              except
+          case run_except(force, before, except) do
+            {:ok, except} -> except
+            {:error, reason} -> repo.rollback(reason)
           end
 
         plan = before |> candidates(except, lock: true) |> plan_for(tz, before, except)
@@ -139,6 +128,23 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
         {:error, {:already_ran, record}} -> {:error, :already_ran, record}
         other -> other
       end
+    end
+  end
+
+  # A forced run leaves what an earlier run moved or spared alone, and
+  # refuses a later cutoff, which would reach rows that run left on purpose.
+  defp run_except(force, before, except) do
+    case {not_ran(force), last_run()} do
+      {{:error, :already_ran, record}, _} ->
+        {:error, {:already_ran, record}}
+
+      {:ok, %{} = record} ->
+        if later_than_recorded?(before, record),
+          do: {:error, "--before is later than the recorded run's; use the same one"},
+          else: {:ok, except ++ recorded(record, "uuids") ++ recorded(record, "except")}
+
+      {:ok, _} ->
+        {:ok, except}
     end
   end
 

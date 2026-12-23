@@ -39,13 +39,13 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
     Projects
   }
 
-  alias PhoenixKitProjects.Web.Components.DurationInput
-  alias PhoenixKitProjects.Web.ListUi
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.ProjectEvent
   alias PhoenixKitProjects.Web.Components.ConfirmAction
+  alias PhoenixKitProjects.Web.Components.DurationInput
   alias PhoenixKitProjects.Web.Components.TimeInput
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
+  alias PhoenixKitProjects.Web.ListUi
 
   require Logger
 
