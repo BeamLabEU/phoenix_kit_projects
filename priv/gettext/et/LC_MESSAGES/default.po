@@ -11794,3 +11794,8 @@ msgstr "Seda ülesannet saavad liigutada ainult sellel olevad inimesed."
 #, elixir-autogen, elixir-format
 msgid "Starts when you confirm — not yours to decide."
 msgstr "Algab, kui kinnitad — see pole sinu otsustada."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions on tasks"
+msgstr "Ülesannete tingimused"

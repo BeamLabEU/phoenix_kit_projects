@@ -11794,3 +11794,8 @@ msgstr "Nur die Personen dieser Aufgabe können sie verschieben."
 #, elixir-autogen, elixir-format
 msgid "Starts when you confirm — not yours to decide."
 msgstr "Startet, sobald du bestätigst — das entscheidest nicht du."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions on tasks"
+msgstr "Bedingungen an Aufgaben"

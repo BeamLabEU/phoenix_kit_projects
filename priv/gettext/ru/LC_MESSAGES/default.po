@@ -11858,3 +11858,8 @@ msgstr "Двигать эту задачу могут только те, кто 
 #, elixir-autogen, elixir-format
 msgid "Starts when you confirm — not yours to decide."
 msgstr "Начнётся после подтверждения — это решаете не вы."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions on tasks"
+msgstr "Условия у задач"

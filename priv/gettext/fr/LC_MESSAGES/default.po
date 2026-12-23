@@ -11794,3 +11794,8 @@ msgstr "Seules les personnes de cette tâche peuvent la déplacer."
 #, elixir-autogen, elixir-format
 msgid "Starts when you confirm — not yours to decide."
 msgstr "Démarre à votre confirmation — ce n’est pas à vous d’en décider."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions on tasks"
+msgstr "Conditions sur les tâches"
