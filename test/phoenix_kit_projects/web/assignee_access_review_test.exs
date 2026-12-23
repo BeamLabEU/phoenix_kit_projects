@@ -234,19 +234,43 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
       assert Ledger.list_entries(ctx.block.uuid) == []
     end
 
-    test "nor does it let them change one, which they logged on the task", %{conn: conn} do
-      ctx = tree!(:person)
-
+    defp own_entry(ctx, task_uuid, person_uuid) do
       {:ok, entry} =
-        Ledger.log_time(ctx.block, 30,
-          assignment_uuid: ctx.mine.uuid,
-          actor_uuid: ctx.user.uuid
-        )
+        Ledger.log_time(ctx.block, 30, assignment_uuid: task_uuid, actor_uuid: person_uuid)
 
+      entry
+    end
+
+    test "lets them amend and delete an entry they logged on the task", %{conn: conn} do
+      ctx = tree!(:person)
+      entry = own_entry(ctx, ctx.mine.uuid, ctx.user.uuid)
       lv = hours(conn, ctx)
-      render_click(lv, "delete_entry", %{"uuid" => entry.uuid})
 
-      assert [_] = Ledger.list_entries(ctx.block.uuid)
+      assert has_element?(lv, "[phx-click='edit_entry'][phx-value-uuid='#{entry.uuid}']")
+      render_click(lv, "edit_entry", %{"uuid" => entry.uuid})
+      render_submit(lv, "save_edit", %{"duration" => %{"amount" => "12", "unit" => "minutes"}})
+
+      assert [%{amount: amount}] = Ledger.list_entries(ctx.block.uuid)
+      assert Decimal.to_integer(amount) == 12
+
+      render_click(lv, "delete_entry", %{"uuid" => entry.uuid})
+      assert Ledger.list_entries(ctx.block.uuid) == []
+    end
+
+    test "nobody else's entry, and none of a task that is no longer theirs", %{conn: conn} do
+      ctx = tree!(:person)
+      task!(ctx.block, "Second", [ctx.key])
+      theirs = own_entry(ctx, ctx.mine.uuid, ctx.other.user_uuid)
+      mine = own_entry(ctx, ctx.mine.uuid, ctx.user.uuid)
+      lv = hours(conn, ctx)
+
+      refute has_element?(lv, "[phx-click='edit_entry'][phx-value-uuid='#{theirs.uuid}']")
+      render_click(lv, "delete_entry", %{"uuid" => theirs.uuid})
+
+      unassign(ctx.mine)
+      render_click(lv, "delete_entry", %{"uuid" => mine.uuid})
+
+      assert length(Ledger.list_entries(ctx.block.uuid)) == 2
     end
   end
 

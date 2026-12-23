@@ -453,19 +453,38 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     (uuids ++ Enum.map(rows, & &1.project.uuid))
     |> Hours.projects_by_uuid()
     |> Map.new(fn {uuid, project} ->
+      may_log? = Authz.can?(scope, project, :log_time)
+      ledger? = Features.on?(project, "ledger")
+
       {uuid,
        %{
+         # The tasks someone here for their own tasks only (`assignee_access`)
+         # may amend their entries of. They log on the task itself.
+         amend_own:
+           if(may_log? or not ledger?, do: [], else: own_entry_tasks(scope, project, rows)),
          # Logging needs the project's work ledger ON as well as the
          # right to log: the site-wide page shows many projects, and one
          # whose ledger is off takes no entries here either (the project
          # page and the API refuse the same).
-         log: Authz.can?(scope, project, :log_time) and Features.on?(project, "ledger"),
+         log: may_log? and ledger?,
          manage: Authz.can?(scope, project, :edit_tasks),
          # Entering time for somebody else is its own row in the project's
          # "who can" panel.
          for_others: Authz.can?(scope, project, :log_time_for_others)
        }}
     end)
+  end
+
+  defp own_entry_tasks(scope, project, rows) do
+    if Authz.assignee_access?(project) do
+      for %{project: %{uuid: uuid}, entry: %{assignment_uuid: task}} <- rows,
+          uuid == project.uuid and is_binary(task),
+          Authz.assignee_may?(scope, project, :log_time, %{uuid: task}),
+          uniq: true,
+          do: task
+    else
+      []
+    end
   end
 
   defp resolve_offset(socket) do
@@ -1243,7 +1262,9 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     project = Projects.get_project(entry.project_uuid)
 
     Authz.can?(scope, project, :edit_tasks) or
-      (Authz.can?(scope, project, :log_time) and mine?(socket, entry))
+      (mine?(socket, entry) and
+         (Authz.can?(scope, project, :log_time) or
+            Authz.assignee_may?(scope, project, :log_time, %{uuid: entry.assignment_uuid})))
   end
 
   # Whether a row is the viewer's own, for the menu: the same rule as
@@ -2104,7 +2125,9 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     perms = Map.get(assigns.perms, row.project.uuid, %{})
 
     row.entry.kind == "time" and row.entry.uuid not in assigns.invoiced and
-      (perms[:manage] == true or (perms[:log] == true and row_mine?(assigns, row)))
+      (perms[:manage] == true or
+         ((perms[:log] == true or row.entry.assignment_uuid in Map.get(perms, :amend_own, [])) and
+            row_mine?(assigns, row)))
   end
 
   # The loaded rows under their group's heading, in the order they came:
