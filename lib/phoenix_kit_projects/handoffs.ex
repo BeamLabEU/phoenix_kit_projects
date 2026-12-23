@@ -45,6 +45,8 @@ defmodule PhoenixKitProjects.Handoffs do
 
   @batch :projects_handoff_batch
   @overrides :projects_handoff_overrides
+  # Set while releases are made that nobody is to hear of (`release_first/1`).
+  @silent :projects_handoff_silent
 
   # Deeper than any real outline; a guard against a cycle the database
   # trigger should already make impossible.
@@ -209,6 +211,59 @@ defmodule PhoenixKitProjects.Handoffs do
   def enter(blocks) when is_list(blocks) do
     batch(fn -> Enum.each(blocks, &enter_one/1) end)
     :ok
+  end
+
+  @doc """
+  Releases the first steps of a started project where `turn_passing` acts:
+  the waiting rows nothing stands before, and those of the blocks whose turn
+  it is, as entering a block does. Nobody is told, a page holding the turn is
+  not asked, and a second call releases nothing more. A row that fails is
+  logged and passed over. For a sub-project whose own turn has not come, and
+  for a template, nothing happens.
+  """
+  @spec release_first(Project.t()) :: :ok
+  def release_first(%Project{is_template: false, uuid: uuid}) do
+    if passes?(uuid) and turn_of?(uuid, 0), do: silently(fn -> release_steps(uuid, nil) end)
+    :ok
+  rescue
+    error ->
+      Logger.warning("[Projects] releasing the first steps failed: #{inspect(error.__struct__)}")
+      :ok
+  catch
+    :exit, _ -> :ok
+  end
+
+  def release_first(_project), do: :ok
+
+  # Whether `project_uuid` is at the top, or the turn is in its block and in
+  # every block above.
+  defp turn_of?(_project_uuid, depth) when depth > @max_depth, do: false
+
+  defp turn_of?(project_uuid, depth) do
+    case Projects.subproject_link(project_uuid) do
+      nil ->
+        true
+
+      %Assignment{uuid: link_uuid, project_uuid: parent} ->
+        shape = load(parent)
+
+        entered?(Map.get(shape.rows, link_uuid), shape) and
+          in_turn(parent, [shape.rows[link_uuid]]) != [] and turn_of?(parent, depth + 1)
+    end
+  end
+
+  # `fun` in a batch of its own, outside whatever batch or page's holding is
+  # around it, with no notice written.
+  defp silently(fun) do
+    saved = for key <- [@batch, @held, @silent], do: {key, Process.delete(key)}
+    Process.put(@silent, true)
+
+    try do
+      batch(fun)
+    after
+      Process.delete(@silent)
+      for {key, value} <- saved, value != nil, do: Process.put(key, value)
+    end
   end
 
   @doc """
@@ -394,7 +449,7 @@ defmodule PhoenixKitProjects.Handoffs do
   defp open_block(link_uuid, child, outer_note) do
     if passes?(child) do
       note = get_in(Process.get(@overrides) || %{}, [link_uuid, :note])
-      release_first(child, if(note in [nil, ""], do: outer_note, else: note))
+      release_steps(child, if(note in [nil, ""], do: outer_note, else: note))
     end
 
     :ok
@@ -408,20 +463,29 @@ defmodule PhoenixKitProjects.Handoffs do
 
   # The waiting steps of `project_uuid` nothing stands before, and the way
   # into the blocks inside it that nothing stands before either.
-  defp release_first(project_uuid, note) do
+  defp release_steps(project_uuid, note) do
     shape = load(project_uuid)
 
     shape.rows
     |> Map.values()
     |> Enum.filter(&clear?(&1.uuid, shape, 0))
     |> Enum.sort_by(& &1.position)
-    |> Enum.each(fn
-      %{status: "waiting"} = row ->
-        release_step(project_uuid, row, note)
+    |> Enum.each(&release_or_enter(project_uuid, &1, shape, note))
+  end
 
-      row ->
-        if entered?(row, shape), do: open_block(row.uuid, row.child_project_uuid, note)
-    end)
+  # One row's failure is its own: the rest still go.
+  defp release_or_enter(project_uuid, %{status: "waiting"} = row, _shape, note) do
+    release_step(project_uuid, row, note)
+  rescue
+    error ->
+      Logger.warning("[Projects] releasing a step failed: #{inspect(error.__struct__)}")
+      :ok
+  catch
+    :exit, _ -> :ok
+  end
+
+  defp release_or_enter(_project_uuid, row, shape, note) do
+    if entered?(row, shape), do: open_block(row.uuid, row.child_project_uuid, note)
   end
 
   # The history line is this release's own: nobody else logs it.
@@ -712,6 +776,10 @@ defmodule PhoenixKitProjects.Handoffs do
   # counted. The assignee lists are read per row — a person is a key, a team
   # or department one read each.
   defp tell(rows, action, actor) do
+    if Process.get(@silent), do: :ok, else: tell_people(rows, action, actor)
+  end
+
+  defp tell_people(rows, action, actor) do
     overrides = Process.get(@overrides) || %{}
 
     rows

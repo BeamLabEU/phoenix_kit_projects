@@ -3009,6 +3009,8 @@ defmodule PhoenixKitProjects.Projects do
       {:ok, {updated, false}} ->
         ProjectsPubSub.broadcast_project(:project_started, project_payload(updated))
         PhoenixKitProjects.Handoffs.project_started(updated)
+        # After the notices: what this releases is released silently.
+        PhoenixKitProjects.Handoffs.release_first(updated)
         {:ok, updated}
 
       {:error, _} = err ->
