@@ -244,7 +244,7 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
   test "a right lost while the dialog is open: the row goes on as the turn passes", %{conn: conn} do
     ctx = tree!(:person)
     next = next!(ctx.block, ctx.mine, "Next", [{"person", ctx.other.uuid}])
-    {:ok, member} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
+    {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
     lv = root_page(conn, ctx)
     done(lv, ctx.mine)
 
@@ -255,7 +255,6 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
 
     confirm(lv, ctx.mine)
 
-    assert member
     assert status(ctx.mine) == "done"
     assert status(next) == "todo"
     assert [_] = ready(ctx.other.user_uuid)

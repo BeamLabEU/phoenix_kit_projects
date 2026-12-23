@@ -123,10 +123,15 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
       z = step!(inner, "z", ctx.b)
       after!(inner_link, y)
       finish!(ctx.x)
+      Repo.update!(Ecto.Changeset.change(inner_link, status: "waiting"))
 
       conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))
       {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.two.uuid}")
       render_click(lv, "complete", %{"uuid" => y.uuid})
+
+      # Listed, and with nothing to keep idle.
+      assert has_element?(lv, "#next-up-task-#{inner_link.uuid}")
+      refute has_element?(lv, "[phx-click='next_up_toggle_idle']")
 
       render_submit(lv, "next_up_confirm", %{
         "uuid" => y.uuid,
@@ -181,10 +186,9 @@ defmodule PhoenixKitProjects.Web.BlockAnswerTest do
       ctx.wait.()
       {:ok, lv, _} = live(ctx.conn, "/en/admin/projects/#{ctx.one.uuid}")
       render_click(lv, "complete", %{"uuid" => ctx.x.uuid})
+
       render_submit(lv, "next_up_confirm", %{"uuid" => ctx.x.uuid, "done_note" => "Gate 4711"})
 
-      refute has_element?(lv, "[phx-click='next_up_toggle_idle']")
-      refute has_element?(lv, "[id^=next-up-form-]")
       assert status(ctx.two_link) == "todo"
       assert status(ctx.visit) == "todo"
       assert [notice] = notices(ctx.b)

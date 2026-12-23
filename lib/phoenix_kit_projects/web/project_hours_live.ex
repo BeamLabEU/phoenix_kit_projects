@@ -477,11 +477,13 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
 
   defp own_entry_tasks(scope, project, rows) do
     if Authz.assignee_access?(project) do
-      for %{project: %{uuid: uuid}, entry: %{assignment_uuid: task}} <- rows,
-          uuid == project.uuid and is_binary(task),
-          Authz.assignee_may?(scope, project, :log_time, %{uuid: task}),
-          uniq: true,
-          do: task
+      tasks =
+        for %{project: %{uuid: uuid}, entry: %{assignment_uuid: task}} <- rows,
+            uuid == project.uuid and is_binary(task),
+            uniq: true,
+            do: %{uuid: task}
+
+      scope |> Authz.assignee_each(project, :log_time, tasks) |> Enum.to_list()
     else
       []
     end
