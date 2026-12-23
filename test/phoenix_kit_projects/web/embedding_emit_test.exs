@@ -302,7 +302,12 @@ defmodule PhoenixKitProjects.Web.EmbeddingEmitTest do
 
       {:ok, _view, html} =
         live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive,
-          session: %{"mode" => "emit", "pubsub_topic" => topic, "frame_ref" => 0}
+          session: %{
+            "mode" => "emit",
+            "pubsub_topic" => topic,
+            "frame_ref" => 0,
+            "current_user_uuid" => embed_user_uuid!()
+          }
         )
 
       assert html =~ "No templates yet."
@@ -318,7 +323,12 @@ defmodule PhoenixKitProjects.Web.EmbeddingEmitTest do
 
       {:ok, view, _} =
         live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive,
-          session: %{"mode" => "emit", "pubsub_topic" => topic, "frame_ref" => 0}
+          session: %{
+            "mode" => "emit",
+            "pubsub_topic" => topic,
+            "frame_ref" => 0,
+            "current_user_uuid" => embed_user_uuid!()
+          }
         )
 
       view
@@ -1102,7 +1112,12 @@ defmodule PhoenixKitProjects.Web.EmbeddingEmitTest do
 
       {:ok, view, _} =
         live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive,
-          session: %{"mode" => "emit", "pubsub_topic" => topic, "frame_ref" => 0}
+          session: %{
+            "mode" => "emit",
+            "pubsub_topic" => topic,
+            "frame_ref" => 0,
+            "current_user_uuid" => embed_user_uuid!()
+          }
         )
 
       render_hook(view, "delete", %{"uuid" => template.uuid})
@@ -1230,7 +1245,9 @@ defmodule PhoenixKitProjects.Web.EmbeddingEmitTest do
       _template = fixture_template(%{"name" => "Doomed template row"})
 
       {:ok, _view, html} =
-        live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive, session: %{})
+        live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive,
+          session: %{"current_user_uuid" => embed_user_uuid!()}
+        )
 
       assert html =~ ~s(data-row-menu-trigger)
     end
