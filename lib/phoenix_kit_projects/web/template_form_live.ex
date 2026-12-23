@@ -470,6 +470,8 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
   end
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>

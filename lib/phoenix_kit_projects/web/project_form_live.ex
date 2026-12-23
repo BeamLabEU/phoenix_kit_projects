@@ -2797,6 +2797,8 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
   end
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     assigns = prepare_render(assigns)
 

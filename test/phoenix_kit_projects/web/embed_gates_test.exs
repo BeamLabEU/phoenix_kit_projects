@@ -173,7 +173,6 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     end
 
     test "does not open the library tab", %{view: view} do
-      assert secrets(render_click(view, "set_task_mode", %{"tab" => "existing"})) == []
       assert_unanswered(view, "set_task_mode", %{"tab" => "existing"})
     end
 
@@ -182,14 +181,11 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     end
 
     test "suggests no library task for a typed title", %{view: view} do
-      html =
-        render_change(view, "validate", %{
-          "assignment" => %{"description" => "x"},
-          "task" => %{"title" => "Secretlibrary"},
-          "task_mode" => "new"
-        })
-
-      assert secrets(html) == []
+      assert_unanswered(view, "validate", %{
+        "assignment" => %{"description" => "x"},
+        "task" => %{"title" => "Secretlibrary"},
+        "task_mode" => "new"
+      })
     end
   end
 
@@ -241,7 +237,22 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     assert answered == []
   end
 
+  # A component's events run past the page's hooks, sealed or not (the editor
+  # asks the page for mention matches), so a refused page renders none.
+  test "a refused page holds no component", %{conn: conn} = ctx do
+    holding =
+      for {lv, session, _event, _params} <- refusals(ctx),
+          {:ok, view, _} = embed(conn, ctx, lv, session),
+          {components, _ids, _} = :sys.get_state(view.pid).components,
+          components != %{},
+          do: {lv, session["live_action"]}
+
+    assert holding == []
+  end
+
   describe "a page refused after it opened" do
+    # The page's own refusal, not the access guard's (whose event hook would
+    # halt these without a seal): the project's task list is switched off.
     test "takes no further event: the task view", %{conn: conn} = ctx do
       {:ok, view, _} =
         embed(conn, ctx, W.AssignmentViewLive, %{
@@ -250,9 +261,23 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
         })
 
       refute unanswered?(view, "toggle_desc", %{})
-      unassign_and_tell(view, ctx)
+
+      {:ok, _} = PhoenixKitProjects.Extensions.disable(ctx.block, "tasks")
+      send(view.pid, {:projects, :project_updated, %{uuid: ctx.block.uuid}})
+      assert :sys.get_state(view.pid).socket.assigns.not_found?
 
       assert_unanswered(view, "toggle_desc", %{})
+    end
+
+    # Here the access guard halts events too; this holds with either.
+    test "takes no further event: the project page", %{conn: conn} = ctx do
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
+
+      refute unanswered?(view, "side_panel_wide", %{"wide" => true})
+      unassign_and_tell(view, ctx)
+      assert :sys.get_state(view.pid).socket.assigns.flash["error"] == "Project not found."
+
+      assert_unanswered(view, "side_panel_wide", %{"wide" => false})
     end
 
     test "takes no further event: the calendar", %{conn: conn} = ctx do

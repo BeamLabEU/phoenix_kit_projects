@@ -5273,6 +5273,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   defp unlocks(_project, _assignment), do: []
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   # A sub-project being edited, by someone who may change its settings: the
   # project's own form, with everything a project has (the boss,
   # 2026-11-02), plus what its row waits on here (`subproject_link_uuid`).
