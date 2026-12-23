@@ -2135,8 +2135,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp next_up_picker(next_up, id), do: row_picker(next_up, id)
 
+  # Only a row this viewer may release has a list to change: taking people
+  # off any other would leave its own release telling nobody.
   defp row_picker(next_up, id) do
-    Enum.find_value(next_up.uuids, fn uuid ->
+    Enum.find_value(offered_uuids(next_up), fn uuid ->
       if id == row_picker_id(uuid) do
         {Map.get(next_up.row_defaults, uuid, []),
          fn nu, keys -> %{nu | row_keys: Map.put(nu.row_keys, uuid, keys)} end}
@@ -9605,7 +9607,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 {gettext("Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait.")}
             <% end %>
           </p>
-          <div :for={a <- next_rows} class="rounded-box border border-base-200 p-3 flex flex-col gap-2">
+          <div :for={a <- next_rows} id={"next-up-task-#{a.uuid}"} class="rounded-box border border-base-200 p-3 flex flex-col gap-2">
             <% can = Map.get(@next_up.can, a.uuid, %{release: false, comment: false}) %>
             <% release? = next_up_release?(@next_up, a) %>
             <% passing? = a.uuid in @next_up.passing %>

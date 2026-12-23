@@ -151,8 +151,9 @@ defmodule PhoenixKitProjects.Web.HandoverTest do
         done(lv, ctx.mine)
 
         picker = ProjectShowLive.row_picker_id(ctx.next.uuid)
-        send(lv.pid, {PeoplePicker, picker, {:changed, [{"person", third.uuid}]}})
-        assert render(lv) =~ "You may not assign people here."
+        # Neither added to nor emptied: emptied, its release would tell nobody.
+        for forged <- [[{"person", ctx.other.uuid}, {"person", third.uuid}], []],
+            do: send(lv.pid, {PeoplePicker, picker, {:changed, forged}})
 
         for row <- [ctx.next, ctx.unrelated],
             do: render_click(lv, "next_up_toggle_idle", %{"uuid" => row.uuid})

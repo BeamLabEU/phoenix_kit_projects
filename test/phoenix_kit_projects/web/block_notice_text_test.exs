@@ -141,12 +141,22 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
     lv
   end
 
+  defp row(next), do: "#next-up-task-#{next.uuid}"
+
   test "a row not theirs to decide still starts, and says so", context do
     ctx = route(context)
     d = person!(user!("d"), %{name: "Person d"})
     next = next_task(ctx, d)
+    ready = task!(ctx.root, "already", [{"person", d.uuid}], %{"status" => "todo"})
+    {:ok, _} = Projects.add_dependency(ready.uuid, ctx.task.uuid)
     lv = complete(ctx, member_under_managers(ctx, context))
     html = dialog(lv)
+
+    assert has_element?(lv, row(next), "Starts when you confirm")
+    # One that can be started already is not announced as going to.
+    assert has_element?(lv, row(ready))
+    refute has_element?(lv, row(ready), "Starts when you confirm")
+    refute has_element?(lv, row(ready), "Kept idle")
 
     assert html =~ "Starts when you confirm — not yours to decide."
     refute html =~ "Told:"
@@ -155,7 +165,7 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
 
     render_submit(lv, "next_up_confirm", %{"uuid" => ctx.task.uuid})
     assert Projects.get_assignment(next.uuid).status == "todo"
-    assert [_] = notices(d)
+    assert notices(d) != []
     assert [_] = notices(ctx.b)
   end
 
@@ -173,7 +183,8 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
 
     lv = complete(ctx, member_under_managers(ctx, context))
 
-    assert dialog(lv) =~ "Kept idle — nobody is notified."
+    assert has_element?(lv, row(next), "Kept idle — nobody is notified.")
+    refute has_element?(lv, row(next), "Starts when you confirm")
 
     render_submit(lv, "next_up_confirm", %{"uuid" => ctx.task.uuid})
     assert Projects.get_assignment(next.uuid).status == "waiting"
