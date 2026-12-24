@@ -102,6 +102,10 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     render_click(view, "toggle_subproject", %{"uuid" => ctx.now_link.uuid})
     refute has_element?(view, "#task-#{ctx.n1.uuid}")
     assert card?(view, ctx, "todo", ctx.n1)
+    assert card?(view, ctx, "waiting", ctx.n2)
+    assert drop(view, ctx.n2, "in_progress") =~ "Close these first: n1"
+    assert stored(ctx.n2).status == "todo"
+    assert card?(view, ctx, "waiting", ctx.n2)
 
     {:ok, _} = Projects.update_assignment_form(ctx.n1, %{"priority" => "urgent"})
     assert has_element?(view, "#board-card-#{ctx.n1.uuid}", "Urgent")
@@ -148,6 +152,35 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
         assert card?(view, ctx, "waiting", row)
       end
     end
+  end
+
+  test "the status menu of a held step's card marks \"Waiting\"", ctx do
+    ctx = plan!(ctx)
+    view = board(ctx)
+    item = &"#board-status-#{&1.uuid}-#{&2}[aria-checked=true]"
+    assert has_element?(view, item.(ctx.n2, "waiting"))
+    refute has_element?(view, item.(ctx.n2, "todo"))
+    assert has_element?(view, item.(ctx.n1, "todo"))
+  end
+
+  test "reordering a block's step from its card keeps a subtask of the block in its place", ctx do
+    ctx = plan!(ctx)
+    n3 = step!(ctx.now, "n3")
+    {:ok, _} = Projects.add_dependency(n3.uuid, ctx.n1.uuid)
+
+    {:ok, sub} =
+      Projects.create_assignment(%{
+        "project_uuid" => ctx.now.uuid,
+        "task_uuid" => ctx.n2.task_uuid,
+        "parent_uuid" => ctx.n2.uuid,
+        "status" => "todo"
+      })
+
+    view = board(ctx)
+    drop(view, n3, "waiting", [n3, ctx.n2])
+
+    assert Enum.map(Projects.list_assignments(ctx.now.uuid), & &1.uuid) ==
+             Enum.map([ctx.n1, n3, ctx.n2, sub], & &1.uuid)
   end
 
   test "a held step moved within its column is only reordered, inside its own block", ctx do
