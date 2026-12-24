@@ -319,7 +319,12 @@ defmodule PhoenixKitProjects.Notices do
               "notification_text" => line(action, subject, actor, meta, lang),
               "notification_icon" => icon(action),
               "notification_link" =>
-                host_link(subject, reachable_link(recipient, action, subject, meta), lang),
+                host_link(
+                  subject,
+                  recipient,
+                  reachable_link(recipient, action, subject, meta),
+                  lang
+                ),
               # Item 20 (2026-11-20): the email's subject and Telegram's
               # first line, and the button's label. A label, never a
               # sentence built from pieces.
@@ -491,8 +496,16 @@ defmodule PhoenixKitProjects.Notices do
     }
 
     case subject do
-      %Assignment{} -> with_note(text(action, ctx), action, meta) <> " · " <> ctx.project
+      %Assignment{} -> placed(with_note(text(action, ctx), action, meta), subject, ctx, lang)
       %Project{} -> text(action, ctx)
+    end
+  end
+
+  # A task of a block is named under the whole project it is part of.
+  defp placed(line, %Assignment{project_uuid: uuid}, ctx, lang) do
+    case Projects.parent_chain(uuid) do
+      [top | _] -> "#{project_name(top, lang)} · #{ctx.project}: #{line}"
+      [] -> line <> " · " <> ctx.project
     end
   end
 
@@ -838,28 +851,30 @@ defmodule PhoenixKitProjects.Notices do
     end
   end
 
-  # The host's own page for this notice, else `fallback` (`notice_path/2`'s
-  # contract), asked in the reader's language.
+  # The host's own page for this notice and its reader, else `fallback`
+  # (`notice_path/3`'s contract), asked in the reader's language.
   @notice_path :phoenix_kit_project_notice_path
 
-  defp host_link(subject, fallback, lang) do
-    case Enum.filter(Registry.config_providers(), &function_exported?(&1, @notice_path, 2)) do
+  defp host_link(subject, recipient, fallback, lang) do
+    case Enum.filter(Registry.config_providers(), &function_exported?(&1, @notice_path, 3)) do
       [] ->
         fallback
 
       providers ->
-        path = RecipientLocale.in_locale(lang, fn -> first_path(providers, subject) end)
+        path =
+          RecipientLocale.in_locale(lang, fn -> first_path(providers, subject, recipient) end)
+
         if local_path?(path), do: path, else: fallback
     end
   end
 
   # The first answer that is not nil, a provider that fails passed over.
-  defp first_path(providers, subject) do
+  defp first_path(providers, subject, recipient) do
     {root, assignment} = notice_subject(subject)
 
     Enum.find_value(providers, fn provider ->
       try do
-        apply(provider, @notice_path, [root, assignment])
+        apply(provider, @notice_path, [root, assignment, recipient])
       catch
         _, _ -> nil
       end

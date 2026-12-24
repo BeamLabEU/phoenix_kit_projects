@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.Integration.NoticePathTest do
   @moduledoc """
-  `phoenix_kit_project_notice_path/2`: a host names the page a notice of its
+  `phoenix_kit_project_notice_path/3`: a host names the page a notice of its
   project should lead to.
   """
 
@@ -12,8 +12,9 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
   alias PhoenixKitProjects.{Notices, Projects}
 
   defmodule Host do
-    def phoenix_kit_project_notice_path(root, assignment) do
+    def phoenix_kit_project_notice_path(root, assignment, recipient) do
       send(:notice_path_test, {:asked, root.uuid, assignment && assignment.uuid})
+      send(:notice_path_test, {:for, recipient && recipient.uuid})
 
       case Application.get_env(:phoenix_kit_projects, :test_notice_path) do
         :raise -> raise "no"
@@ -86,6 +87,27 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
 
     answer(:locale)
     assert link(ctx, Projects.get_assignment(ctx.mine.uuid)) == "/et"
+  end
+
+  test "asks for the person the notice is for", ctx do
+    answer("/orders/7/project")
+    link(ctx, Projects.get_assignment(ctx.mine.uuid))
+
+    assert_received {:for, recipient}
+    assert recipient == ctx.user.uuid
+  end
+
+  test "a task in a block is named with the whole project first", ctx do
+    line = fn uuid ->
+      Notices.line("projects.assignment_created", Projects.get_assignment(uuid), "Max", %{}, "en")
+    end
+
+    assert line.(ctx.mine.uuid) =~
+             ~r/\A#{ctx.top.name} · #{ctx.block.name}: Max gave you a task/
+
+    flat = fixture_project()
+    task = task!(flat, "Alone")
+    assert line.(task.uuid) == "Max gave you a task: “Alone” · #{flat.name}"
   end
 
   test "no provider leaves the module's link", ctx do

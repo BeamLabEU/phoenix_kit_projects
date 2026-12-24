@@ -120,6 +120,45 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
       assert Projects.get_assignment(ctx.sub_inherits.uuid).status == "done"
     end
 
+    test "a block says which project it belongs to", %{conn: conn} do
+      ctx = tree!(:person)
+      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.block.uuid}")
+
+      assert has_element?(view, "#member-project-above", ctx.top.name)
+      assert has_element?(view, "#member-project-above", ctx.route.name)
+      # The top is not theirs to open.
+      refute has_element?(view, "#member-project-above a")
+
+      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.route.uuid}")
+      assert has_element?(view, "#member-project-above", ctx.top.name)
+    end
+
+    test "and links the top one when it is theirs to open", %{conn: conn} do
+      ctx = tree!(:person, flag: :top)
+      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.block.uuid}")
+
+      assert has_element?(
+               view,
+               "#member-project-above a[href$='/dashboard/projects?open=#{ctx.top.uuid}']",
+               ctx.top.name
+             )
+
+      refute has_element?(view, "#member-project-above a[href$='#{ctx.route.uuid}']")
+
+      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.top.uuid}")
+      refute has_element?(view, "#member-project-above")
+    end
+
+    test "with a task of a block under it named, the block is unfolded", %{conn: conn} do
+      ctx = tree!(:person)
+
+      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.route.uuid}&task=#{ctx.mine.uuid}")
+      [show] = opened(view)
+
+      assert has_element?(show, "#task-#{ctx.mine.uuid} .pkp-focus-ring")
+      refute has_element?(show, "#task-#{ctx.others.uuid} .pkp-focus-ring")
+    end
+
     test "with a task named, its row is the focused one", %{conn: conn} do
       ctx = tree!(:person)
 

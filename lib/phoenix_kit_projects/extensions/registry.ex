@@ -19,16 +19,20 @@ defmodule PhoenixKitProjects.Extensions.Registry do
 
       @spec phoenix_kit_project_notice_path(
               root_project :: PhoenixKitProjects.Schemas.Project.t(),
-              assignment :: PhoenixKitProjects.Schemas.Assignment.t() | nil
+              assignment :: PhoenixKitProjects.Schemas.Assignment.t() | nil,
+              recipient :: PhoenixKit.Users.Auth.User.t() | nil
             ) :: String.t() | nil
-      def phoenix_kit_project_notice_path(root_project, assignment)
+      def phoenix_kit_project_notice_path(root_project, assignment, recipient)
 
   `root_project` is the top of the tree the notice is about (also for a task
-  inside its blocks); `assignment` is nil for a notice about a project. The
+  inside its blocks); `assignment` is nil for a notice about a project;
+  `recipient` is who the notice is for (nil when unknown), so the answer can
+  be a page that person may open. The
   first provider to answer replaces the link of the notice, nothing else in
   it. The answer must be a path of this site (`/…`, not `//…`). No export,
   nil, a raise, an answer that takes longer than a second or anything else
-  leaves the module's own link. It is asked once per recipient, with the
+  leaves the module's own link (for a recipient without the `projects`
+  permission, the project on My Projects). It is asked once per recipient, with the
   recipient's Gettext locale set, in a process of its own that is not linked
   to the writer.
 

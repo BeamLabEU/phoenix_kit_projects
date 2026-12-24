@@ -75,6 +75,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
      assign(socket,
        url_path: URI.parse(uri).path,
        open: open,
+       above: above(socket, memberships, open),
        open_task: params["task"],
        page_title:
          case open do
@@ -102,6 +103,26 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     end
   end
 
+  # The projects the open block is part of, the top one first, each
+  # `{name, uuid to link to or nil}`: only the top is a link, and only when
+  # the viewer may open it.
+  defp above(_socket, _listed, nil), do: []
+
+  defp above(socket, listed, {project, _role}) do
+    lang = L10n.current_content_lang()
+
+    case Projects.parent_chain(project.uuid) do
+      [] ->
+        []
+
+      [top | between] ->
+        link = if open_entry(socket, listed, top.uuid), do: top.uuid
+
+        [{top, link} | Enum.map(between, &{&1, nil})]
+        |> Enum.map(fn {p, uuid} -> {Project.localized_name(p, lang) || p.name, uuid} end)
+    end
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -109,10 +130,19 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
       <div class="container mx-auto flex flex-col gap-4">
         <%= if @open do %>
           <% {project, _role} = @open %>
-          <div>
+          <div class="flex flex-wrap items-center gap-x-1 min-w-0">
             <.button variant="ghost" size="sm" class="gap-1" patch={Routes.path("/dashboard/projects")}>
               <.icon name="hero-arrow-left" class="w-4 h-4" /> {gettext("My Projects")}
             </.button>
+            <nav :if={@above != []} id="member-project-above" class="text-sm text-base-content/70 min-w-0">
+              <span :for={{name, uuid} <- @above} class="[overflow-wrap:anywhere]">
+                <span aria-hidden="true" class="px-1">/</span>
+                <.link :if={uuid} patch={Routes.path("/dashboard/projects") <> "?open=#{uuid}"} class="link">
+                  {name}
+                </.link>
+                <span :if={!uuid}>{name}</span>
+              </span>
+            </nav>
           </div>
           {live_render(@socket, PopupHostLive,
             id: "member-project-host-#{project.uuid}",

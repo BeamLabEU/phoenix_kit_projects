@@ -531,22 +531,95 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # `?task=<uuid or ACME-42>` (what a link to a task carries, see `Paths.task/2`):
   # the row is ringed, the lens widens if it was hiding the row, the URL's
   # `#task-<uuid>` scrolls to it, and the page's drawer opens the task
-  # (`popup_open/1`). A uuid that is not a row of this project is ignored.
+  # (`popup_open/1`). A task of a block under this project is shown in place
+  # (`focus_nested/2`); any other uuid is ignored.
   defp focus_task(%{assigns: %{project: %Project{}}} = socket, ref) when is_binary(ref) do
     case find_task(socket.assigns.assignments, ref, socket.assigns.project) do
       nil ->
-        socket
+        focus_nested(socket, ref)
 
       a ->
-        socket = assign(socket, focus_task: a.uuid)
-
-        if Enum.any?(socket.assigns.visible_assignments, &(&1.uuid == a.uuid)),
-          do: socket,
-          else: socket |> assign(list_status: "all") |> apply_list_lens()
+        socket |> assign(focus_task: a.uuid) |> reveal_row(a)
     end
   end
 
   defp focus_task(socket, _uuid), do: socket
+
+  # The lens widens if it was hiding the row.
+  defp reveal_row(socket, %{uuid: uuid}) do
+    if Enum.any?(socket.assigns.visible_assignments, &(&1.uuid == uuid)),
+      do: socket,
+      else: socket |> assign(list_status: "all") |> apply_list_lens()
+  end
+
+  # Reveals a block's tasks under its row (`toggle_subproject`, `focus_nested/2`).
+  defp expand_subproject(socket, %{uuid: uuid, child_project_uuid: child_uuid}) do
+    if connected?(socket),
+      do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(child_uuid))
+
+    child_tasks = Projects.list_assignments(child_uuid)
+
+    # Merge the child's dependencies so the inset child tasks' badges
+    # render (they read `@deps_by_assignment`, keyed by assignment uuid).
+    child_deps =
+      child_uuid
+      |> Projects.list_all_dependencies()
+      |> Enum.group_by(& &1.assignment_uuid)
+
+    deps_by_assignment = Map.merge(socket.assigns.deps_by_assignment, child_deps)
+
+    # load_ledger last: the newly revealed child tasks' logged-time
+    # chips read `@ledger_minutes`, which keys off the displayed set.
+    socket
+    |> assign(
+      expanded_subprojects: MapSet.put(socket.assigns.expanded_subprojects, uuid),
+      subproject_child_tasks: Map.put(socket.assigns.subproject_child_tasks, uuid, child_tasks),
+      deps_by_assignment: deps_by_assignment,
+      link_pairs: link_pairs(deps_by_assignment),
+      linked_uuids: linked_uuids(deps_by_assignment),
+      held_by:
+        Map.merge(
+          socket.assigns[:held_by] || %{},
+          held_by(child_tasks, Map.merge(socket.assigns.deps_by_assignment, child_deps))
+        )
+    )
+    |> load_movable()
+    |> load_checks()
+    |> load_gate_hints()
+    |> load_floor_moves()
+    |> load_locked_blocks()
+    |> load_ledger()
+  end
+
+  # A task of a block under this page: the row that leads to it is unfolded
+  # and the task's row ringed there, or, deeper down, the line of the next
+  # block on the way. Not `focus_task`: the task window stays shut.
+  defp focus_nested(socket, ref) do
+    with %Assignment{} = a <- Projects.get_assignment(ref),
+         chain = Enum.map(Projects.parent_chain(a.project_uuid), & &1.uuid) ++ [a.project_uuid],
+         [_page, child | below] <-
+           Enum.drop_while(chain, &(&1 != socket.assigns.project.uuid)),
+         %Assignment{} = link <-
+           Enum.find(socket.assigns.assignments, &(&1.child_project_uuid == child)) do
+      socket = if expanded?(socket, link), do: socket, else: expand_subproject(socket, link)
+      rows = Map.get(socket.assigns.subproject_child_tasks, link.uuid, [])
+
+      target =
+        case below do
+          [] -> Enum.find(rows, &(&1.uuid == a.uuid))
+          [next | _] -> Enum.find(rows, &(&1.child_project_uuid == next))
+        end
+
+      if target,
+        do: socket |> assign(focus_nested: target.uuid) |> reveal_row(link),
+        else: socket
+    else
+      _ -> socket
+    end
+  end
+
+  defp expanded?(socket, link),
+    do: MapSet.member?(socket.assigns.expanded_subprojects, link.uuid)
 
   # By uuid, or by ref (`ACME-42`) when the key is this project's — its
   # current one or one it was renamed from.
@@ -5717,43 +5790,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
           {:noreply, assign(socket, expanded_subprojects: MapSet.delete(expanded, uuid))}
         else
-          if connected?(socket),
-            do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(child_uuid))
-
-          child_tasks = Projects.list_assignments(child_uuid)
-
-          # Merge the child's dependencies so the inset child tasks' badges
-          # render (they read `@deps_by_assignment`, keyed by assignment uuid).
-          child_deps =
-            child_uuid
-            |> Projects.list_all_dependencies()
-            |> Enum.group_by(& &1.assignment_uuid)
-
-          deps_by_assignment = Map.merge(socket.assigns.deps_by_assignment, child_deps)
-
-          # load_ledger last: the newly revealed child tasks' logged-time
-          # chips read `@ledger_minutes`, which keys off the displayed set.
-          {:noreply,
-           socket
-           |> assign(
-             expanded_subprojects: MapSet.put(expanded, uuid),
-             subproject_child_tasks:
-               Map.put(socket.assigns.subproject_child_tasks, uuid, child_tasks),
-             deps_by_assignment: deps_by_assignment,
-             link_pairs: link_pairs(deps_by_assignment),
-             linked_uuids: linked_uuids(deps_by_assignment),
-             held_by:
-               Map.merge(
-                 socket.assigns[:held_by] || %{},
-                 held_by(child_tasks, Map.merge(socket.assigns.deps_by_assignment, child_deps))
-               )
-           )
-           |> load_movable()
-           |> load_checks()
-           |> load_gate_hints()
-           |> load_floor_moves()
-           |> load_locked_blocks()
-           |> load_ledger()}
+          {:noreply, expand_subproject(socket, %{uuid: uuid, child_project_uuid: child_uuid})}
         end
 
       _ ->
@@ -9023,7 +9060,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             <%= for ct <- child_tasks do %>
                               <%= if Assignment.subproject?(ct) do %>
                                 <%!-- A nested sub-project: a compact link (open it to drill in). --%>
-                                <div class="flex items-center gap-2 text-xs" data-nested-block={ct.uuid}>
+                                <div
+                                  class={["flex items-center gap-2 text-xs", assigns[:focus_nested] == ct.uuid && "pkp-focus-ring"]}
+                                  data-nested-block={ct.uuid}
+                                  tabindex={assigns[:focus_nested] == ct.uuid && "-1"}
+                                  phx-mounted={assigns[:focus_nested] == ct.uuid && JS.focus()}
+                                >
                                   <.assignment_status_badge status={read_status(@locked_blocks, ct)} subproject />
                                   <span class="badge badge-secondary badge-sm shrink-0">{gettext("Sub-project")}</span>
                                   <.smart_link
@@ -9042,8 +9084,17 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                      No discussion buttons: the thread belongs to the
                                      sub-project (its own Discussions switch, its own
                                      floors) and opens from its page. --%>
-                                <div class="relative flex min-w-0">
-                                  <div class={"flex-1 min-w-0 card bg-base-100 shadow-sm border #{if ct.status == "done", do: "border-success/30 opacity-75", else: "border-base-200"}"}>
+                                <div
+                                  id={"task-#{ct.uuid}"}
+                                  class="relative flex min-w-0 scroll-mt-24 focus:outline-none"
+                                  tabindex={assigns[:focus_nested] == ct.uuid && "-1"}
+                                  phx-mounted={assigns[:focus_nested] == ct.uuid && JS.focus()}
+                                >
+                                  <div class={[
+                                    "flex-1 min-w-0 card bg-base-100 shadow-sm border",
+                                    if(ct.status == "done", do: "border-success/30 opacity-75", else: "border-base-200"),
+                                    assigns[:focus_nested] == ct.uuid && "pkp-focus-ring"
+                                  ]}>
                                     <.task_body
                                       a={ct}
                                       scope={@phoenix_kit_current_scope}
