@@ -453,6 +453,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               floor_moves: true,
               locked_blocks: %{},
               held_done: MapSet.new(),
+              held_rows: [],
               said: nil,
               quick_projects: MapSet.new(),
               rights: :all,
@@ -713,6 +714,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       assignee_only: false,
       locked_blocks: %{},
       held_done: MapSet.new(),
+      held_rows: [],
       said: nil,
       quick_projects: MapSet.new(),
       outline_fx: nil,
@@ -964,11 +966,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     do: {:noreply, socket}
 
   # What became of a Done of this viewer's (`QuickDone`), pressed here or on
-  # another page of theirs: said wherever the task is shown.
+  # another page of theirs: said on the pages of its project and those above.
   def handle_info({:projects, :quick_done, %{uuid: uuid} = payload}, socket) do
     case payload do
       %{event: :written, outcome: outcome} ->
-        shown? = shows_row?(socket, uuid)
+        shown? = shows_row?(socket, uuid) or rows_below(socket, [uuid]) != []
         drain_list_changes()
         socket = load_assignments(socket)
         {:noreply, if(shown?, do: held_outcome(socket, uuid, outcome), else: socket)}
@@ -1887,10 +1889,24 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             do: uuid
           )
 
+    held = QuickDone.held_for(Activity.actor_uuid(socket))
+
     assign(socket,
       quick_projects: MapSet.new(quick),
-      held_done: QuickDone.held_for(Activity.actor_uuid(socket))
+      held_done: held,
+      held_rows: if(MapSet.size(held) == 0, do: [], else: rows_below(socket, held))
     )
+  end
+
+  # Found by their project, not by the rows drawn: a block is folded, or not
+  # opened since the page was loaded, and its held step is still to be undone.
+  defp rows_below(socket, uuids) do
+    projects = MapSet.new(Projects.viewable_subtrees_uuids([socket.assigns.project.uuid]))
+
+    for uuid <- uuids,
+        %Assignment{} = a <- [Projects.get_assignment(uuid)],
+        MapSet.member?(projects, a.project_uuid),
+        do: a
   end
 
   # Said on the page that asked, when the held Done is over.
@@ -4234,28 +4250,28 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     do: status != "done" and MapSet.member?(held, uuid)
 
   # The held Dones of rows the view on screen does not draw: pressed in the
-  # task window over the typed list, the timeline or the calendar, or on
-  # another view of this page.
-  defp held_elsewhere(%{held_done: held} = assigns) do
-    if MapSet.size(held) == 0 do
-      []
-    else
-      inside = Enum.flat_map(Map.values(assigns.subproject_child_tasks), & &1)
+  # task window over the typed list, the timeline or the calendar, on another
+  # view of this page, or in a block that is folded now.
+  defp held_elsewhere(%{held_rows: []}), do: []
 
-      drawn =
-        case assigns do
-          %{active_tab: :list, outline_style: :text} -> []
-          %{active_tab: :list} -> assigns.visible_assignments ++ inside
-          %{active_tab: :board} -> Outline.roots(assigns.assignments)
-          _ -> []
-        end
-        |> MapSet.new(& &1.uuid)
+  defp held_elsewhere(%{held_done: held, held_rows: rows} = assigns) do
+    drawn =
+      case assigns do
+        %{active_tab: :list, outline_style: :text} -> []
+        %{active_tab: :list} -> assigns.visible_assignments ++ inside_open_blocks(assigns)
+        %{active_tab: :board} -> Outline.roots(assigns.assignments)
+        _ -> []
+      end
+      |> MapSet.new(& &1.uuid)
 
-      Enum.filter(
-        assigns.assignments ++ inside,
-        &(held_done?(held, &1) and not MapSet.member?(drawn, &1.uuid))
-      )
-    end
+    Enum.filter(rows, &(held_done?(held, &1) and not MapSet.member?(drawn, &1.uuid)))
+  end
+
+  defp inside_open_blocks(%{subproject_child_tasks: child_tasks} = assigns) do
+    for %{uuid: link} <- assigns.visible_assignments,
+        MapSet.member?(assigns.expanded_subprojects, link),
+        a <- Map.get(child_tasks, link, []),
+        do: a
   end
 
   attr(:a, :map, required: true)

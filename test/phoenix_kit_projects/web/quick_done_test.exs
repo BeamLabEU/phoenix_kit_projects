@@ -612,6 +612,73 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     end
   end
 
+  # Pressed on a step the page no longer draws: its block was folded, or the
+  # page loaded anew (blocks start folded).
+  describe "a step of a block that is not open" do
+    setup ctx do
+      {block, link} = subproject!(ctx.root, "A")
+      {deep, _} = subproject!(block, "Deep")
+      row = step!(block, "a1")
+      step!(block, "a2")
+      inner = step!(deep, "inside")
+
+      %{
+        block: block,
+        link: link,
+        row: row,
+        inner: inner,
+        strip: fn a -> "#held-elsewhere-#{a.uuid}" end
+      }
+    end
+
+    test "folded: the strip has it with Undo, and the page says the outcome", ctx do
+      view = page(ctx)
+      render_click(view, "toggle_subproject", %{"uuid" => ctx.link.uuid})
+      done(view, ctx.row)
+      assert has_element?(view, held(ctx.row))
+      refute has_element?(view, ctx.strip.(ctx.row))
+
+      render_click(view, "toggle_subproject", %{"uuid" => ctx.link.uuid})
+      refute has_element?(view, held(ctx.row))
+      assert has_element?(view, ctx.strip.(ctx.row), "a1")
+
+      write!(ctx.row)
+      refute has_element?(view, ctx.strip.(ctx.row))
+      assert has_element?(view, "#flash-info", "Done.")
+    end
+
+    test "after a reload, at any depth; Undo works from there", ctx do
+      done(page(ctx, ctx.block), ctx.row)
+      [link] = for l <- Projects.list_assignments(ctx.block.uuid), l.child_project_uuid, do: l
+      done(page(ctx, Projects.get_project(link.child_project_uuid)), ctx.inner)
+
+      view = page(ctx)
+      for a <- [ctx.row, ctx.inner], do: assert(has_element?(view, ctx.strip.(a)))
+
+      view |> element("#strip-held-#{ctx.inner.uuid}-undo") |> render_click()
+      refute has_element?(view, ctx.strip.(ctx.inner))
+      assert QuickDone.write_now(ctx.inner.uuid) == :not_held
+      write!(ctx.row)
+      assert has_element?(view, "#flash-info", "Done.")
+    end
+
+    test "after a reload a refusal is said too", ctx do
+      done(page(ctx, ctx.block), ctx.row)
+      view = page(ctx)
+      {:ok, _} = PhoenixKitProjects.Extensions.disable(ctx.block, "tasks", actor_uuid: nil)
+      assert {:ok, {:refused, _}} = QuickDone.write_now(ctx.row.uuid)
+      assert has_element?(view, "#flash-error", "This feature is turned off for this project.")
+    end
+
+    test "the page of another project neither shows it nor speaks of it", ctx do
+      done(page(ctx, ctx.block), ctx.row)
+      view = page(ctx, fixture_project(%{"start_mode" => "immediate"}))
+      refute has_element?(view, ctx.strip.(ctx.row))
+      write!(ctx.row)
+      refute has_element?(view, "#flash-info")
+    end
+  end
+
   # An account with two roles a session switches between; `first` is the one a
   # session that never switched acts as.
   describe "the role the person was acting in" do
