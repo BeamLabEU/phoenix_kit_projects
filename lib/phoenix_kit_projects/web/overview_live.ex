@@ -175,7 +175,7 @@ defmodule PhoenixKitProjects.Web.OverviewLive do
     all_summaries =
       active_projects
       |> Projects.project_tree_summaries()
-      |> Enum.map(&RunningTiers.tag(&1, now))
+      |> RunningTiers.tag_all(now)
 
     {top_summaries, total_active} =
       RunningTiers.prioritize(all_summaries, today, now, @running_display_limit)

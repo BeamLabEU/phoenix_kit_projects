@@ -116,6 +116,24 @@ defmodule PhoenixKitProjects.Schedule do
     end
   end
 
+  @doc """
+  Summaries of running projects (`Projects.project_summaries/1`,
+  `Projects.project_tree_summaries/1`), those of a route with the `planned_end`
+  its plan gives and `:late?`, as `in_routes/2` has them. The others go by their
+  own start and hours and come back as they were, without `:late?`.
+  """
+  @spec with_routes([map()], DateTime.t()) :: [map()]
+  def with_routes(summaries, now) do
+    routes = summaries |> Enum.map(& &1.project) |> in_routes(now: now)
+
+    for %{project: %{uuid: uuid}} = summary <- summaries do
+      case routes do
+        %{^uuid => route} -> Map.merge(summary, Map.take(route, [:planned_end, :late?]))
+        _ -> summary
+      end
+    end
+  end
+
   # The line of projects above one that is a route, for one still to be judged.
   defp route(project) do
     if ended?(project), do: nil, else: Order.routes([project.uuid])[project.uuid]

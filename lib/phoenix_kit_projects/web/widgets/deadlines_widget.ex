@@ -4,7 +4,8 @@ defmodule PhoenixKitProjects.Web.Widgets.DeadlinesWidget do
   soonest first, overdue flagged — so slipping work surfaces on the dashboard
   before someone opens the projects page. Data comes from
   `Projects.project_summaries/1` (the same batched math as the overview:
-  weekend-aware `planned_end`, progress %). Views: `detailed` (date, progress,
+  weekend-aware `planned_end`, progress %), a route's from its plan
+  (`Schedule.with_routes/2`). Views: `detailed` (date, progress,
   late badge) / `compact` (name + date). Settings: `"limit"`.
   """
   use Phoenix.LiveComponent
@@ -14,7 +15,7 @@ defmodule PhoenixKitProjects.Web.Widgets.DeadlinesWidget do
 
   import PhoenixKitProjects.Web.Widgets.Helpers
 
-  alias PhoenixKitProjects.{Paths, Projects}
+  alias PhoenixKitProjects.{Paths, Projects, Schedule}
   alias PhoenixKitProjects.Web.Widgets.Helpers
 
   @default_limit 6
@@ -100,6 +101,7 @@ defmodule PhoenixKitProjects.Web.Widgets.DeadlinesWidget do
   defp deadline_candidates(scope) do
     Projects.list_active_projects(viewer: Helpers.viewer_for(scope))
     |> Projects.project_summaries()
+    |> Schedule.with_routes(DateTime.utc_now())
     |> Enum.filter(&(&1.planned_end && &1.progress_pct < 100))
     |> Enum.sort_by(& &1.planned_end, DateTime)
   rescue
@@ -174,6 +176,8 @@ defmodule PhoenixKitProjects.Web.Widgets.DeadlinesWidget do
     </div>
     """
   end
+
+  defp late?(%{late?: late?}, _now), do: late?
 
   defp late?(%{planned_end: %DateTime{} = planned}, now),
     do: DateTime.compare(planned, now) == :lt

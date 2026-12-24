@@ -52,7 +52,8 @@ Rules for this live in [AGENTS.md](../../AGENTS.md) → Feature notes.
     ended or is archived it has no mark.
     The projects list and the schedule widget say the same of the top project
     and of its sub-projects (`Schedule.in_routes/2`, the routes and their trees
-    read once for the list).
+    read once for the list), and so do the running projects on the overview and
+    in the running, deadlines and calendar widgets (`Schedule.with_routes/2`).
 - `progress_pct` on an assignment contributes proportionally to "done hours"
   only when `track_progress` is enabled.
 

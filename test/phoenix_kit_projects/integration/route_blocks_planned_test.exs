@@ -1,7 +1,7 @@
 defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
   @moduledoc """
-  A route and its sub-projects in the projects list ("Planned end") and in the
-  schedule widget: judged by the top project's plan, as on their own pages,
+  A route and its sub-projects in the projects list ("Planned end"), in the
+  schedule, running, deadlines and calendar widgets and on the overview: judged by the top project's plan, as on their own pages,
   though a sub-project was started together with the project.
 
       root (strict order), started `ago(n)` days before now, weekends count
@@ -21,12 +21,19 @@ defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
     ListMetrics,
     Projects,
     QueryCounter,
+    RunningTiers,
     Schedule
   }
 
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Test.Repo
-  alias PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget
+
+  alias PhoenixKitProjects.Web.Widgets.{
+    CalendarWidget,
+    DeadlinesWidget,
+    ProjectScheduleWidget,
+    RunningWidget
+  }
 
   setup do
     Extensions.Registry.refresh()
@@ -178,6 +185,76 @@ defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
 
     %{root: root} = route!(ago(14))
     assert %{late?: true} = listed(root)
+  end
+
+  # The names of the projects that read "late" where running projects are shown.
+  defp late_in(conn, projects) do
+    PhoenixKit.Settings.update_setting("projects_enabled", "true")
+    names = Enum.map(projects, & &1.name)
+    said = fn html, names -> Enum.filter(names, &(html =~ &1)) end
+
+    widget = fn module, view, settings ->
+      render_component(module,
+        id: "w-#{view}",
+        view: view,
+        settings: settings,
+        scope: fake_scope()
+      )
+    end
+
+    {:ok, _, overview} =
+      conn |> put_test_scope(fake_scope()) |> live("/en/admin/projects/overview")
+
+    # Each name in the smallest element that has the mark too.
+    marked = fn html, rows, mark ->
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{rows}:has(#{mark})")
+      |> LazyHTML.text()
+      |> said.(names)
+    end
+
+    %{
+      running: said.(widget.(RunningWidget, "compact", %{"late_only" => "true"}), names),
+      calendar:
+        said.(
+          widget.(CalendarWidget, "agenda", %{"mode" => "projects", "late_only" => "true"}),
+          names
+        ),
+      deadlines: marked.(widget.(DeadlinesWidget, "detailed", %{}), "li", "span.rounded-full"),
+      overview: marked.(overview, "div.p-3", "> div > span.badge-error")
+    }
+  end
+
+  test "late among the running projects is late on its page, and the other way round", ctx do
+    # The first step was to end two days ago, the last one in 18 days.
+    {late, _} = steps!(ago(4), [2, 20])
+    # Two days of work begun four days ago, agreed for the day after tomorrow.
+    {agreed, [step]} = steps!(ago(4), [2])
+    {:ok, _} = Projects.update_assignment_form(step, %{"deadline" => ago(-2)})
+    # Not a route: past the end of its hours.
+    %{root: plain} = route!(ago(14), false)
+
+    assert mark(late) == :behind
+    assert mark(agreed) == nil
+    assert mark(plain) == :overdue
+
+    for {place, names} <- late_in(ctx.conn, [late, agreed, plain]) do
+      assert {place, Enum.sort(names)} == {place, Enum.sort([late.name, plain.name])}
+    end
+  end
+
+  test "the running projects are judged with the same number of reads, one route or four" do
+    routes = for _ <- 1..4, do: route!(ago(5)).root
+    now = DateTime.utc_now()
+
+    reads = fn projects ->
+      summaries = Projects.project_tree_summaries(projects)
+      {_, n} = QueryCounter.count(fn -> RunningTiers.tag_all(summaries, now) end)
+      n
+    end
+
+    assert reads.(Enum.take(routes, 1)) == reads.(routes)
   end
 
   test "the trees above are read once for the whole list" do

@@ -66,7 +66,7 @@ defmodule PhoenixKitProjects.Web.Widgets.RunningWidget do
     summaries =
       Projects.list_active_projects(viewer: viewer_for(scope))
       |> Projects.project_tree_summaries()
-      |> Enum.map(&RunningTiers.tag(&1, now))
+      |> RunningTiers.tag_all(now)
       |> then(fn all -> if late_only?, do: Enum.filter(all, & &1.late), else: all end)
 
     RunningTiers.prioritize(summaries, today, now, limit)
