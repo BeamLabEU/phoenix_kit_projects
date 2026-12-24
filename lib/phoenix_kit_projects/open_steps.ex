@@ -19,7 +19,7 @@ defmodule PhoenixKitProjects.OpenSteps do
   import Ecto.Query
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.{Handoffs, Order, Outline, Projects}
+  alias PhoenixKitProjects.{Extensions, Handoffs, Order, Outline, Projects}
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
 
   require Logger
@@ -76,7 +76,8 @@ defmodule PhoenixKitProjects.OpenSteps do
   The projects of `lines` (`Projects.lines/1`) whose work is under way:
   neither they nor a project above them is archived, completed, a template or
   held out of its parent's list, and the top one has started
-  (`Handoffs.under_way/1`).
+  (`Handoffs.under_way/1`). Nor one whose tasks are switched off: its page
+  draws none and refuses their moves.
   """
   @spec running(%{binary() => [Project.t()]}) :: [binary()]
   def running(lines) when map_size(lines) == 0, do: []
@@ -84,9 +85,11 @@ defmodule PhoenixKitProjects.OpenSteps do
   def running(lines) do
     under_way = Handoffs.under_way(lines)
     out = held_out(lines)
+    enabled = Extensions.enabled_maps(Map.keys(lines))
 
     for {uuid, line} <- lines,
         MapSet.member?(under_way, uuid),
+        get_in(enabled, [uuid, "tasks"]) == true,
         not Enum.any?(line, &(&1.is_template or &1.completed_at != nil or &1.uuid in out)),
         do: uuid
   end

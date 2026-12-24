@@ -129,6 +129,14 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
       assert MySteps.list(ctx.user.uuid, [template]).steps == []
     end
 
+    test "nor one whose tasks are switched off", ctx do
+      project = running!(ctx)
+      task!(project, "Hidden", [ctx.key])
+      assert [_] = steps(ctx.user).steps
+      {:ok, _} = PhoenixKitProjects.Extensions.disable(project, "tasks", actor_uuid: nil)
+      assert steps(ctx.user) == MySteps.empty()
+    end
+
     test "nor a block of an archived one", ctx do
       top = running!(ctx)
       {block, _} = subproject!(top, "Block")

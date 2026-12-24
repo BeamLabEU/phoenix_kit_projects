@@ -13,13 +13,13 @@ defmodule PhoenixKitProjects.Integration.OpenStepsTest do
 
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Features, OpenSteps, Projects, QueryCounter}
+  alias PhoenixKitProjects.{Extensions, Features, OpenSteps, Projects, QueryCounter}
   alias PhoenixKitProjects.Schemas.Assignment
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web.GateHints
 
   setup do
-    PhoenixKitProjects.Extensions.Registry.refresh()
+    Extensions.Registry.refresh()
     :ok
   end
 
@@ -134,6 +134,19 @@ defmodule PhoenixKitProjects.Integration.OpenStepsTest do
     assert fresh(ctx.b1).status == "todo"
     assert titles(ctx.root) == ~w(first a1 last)
     assert_as_drawn(ctx)
+  end
+
+  test "no steps of a project whose tasks are switched off" do
+    ctx = plan!()
+    {:ok, _} = Extensions.disable(ctx.a, "tasks", actor_uuid: nil)
+    assert titles(ctx.root) == ~w(first last)
+
+    {:ok, _} = Extensions.disable(ctx.root, "tasks", actor_uuid: nil)
+    assert OpenSteps.by_root([ctx.root.uuid]) == %{}
+    # The other blocks still have their own.
+    close!(ctx.a1)
+    close!(ctx.a2)
+    assert titles(ctx.b) == ~w(b1 c1)
   end
 
   test "a step in progress stays, whatever it waits on, with its status" do
