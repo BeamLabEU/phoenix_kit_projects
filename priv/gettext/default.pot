@@ -11858,3 +11858,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "A condition is met:"
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned to: %{names}"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Nobody is told — nobody but you can be notified."
+msgstr ""

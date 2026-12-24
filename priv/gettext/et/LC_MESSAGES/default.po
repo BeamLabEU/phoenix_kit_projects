@@ -11861,3 +11861,13 @@ msgstr "Tingimus on täidetud"
 #, elixir-autogen, elixir-format
 msgid "A condition is met:"
 msgstr "Tingimus on täidetud:"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned to: %{names}"
+msgstr "Määratud: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Nobody is told — nobody but you can be notified."
+msgstr "Kedagi ei teavitata — peale sinu ei saa kedagi teavitada."

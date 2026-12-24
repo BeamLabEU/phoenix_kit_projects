@@ -34,8 +34,11 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   @names_shown 3
 
-  @typedoc "What stands at a step: the caption, and whether the button is off."
-  @type hint :: %{text: String.t(), disabled?: boolean()}
+  @typedoc """
+  What stands at a step: the caption, whether the button is off, and where
+  the rows the strict order waits on are (`nil`: it does not hold the step).
+  """
+  @type hint :: %{text: String.t(), disabled?: boolean(), order: :here | :elsewhere | nil}
 
   @typedoc """
   `rows`: `%{row_uuid => %{"in_progress" => hint, "done" => hint}}`, only the
@@ -75,6 +78,17 @@ defmodule PhoenixKitProjects.Web.GateHints do
       empty()
     end
   end
+
+  @doc """
+  The status a row's badge reads, from the row's hints: a `todo` task the
+  strict order holds reads as waiting. Display only.
+  """
+  @spec shown_status(%{optional(String.t()) => hint()}, String.t()) :: String.t()
+  def shown_status(hints, "todo") do
+    if Enum.any?(hints, fn {_step, hint} -> hint.order end), do: "waiting", else: "todo"
+  end
+
+  def shown_status(_hints, status), do: status
 
   # ── The reasons ─────────────────────────────────────────────────────
 
@@ -141,7 +155,18 @@ defmodule PhoenixKitProjects.Web.GateHints do
   defp reason_id(%{kind: kind, uuid: uuid}), do: {kind, uuid}
 
   defp hint(reasons, %Project{uuid: project_uuid}, open),
-    do: %{text: caption(reasons, open), disabled?: Enum.any?(reasons, &own?(&1, project_uuid))}
+    do: %{
+      text: caption(reasons, open),
+      disabled?: Enum.any?(reasons, &own?(&1, project_uuid)),
+      order: order_at(reasons, project_uuid)
+    }
+
+  defp order_at(reasons, project_uuid) do
+    case for %{kind: :order} = r <- reasons, do: r.project_uuid do
+      [] -> nil
+      uuids -> if project_uuid in uuids, do: :here, else: :elsewhere
+    end
+  end
 
   # A condition of the row, or a row of this project: what this project's
   # own changes would lift. A row of another project is lifted there.

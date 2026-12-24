@@ -1936,6 +1936,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       can_assign: Authz.can?(scope, project, :assign_tasks),
       done_keys: done,
       done_defaults: done,
+      next_on: Map.new(rows, &{&1.uuid, next_on(&1, project, actor)}),
       row_keys: row_defaults,
       row_defaults: row_defaults,
       tags: %{}
@@ -1962,6 +1963,52 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> Enum.map(&{"person", &1.uuid})
     |> Enum.uniq()
   end
+
+  # Who a next task is on, for the dialog to name: their names, and whether
+  # anyone but the person closing can be told. A block with nobody on its own
+  # row: whoever is on the steps that open first in it.
+  defp next_on(row, project, actor) do
+    keys =
+      case row |> assignee_holder() |> AssigneeSet.keys() do
+        [] when is_binary(row.child_project_uuid) ->
+          row.child_project_uuid
+          |> Handoffs.first_steps()
+          |> Enum.flat_map(& &1.assignee_keys)
+          |> Enum.uniq()
+
+        keys ->
+          keys
+      end
+
+    %{
+      names: keys |> Enum.map(&People.key_name/1) |> Enum.reject(&is_nil/1) |> Enum.join(", "),
+      others?:
+        keys
+        |> Members.assignee_reach(project)
+        |> Enum.any?(&(&1.status in [:ok, :cannot_open] and &1.user_uuid != actor))
+    }
+  end
+
+  # Said under a next task with nobody picked to be told: why, unless the
+  # viewer took everyone off.
+  defp nobody_told(next_up, %{uuid: uuid, child_project_uuid: nil}) do
+    picked = Map.get(next_up.row_keys, uuid, [])
+
+    case next_up.next_on[uuid] do
+      %{names: ""} when picked == [] ->
+        gettext("Nobody is told — nobody is on it.")
+
+      # Nobody added by hand, and none of who is on it can be told.
+      %{others?: false} ->
+        if picked -- Map.get(next_up.row_defaults, uuid, []) == [],
+          do: gettext("Nobody is told — nobody but you can be notified.")
+
+      _ ->
+        nil
+    end
+  end
+
+  defp nobody_told(_next_up, _block), do: nil
 
   # Who is who, and why they are in the list (the boss, 2026-11-18, item
   # 22): tags on each chip, several where they apply. Read when the dialog
@@ -3664,7 +3711,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp row_status(%{is_template: true} = assigns), do: ~H""
 
   defp row_status(assigns) do
-    assigns = assign(assigns, shown: assigns.shown || assigns.a.status)
+    assigns =
+      assign(assigns,
+        shown: assigns.shown || GateHints.shown_status(assigns.hints, assigns.a.status)
+      )
 
     ~H"""
     <%= if offers_moves?(@floor_moves, @movable, @a) and
@@ -3725,7 +3775,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           do: AssignmentStatusBadge.action_label(:start),
           else: AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(@a))}
       </button>
-      <.skip_button a={@a} id={"row-skip-#{@a.uuid}"} class="max-sm:min-h-11 max-sm:px-4" />
+      <.skip_button
+        a={@a}
+        id={"row-skip-#{@a.uuid}"}
+        class="max-sm:min-h-11 max-sm:px-4"
+        hints={@hints}
+      />
       <span
         :if={@hint}
         id={"row-step-hint-#{@a.uuid}"}
@@ -3740,17 +3795,27 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:a, :map, required: true)
   attr(:id, :string, required: true)
   attr(:class, :string, default: nil)
+  attr(:hints, :map, default: %{})
 
-  # The way past an optional step: beside Start / Done, on an open row.
+  # The way past an optional step: beside Start / Done, on an open row. Off,
+  # as Start is, while a row of this project holds the task; a condition alone
+  # does not stop it.
   defp skip_button(assigns) do
+    assigns = assign(assigns, held: Enum.find(Map.values(assigns.hints), &(&1.order == :here)))
+
     ~H"""
     <button
       :if={@a.optional and @a.status != "done" and not Assignment.subproject?(@a)}
       type="button"
       id={@id}
       class={["btn btn-ghost btn-xs shrink-0", @class]}
+      disabled={@held != nil}
+      title={@held && @held.text}
       {ConfirmAction.ask("skip_task",
-        title: gettext("Mark “%{task}” as not needed?", task: Assignment.label(@a)),
+        title:
+          gettext("Mark “%{task}” as not needed?",
+            task: Assignment.label(@a, L10n.current_content_lang())
+          ),
         confirm: AssignmentStatusBadge.action_label(:skip),
         uuid: @a.uuid
       )}
@@ -9462,7 +9527,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           </button>
                         <% true -> %>
                       <% end %>
-                      <.skip_button :if={offers_moves?(@floor_moves, @movable, a)} a={a} id={"board-skip-#{a.uuid}"} />
+                      <.skip_button
+                        :if={offers_moves?(@floor_moves, @movable, a)}
+                        a={a}
+                        id={"board-skip-#{a.uuid}"}
+                        hints={gate_row(@gate_hints, a)}
+                      />
                     </div>
                   </div>
                 </div>
@@ -9719,7 +9789,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <%!-- Reopen asks why. --%>
       <% reopening = @reopen_uuid && @reopen_task %>
       <.modal :if={reopening} show on_close="close_reopen" id={"project-reopen-#{@project.uuid}"} max_width="md" close_guard={:input}>
-        <:title>{gettext("Reopen “%{task}”", task: Assignment.label(reopening))}</:title>
+        <:title>
+          {gettext("Reopen “%{task}”",
+            task: Assignment.label(reopening, L10n.current_content_lang())
+          )}
+        </:title>
         <.form for={%{}} id={"reopen-form-#{@project.uuid}"} phx-submit="reopen" class="flex flex-col gap-3">
           <input type="hidden" name="uuid" value={reopening.uuid} />
           <input type="hidden" name="to" value={@reopen_to} />
@@ -9851,6 +9925,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               </button>
             </div>
 
+            <p
+              :if={get_in(@next_up.next_on, [a.uuid, :names]) not in [nil, ""]}
+              id={"next-up-on-#{a.uuid}"}
+              class="text-xs text-base-content/70 [overflow-wrap:anywhere]"
+            >
+              {gettext("Assigned to: %{names}", names: @next_up.next_on[a.uuid].names)}
+            </p>
+
             <%= if release? do %>
               <%!-- Who is told: the task's people to start with, every one
                    of them shown and tagged (who is who, and why); a person
@@ -9871,12 +9953,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 me_label={nil}
               />
               <%!-- A block's own row may be empty while its first steps are not. --%>
-              <p
-                :if={is_nil(a.child_project_uuid) and Map.get(@next_up.row_keys, a.uuid, []) == []}
-                class="text-xs text-warning flex items-center gap-1"
-              >
+              <% nobody = nobody_told(@next_up, a) %>
+              <p :if={nobody} class="text-xs text-warning flex items-center gap-1">
                 <.icon name="hero-bell-slash" class="w-3.5 h-3.5" />
-                {gettext("Nobody is told — nobody is on it.")}
+                {nobody}
               </p>
             <% else %>
               <%= if passing? do %>

@@ -11861,3 +11861,13 @@ msgstr "Eine Bedingung ist erfüllt"
 #, elixir-autogen, elixir-format
 msgid "A condition is met:"
 msgstr "Eine Bedingung ist erfüllt:"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned to: %{names}"
+msgstr "Zugewiesen an: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Nobody is told — nobody but you can be notified."
+msgstr "Niemand wird informiert — außer Ihnen kann niemand benachrichtigt werden."

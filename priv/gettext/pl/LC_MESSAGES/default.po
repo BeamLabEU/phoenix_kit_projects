@@ -11925,3 +11925,13 @@ msgstr "Warunek spełniony"
 #, elixir-autogen, elixir-format
 msgid "A condition is met:"
 msgstr "Warunek spełniony:"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned to: %{names}"
+msgstr "Przypisane do: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Nobody is told — nobody but you can be notified."
+msgstr "Nikt nie zostanie powiadomiony — poza Tobą nikogo nie można powiadomić."

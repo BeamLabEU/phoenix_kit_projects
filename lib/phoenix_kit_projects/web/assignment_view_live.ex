@@ -240,13 +240,17 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   # What holds the task's start and close back, said in advance in the status
   # menu: only this task's, and only where the menu is drawn (the host runs
   # the step and the viewer may move the task).
-  defp step_hints(socket, project, fx, rows, a, scope) do
+  defp row_hints(project, rows, a, scope),
+    do:
+      project
+      |> GateHints.build(rows, scope, only: a.uuid)
+      |> Map.fetch!(:rows)
+      |> Map.get(a.uuid, %{})
+
+  # Said in the status menu only where the menu is drawn.
+  defp step_hints(socket, project, fx, hints, a, scope) do
     if socket.assigns[:step_intents?] == true and may_step?(fx, project, scope, a),
-      do:
-        project
-        |> GateHints.build(rows, scope, only: a.uuid)
-        |> Map.fetch!(:rows)
-        |> Map.get(a.uuid, %{}),
+      do: hints,
       else: %{}
   end
 
@@ -262,9 +266,11 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       if project.is_template, do: [], else: Attachments.list_task_files(a.uuid, inline: false)
 
     checks = Checks.list(a.uuid)
+    hints = row_hints(project, rows, a, scope)
 
     assign(socket,
-      gate_hints: step_hints(socket, project, fx, rows, a, scope),
+      gate_hints: step_hints(socket, project, fx, hints, a, scope),
+      shown_status: GateHints.shown_status(hints, a.status),
       step_refusal: kept_refusal(socket.assigns[:step_refusal], a),
       # A refused tick, said in the window (it draws no flash); a reload
       # (the task changed, a tick written) is a new look: it goes.
@@ -898,8 +904,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
             <%!-- The status as a row of the details, a press away from the
                  others (the boss, 2026-11-02); no "Mark done" button. --%>
             <dt :if={not @project.is_template} class="text-base-content/60">{gettext("Status")}</dt>
-            <dd :if={not @project.is_template} class="flex flex-wrap items-center gap-2 min-w-0 pr-16">
+            <dd :if={not @project.is_template} data-view-status class="flex flex-wrap items-center gap-2 min-w-0 pr-16">
               <.view_status
+                shown={@shown_status}
                 assignment={@assignment}
                 fx={@fx}
                 can_step?={@can_step? and @step_intents?}
@@ -1191,6 +1198,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   # `%{status => hint}` (`Web.GateHints`): a step held back says why, and is
   # off when this project holds it.
   attr(:hints, :map, default: %{})
+  # The status the badge reads (`GateHints.shown_status/2`).
+  attr(:shown, :string, required: true)
 
   # The status; where the page under the drawer runs steps, a press opens
   # the statuses, each run as that step there (its dialogs included).
@@ -1205,7 +1214,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp view_status(assigns) do
     ~H"""
-    <.assignment_status_badge status={@assignment.status} skipped={@assignment.skipped} subproject={Assignment.subproject?(@assignment)} />
+    <.assignment_status_badge status={@shown} skipped={@assignment.skipped} subproject={Assignment.subproject?(@assignment)} />
     """
   end
 
@@ -1219,7 +1228,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         class="list-none cursor-pointer [&::-webkit-details-marker]:hidden"
         title={pgettext("task action", "Change status")}
       >
-        <.assignment_status_badge status={@assignment.status} skipped={@assignment.skipped} subproject={Assignment.subproject?(@assignment)} />
+        <.assignment_status_badge status={@shown} skipped={@assignment.skipped} subproject={Assignment.subproject?(@assignment)} />
       </summary>
       <ul class="dropdown-content z-30 mt-1 min-w-[11rem] rounded-box bg-base-100 border border-base-200 shadow-xl p-1">
         <li :for={status <- AssignmentStatusBadge.choices(@assignment, @fx)} role="none">

@@ -11925,3 +11925,13 @@ msgstr "Условие выполнено"
 #, elixir-autogen, elixir-format
 msgid "A condition is met:"
 msgstr "Условие выполнено:"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned to: %{names}"
+msgstr "Назначено: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Nobody is told — nobody but you can be notified."
+msgstr "Никому не сообщат — кроме вас, уведомить некого."

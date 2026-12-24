@@ -215,6 +215,32 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   @doc """
+  The open steps of the block `project_uuid` that open first: those nothing
+  stands before, a block among them with nobody on its own row read the same
+  way. Their `assignee_keys` say who is next.
+  """
+  @spec first_steps(binary()) :: [map()]
+  def first_steps(project_uuid), do: first_steps(project_uuid, 0)
+
+  defp first_steps(_project_uuid, depth) when depth > @max_depth, do: []
+
+  defp first_steps(project_uuid, depth) do
+    shape = load(project_uuid)
+
+    shape.rows
+    |> Map.values()
+    |> Enum.filter(&(&1.status != "done" and clear?(&1.uuid, shape, 0)))
+    |> Enum.sort_by(& &1.position)
+    |> Enum.flat_map(fn
+      %{child_project_uuid: child, assignee_keys: []} when is_binary(child) ->
+        first_steps(child, depth + 1)
+
+      row ->
+        [row]
+    end)
+  end
+
+  @doc """
   The system met conditions of the task `row` that it had answered "no" to
   (`met`, for the notice's line). Its people are told when the task is open,
   its turn has come and nothing holds its next move — a waiting step is not

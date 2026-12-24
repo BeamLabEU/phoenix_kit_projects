@@ -11861,3 +11861,13 @@ msgstr "Se ha cumplido una condición"
 #, elixir-autogen, elixir-format
 msgid "A condition is met:"
 msgstr "Se ha cumplido una condición:"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned to: %{names}"
+msgstr "Asignado a: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Nobody is told — nobody but you can be notified."
+msgstr "No se avisa a nadie: nadie salvo usted puede recibir el aviso."
