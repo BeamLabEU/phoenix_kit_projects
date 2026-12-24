@@ -910,7 +910,6 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
                 can_step?={@can_step? and @step_intents?}
                 hints={@gate_hints}
               />
-              <.edit_button :if={@can_edit?} class="ml-auto" />
               <span
                 :if={@assignment.status == "in_progress" and Enum.any?(@waits_on, &(&1.status != "done"))}
                 class="badge badge-warning badge-sm gap-1"
@@ -918,6 +917,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
                 <.icon name="hero-pause-circle" class="w-3.5 h-3.5" />
                 {AssignmentStatusBadge.on_hold_label(Assignment.subproject?(@assignment))}
               </span>
+              <.edit_button :if={@can_edit?} class="ml-auto" />
               <p
                 :if={@step_refusal}
                 id={"view-step-refusal-#{@assignment.uuid}"}
