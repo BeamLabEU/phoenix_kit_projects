@@ -8,10 +8,11 @@ defmodule PhoenixKitProjects.Web.EventSliceTest do
 
   use PhoenixKitProjects.LiveCase, async: false
 
+  alias PhoenixKit.Activity.Entry
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{Extensions, Features, Ledger, ProjectEvents, Projects}
   alias PhoenixKitProjects.Schemas.ProjectEvent
-  alias PhoenixKitProjects.Test.Access
+  alias PhoenixKitProjects.Test.{Access, Repo}
   alias PhoenixKitProjects.Web.ProjectEventsLive
 
   setup %{conn: conn} do
@@ -67,8 +68,8 @@ defmodule PhoenixKitProjects.Web.EventSliceTest do
   defp logged?(action, actor_uuid) do
     import Ecto.Query
 
-    PhoenixKitProjects.Test.Repo.exists?(
-      from(e in PhoenixKit.Activity.Entry,
+    Repo.exists?(
+      from(e in Entry,
         where: e.action == ^action and e.actor_uuid == ^actor_uuid
       )
     )
