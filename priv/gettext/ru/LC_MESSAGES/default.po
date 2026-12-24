@@ -11949,7 +11949,7 @@ msgstr "Уже выполнено."
 #: lib/phoenix_kit_projects.ex
 #, elixir-autogen, elixir-format
 msgid "Done without questions, with Undo"
-msgstr "«Выполнено» без вопросов, с отменой"
+msgstr "«Выполнено» сразу, без вопросов, с возможностью отменить"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
@@ -11984,7 +11984,7 @@ msgstr "Выполнено с комментарием…"
 #: lib/phoenix_kit_projects/web/member_projects_live.ex
 #, elixir-autogen, elixir-format
 msgid "My steps"
-msgstr "Мои шаги"
+msgstr "Мои задачи"
 
 #: lib/phoenix_kit_projects/web/member_projects_live.ex
 #, elixir-autogen, elixir-format
