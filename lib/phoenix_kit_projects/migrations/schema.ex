@@ -43,7 +43,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
 
   alias PhoenixKit.Migrations.Postgres.Helpers
 
-  @current_version 32
+  @current_version 33
   @marker_prefix "pkp_schema:"
 
   @doc "Target schema version of the projects module chain."
@@ -141,6 +141,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     v30_holder_assignees(p, prefix)
     v31_checks(p, prefix)
     v32_system_checks(p)
+    v33_optional_steps(p)
     document_creator_project_fk(p, prefix)
 
     execute("COMMENT ON TABLE #{p}phoenix_kit_projects IS '#{@marker_prefix}#{@current_version}'")
@@ -1153,6 +1154,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # table); newest first.
   defp down_task_columns(p, target) do
     [
+      {33, &down_v33/1},
       {32, &down_v32/1},
       {31, &down_v31/1},
       {30, &down_v30/1},
@@ -1396,6 +1398,40 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     ALTER TABLE #{p}phoenix_kit_project_tasks
       ADD COLUMN IF NOT EXISTS checks JSONB NOT NULL DEFAULT '[]'
     """)
+  end
+
+  # V33 — a step that may not be needed. `optional` says the task may be
+  # closed as not needed; `skipped` marks one closed that way (its status is
+  # `done`, so everything that waits on it goes on).
+  defp v33_optional_steps(p) do
+    execute("""
+    ALTER TABLE #{p}phoenix_kit_project_assignments
+      ADD COLUMN IF NOT EXISTS optional BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS skipped BOOLEAN NOT NULL DEFAULT false
+    """)
+  end
+
+  # Down refuses while a row is skipped: without the mark it would read as
+  # work that was done (the same rule as V31's).
+  defp down_v33(p) do
+    t = "#{p}phoenix_kit_project_assignments"
+
+    execute("""
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('#{t}') AND attname = 'skipped' AND NOT attisdropped
+      ) THEN
+        IF EXISTS (SELECT 1 FROM #{t} WHERE skipped) THEN
+          RAISE EXCEPTION 'phoenix_kit_projects V33 down: some tasks are marked as not needed; reopen them first';
+        END IF;
+      END IF;
+    END $$;
+    """)
+
+    execute("ALTER TABLE IF EXISTS #{t} DROP COLUMN IF EXISTS skipped")
+    execute("ALTER TABLE IF EXISTS #{t} DROP COLUMN IF EXISTS optional")
   end
 
   # V32 — a condition can be answered by the system.

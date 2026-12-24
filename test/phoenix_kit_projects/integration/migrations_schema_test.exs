@@ -736,4 +736,74 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
       assert [["text", "NO", "'manual'::text"]] = column("mode")
     end
   end
+
+  # V33: a step that may not be needed.
+  describe "V33 (optional and skipped steps)" do
+    defmodule UpV33 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.up(prefix: "public")
+      def down, do: :ok
+    end
+
+    defmodule DownV33 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.down(prefix: "public", version: 32)
+      def down, do: :ok
+    end
+
+    defp run33!(module) do
+      version = System.unique_integer([:positive]) + 33_000_000
+      Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
+    end
+
+    defp step_columns do
+      TestRepo.query!("""
+      SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
+      WHERE table_name = 'phoenix_kit_project_assignments' AND column_name IN ('optional', 'skipped')
+      ORDER BY column_name
+      """).rows
+    end
+
+    defp skip_row!(uuid) do
+      TestRepo.query!(
+        "UPDATE phoenix_kit_project_assignments SET skipped = true WHERE uuid = $1",
+        [
+          Ecto.UUID.dump!(uuid)
+        ]
+      )
+    end
+
+    @columns [
+      ["optional", "boolean", "NO", "false"],
+      ["skipped", "boolean", "NO", "false"]
+    ]
+
+    test "the chain is at V33 and both columns default to false" do
+      assert Schema.current_version() >= 33
+      assert step_columns() == @columns
+      run33!(UpV33)
+      assert step_columns() == @columns
+    end
+
+    test "down drops them and up brings them back" do
+      run33!(DownV33)
+      assert step_columns() == []
+      run33!(UpV33)
+      assert step_columns() == @columns
+    end
+
+    test "down refuses while a row is skipped" do
+      skip_row!(task_row().uuid)
+
+      assert_raise Postgrex.Error, ~r/V33 down: some tasks are marked as not needed/, fn ->
+        run33!(DownV33)
+      end
+
+      assert step_columns() == @columns
+    end
+  end
 end

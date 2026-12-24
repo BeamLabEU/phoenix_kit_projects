@@ -139,7 +139,8 @@ defmodule PhoenixKitProjects.Handoffs do
   # step is not released by the block a second time.
   @moved ~w(projects.assignment_made_ready projects.assignment_made_idle
             projects.assignment_ready projects.assignment_started
-            projects.assignment_completed projects.assignment_reopened)
+            projects.assignment_completed projects.assignment_reopened
+            projects.assignment_skipped)
 
   @typedoc """
   A block whose turn has come and is entered when the page's step is over:
@@ -754,19 +755,19 @@ defmodule PhoenixKitProjects.Handoffs do
     changes
     |> Enum.filter(&(&1.to == "done"))
     |> Enum.flat_map(fn %{uuid: uuid} ->
-      after_label = label(shape, uuid)
+      done = after_meta(shape, uuid)
 
       uuid
       |> waiting_on(shape)
       |> Enum.flat_map(fn row ->
         cond do
           ready?(row, shape) ->
-            [{row, %{"after" => after_label, "after_uuid" => uuid}}]
+            [{row, done}]
 
           # Work already under way that was waiting on this — on hold since
           # it was reopened, or started early: it can go on now.
           row.status == "in_progress" and clear?(row.uuid, shape, 0) ->
-            [{row, %{"after" => after_label, "after_uuid" => uuid, "resume" => true}}]
+            [{row, if(done == %{}, do: done, else: Map.put(done, "resume", true))}]
 
           true ->
             []
@@ -792,9 +793,17 @@ defmodule PhoenixKitProjects.Handoffs do
       case Enum.find(deps, &(&1 in done_now)) ||
              Enum.find(deps, &(get_in(shape.rows, [&1, :status]) == "done")) do
         nil -> {row, %{}}
-        dep -> {row, %{"after" => label(shape, dep), "after_uuid" => dep}}
+        dep -> {row, after_meta(shape, dep)}
       end
     end
+  end
+
+  # What a notice says was done. Of a step skipped as not needed it says
+  # nothing: the plain "can be started" form.
+  defp after_meta(shape, uuid) do
+    if get_in(shape.rows, [uuid, :skipped]),
+      do: %{},
+      else: %{"after" => label(shape, uuid), "after_uuid" => uuid}
   end
 
   # ── On hold ─────────────────────────────────────────────────────────
@@ -912,6 +921,7 @@ defmodule PhoenixKitProjects.Handoffs do
           label: coalesce(t.title, cp.name),
           parent_uuid: a.parent_uuid,
           status: a.status,
+          skipped: a.skipped,
           position: a.position,
           assigned_person_uuid: a.assigned_person_uuid,
           assigned_team_uuid: a.assigned_team_uuid,

@@ -2784,6 +2784,7 @@ defmodule PhoenixKitProjects.Projects do
              "estimated_duration" => a.estimated_duration,
              "estimated_duration_unit" => a.estimated_duration_unit,
              "counts_weekends" => a.counts_weekends,
+             "optional" => a.optional,
              "assignees" => AssigneeSet.keys(a)
            },
            broadcast: false,
@@ -5447,27 +5448,45 @@ defmodule PhoenixKitProjects.Projects do
       )
     )
 
-    {was, child_project_uuid} =
+    {was, child_project_uuid, optional?} =
       repo().one(
         from(x in Assignment,
           where: x.uuid == ^a.uuid,
-          select: {x.status, x.child_project_uuid},
+          select: {x.status, x.child_project_uuid, x.optional},
           lock: "FOR NO KEY UPDATE"
         )
-      ) || {a.status, a.child_project_uuid}
+      ) || {a.status, a.child_project_uuid, a.optional}
 
-    if is_binary(expect) and was != expect do
-      :stale
-    else
-      row = %{uuid: a.uuid, status: was, child_project_uuid: child_project_uuid}
+    row = %{uuid: a.uuid, status: was, child_project_uuid: child_project_uuid}
 
-      # Refused before anything is written (`stamp_started` and the rest of
-      # the changeset's work never run), without a rollback: like `:stale`.
-      case refused(a.project_uuid, row, written_status(cs, was, attrs)) do
-        [] -> update_or_rollback(against_row(cs, was, attrs), was)
-        reasons -> {:refused, reasons}
-      end
+    cond do
+      is_binary(expect) and was != expect ->
+        :stale
+
+      skip?(attrs) and not skippable?(row, optional?, a) ->
+        repo().rollback(
+          Ecto.Changeset.add_error(cs, :skipped, Assignment.not_skippable_message())
+        )
+
+      true ->
+        # Refused before anything is written (`stamp_started` and the rest of
+        # the changeset's work never run), without a rollback: like `:stale`.
+        case refused(a.project_uuid, row, written_status(cs, was, attrs), skip?(attrs)) do
+          [] -> update_or_rollback(against_row(cs, was, attrs), was)
+          reasons -> {:refused, reasons}
+        end
     end
+  end
+
+  defp skip?(attrs) when is_map(attrs), do: fetch_attr(attrs, :skipped) == {:ok, true}
+  defp skip?(_), do: false
+
+  # Of the row as locked: an optional task, still open, with no open task
+  # under it (those would close with it, as done work).
+  defp skippable?(%{status: was, child_project_uuid: child} = row, optional?, a) do
+    optional? and was != "done" and is_nil(child) and
+      PhoenixKitProjects.Outline.would_tick_below(Map.put(row, :project_uuid, a.project_uuid)) ==
+        []
   end
 
   # The status this write leaves the row in: the one the caller names (judged
@@ -5481,11 +5500,13 @@ defmodule PhoenixKitProjects.Projects do
 
   # Only a move forward is judged (`Gate`); a write that changes nothing is
   # not.
-  defp refused(project_uuid, %{status: was} = row, to)
-       when to in ["in_progress", "done"] and was != to,
-       do: Gate.transition_refusals(project_uuid, row, to)
+  defp refused(project_uuid, %{status: was} = row, to, skip?)
+       when to in ["in_progress", "done"] and was != to do
+    reasons = Gate.transition_refusals(project_uuid, row, to)
+    if skip?, do: Enum.filter(reasons, &(&1.kind == :order)), else: reasons
+  end
 
-  defp refused(_project_uuid, _row, _to), do: []
+  defp refused(_project_uuid, _row, _to, _skip?), do: []
 
   # Judged against the row as locked, not the caller's struct: when the
   # status the caller names differs from the row's, the status and the
@@ -5497,7 +5518,10 @@ defmodule PhoenixKitProjects.Projects do
     target = Ecto.Changeset.get_field(cs, :status)
 
     if names_status?(attrs) and target != was do
-      cs |> Ecto.Changeset.force_change(:status, target) |> force_completion_stamps(attrs)
+      cs
+      |> Ecto.Changeset.force_change(:status, target)
+      |> Ecto.Changeset.force_change(:skipped, skip?(attrs))
+      |> force_completion_stamps(attrs)
     else
       cs
     end
@@ -5522,6 +5546,10 @@ defmodule PhoenixKitProjects.Projects do
 
   defp broadcast_status_changed(%Assignment{status: to} = updated, from, cause) when from != to do
     change = %{uuid: updated.uuid, project_uuid: updated.project_uuid, from: from, to: to}
+
+    change =
+      if to == "done" and updated.skipped, do: Map.put(change, :skipped, true), else: change
+
     ProjectsPubSub.broadcast_assignment(:assignment_status_changed, change)
     PhoenixKitProjects.Handoffs.status_changed(change, cause)
   end
@@ -5884,12 +5912,17 @@ defmodule PhoenixKitProjects.Projects do
   it waits on is open: `{:error, {:refused, reasons}}` (`Gate`), nothing
   written, and `refusal_text/2` says it. Closing a task judges the open
   tasks under it too: they close with it.
+
+  `status: "done"` with `skipped: true` marks an `optional` task as not
+  needed: the order is asked, the conditions are not. Refused (a changeset)
+  for any other row, a done one, or one with open tasks under it.
   """
   @spec update_assignment_status(Assignment.t(), map(), keyword()) ::
           {:ok, Assignment.t()}
           | {:error, Ecto.Changeset.t() | :stale | {:refused, [Gate.reason()]}}
   def update_assignment_status(%Assignment{} = a, attrs, opts \\ []) do
-    ask_system(a, Assignment.status_changeset(a, attrs))
+    # A step marked as not needed is not judged on its conditions.
+    unless skip?(attrs), do: ask_system(a, Assignment.status_changeset(a, attrs))
 
     PhoenixKitProjects.Handoffs.batch(fn -> do_update_assignment_status(a, attrs, opts) end)
   end

@@ -763,7 +763,7 @@ browsing the public portal is a visitor.
   `metadata.via = "api"`, `metadata.api_key` and `metadata.api_key_name`, with the
   key's minter as `actor_uuid`.
 - `projects.task_dependency_added/removed`, `projects.dependency_added/removed`
-- `projects.assignment_created/updated/started/completed/reopened/removed`
+- `projects.assignment_created/updated/started/completed/reopened/removed/skipped`
 - `projects.assignment_made_ready` / `projects.assignment_made_idle` (a person moved a
   task between `waiting` and `todo`), `projects.assignment_ready` (the
   notice that a task can start, written by `Handoffs`)

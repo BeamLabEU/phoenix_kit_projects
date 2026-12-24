@@ -51,6 +51,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     Labels,
     LibrarySearch,
     MoveLock,
+    Order,
     Outline,
     Paths,
     Projects,
@@ -630,10 +631,15 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   defp assign_fx(socket) do
     case socket.assigns[:project] do
       %Project{uuid: uuid} = project when is_binary(uuid) ->
-        assign(socket, fx: Features.gates(project), strict_new?: strict_new?(socket, uuid))
+        assign(socket,
+          fx: Features.gates(project),
+          strict_new?: strict_new?(socket, uuid),
+          # "May not be needed" is offered where the strict order acts.
+          order?: Order.enabled?(uuid)
+        )
 
       _ ->
-        assign(socket, fx: Features.default_gates(), strict_new?: false)
+        assign(socket, fx: Features.default_gates(), strict_new?: false, order?: false)
     end
   end
 
@@ -4877,6 +4883,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     |> own_task_uuid(socket)
     |> own_assignees(socket)
     |> settable_status(socket)
+    |> then(fn a -> if socket.assigns[:order?], do: a, else: Map.delete(a, "optional") end)
   end
 
   # The assignees are the picker's own list (`assignee_selected`, each one
@@ -5880,6 +5887,13 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
           <div :if={@fx.priorities} class="w-full sm:w-48">
             <.select field={@form[:priority]} label={gettext("Priority")} options={priority_options()} />
           </div>
+
+          <.checkbox
+            :if={@kind == "task" and @order?}
+            field={@form[:optional]}
+            label={gettext("May not be needed")}
+            class="checkbox-primary checkbox-sm"
+          />
 
           <.checkbox
             :if={

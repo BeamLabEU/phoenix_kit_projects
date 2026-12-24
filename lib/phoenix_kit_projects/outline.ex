@@ -483,6 +483,7 @@ defmodule PhoenixKitProjects.Outline do
         status: "in_progress",
         completed_at: nil,
         completed_by_uuid: nil,
+        skipped: false,
         updated_at: now()
       ]
     )

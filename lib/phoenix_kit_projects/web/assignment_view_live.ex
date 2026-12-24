@@ -1205,7 +1205,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp view_status(assigns) do
     ~H"""
-    <.assignment_status_badge status={@assignment.status} subproject={Assignment.subproject?(@assignment)} />
+    <.assignment_status_badge status={@assignment.status} skipped={@assignment.skipped} subproject={Assignment.subproject?(@assignment)} />
     """
   end
 
@@ -1219,7 +1219,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         class="list-none cursor-pointer [&::-webkit-details-marker]:hidden"
         title={pgettext("task action", "Change status")}
       >
-        <.assignment_status_badge status={@assignment.status} subproject={Assignment.subproject?(@assignment)} />
+        <.assignment_status_badge status={@assignment.status} skipped={@assignment.skipped} subproject={Assignment.subproject?(@assignment)} />
       </summary>
       <ul class="dropdown-content z-30 mt-1 min-w-[11rem] rounded-box bg-base-100 border border-base-200 shadow-xl p-1">
         <li :for={status <- AssignmentStatusBadge.choices(@assignment, @fx)} role="none">
@@ -1279,7 +1279,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       <span :if={@title} class="text-sm text-base-content/70">{@title}</span>
       <ul class="flex flex-col divide-y divide-base-200 rounded-box border border-base-200">
         <li :for={row <- @rows} class="flex items-center gap-2 px-3 hover:bg-base-200/60">
-          <.assignment_status_badge status={row.status} class="shrink-0" />
+          <.assignment_status_badge status={row.status} skipped={row.skipped} class="shrink-0" />
           <.ref_chip ref={Refs.task_ref(@project.key, row.number)} />
           <button
             type="button"

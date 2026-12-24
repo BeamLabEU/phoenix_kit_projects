@@ -1572,7 +1572,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             resource_uuid: a.uuid,
             # The assignee is the affected user — with it, core's bridge
             # delivers "your task was completed/reopened/…" (Step 7).
-            target_uuid: Activity.assignee_target_uuid(a),
+            target_uuid:
+              Keyword.get_lazy(opts, :target_uuid, fn -> Activity.assignee_target_uuid(a) end),
             metadata: Keyword.get(opts, :metadata, %{})
           )
         end)
@@ -3599,7 +3600,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <.card_pop id={"row-status-pop-#{@a.uuid}"} title={pgettext("task action", "Change status")}>
         <:trigger>
           <span class="inline-flex items-center justify-center max-sm:min-h-11 max-sm:min-w-11">
-            <.assignment_status_badge status={@shown} subproject={Assignment.subproject?(@a)} />
+            <.assignment_status_badge status={@shown} skipped={@a.skipped} subproject={Assignment.subproject?(@a)} />
           </span>
         </:trigger>
         <ul class="min-w-[11rem] p-1" role="menu">
@@ -3607,7 +3608,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         </ul>
       </.card_pop>
     <% else %>
-      <.assignment_status_badge status={@shown} subproject={Assignment.subproject?(@a)} />
+      <.assignment_status_badge status={@shown} skipped={@a.skipped} subproject={Assignment.subproject?(@a)} />
     <% end %>
     """
   end
@@ -3651,6 +3652,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           do: AssignmentStatusBadge.action_label(:start),
           else: AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(@a))}
       </button>
+      <.skip_button a={@a} id={"row-skip-#{@a.uuid}"} class="max-sm:min-h-11 max-sm:px-4" />
       <span
         :if={@hint}
         id={"row-step-hint-#{@a.uuid}"}
@@ -3659,6 +3661,29 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {@hint.text}
       </span>
     <% end %>
+    """
+  end
+
+  attr(:a, :map, required: true)
+  attr(:id, :string, required: true)
+  attr(:class, :string, default: nil)
+
+  # The way past an optional step: beside Start / Done, on an open row.
+  defp skip_button(assigns) do
+    ~H"""
+    <button
+      :if={@a.optional and @a.status != "done" and not Assignment.subproject?(@a)}
+      type="button"
+      id={@id}
+      class={["btn btn-ghost btn-xs shrink-0", @class]}
+      {ConfirmAction.ask("skip_task",
+        title: gettext("Mark “%{task}” as not needed?", task: Assignment.label(@a)),
+        confirm: AssignmentStatusBadge.action_label(:skip),
+        uuid: @a.uuid
+      )}
+    >
+      {AssignmentStatusBadge.action_label(:skip)}
+    </button>
     """
   end
 
@@ -4364,6 +4389,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     "untick_check" => :tasks,
     "clear_system_tick" => :tasks,
     "complete" => :tasks,
+    "skip_task" => :tasks,
     "next_up_confirm" => :tasks,
     "make_ready" => :tasks,
     "ask_ready" => :tasks,
@@ -4427,6 +4453,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     "untick_check" => :update_status,
     "clear_system_tick" => :update_status,
     "complete" => :update_status,
+    "skip_task" => :update_status,
     "next_up_confirm" => :update_status,
     "make_ready" => :update_status,
     "ask_ready" => :update_status,
@@ -4474,7 +4501,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # their own task even when the floor is higher. Resolving the record
   # here (rather than passing nil) is what keeps "assignees can update
   # their own status" true through the interceptor.
-  @record_param_events ~w(set_status tick_check untick_check clear_system_tick complete next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
+  @record_param_events ~w(set_status tick_check untick_check clear_system_tick complete skip_task next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
                           update_progress toggle_tracking remove_assignment save_duration save_deadline
                           detach_subproject)
 
@@ -4559,7 +4586,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          params,
          ~w(archive_project remove_assignment review_submission detach_subproject complete
             make_subproject make_task outline_purge generate_invoice remove_dependency
-            toggle_tracking)
+            toggle_tracking skip_task)
        )}
 
   def handle_event("confirm_action_cancel", _params, socket),
@@ -5267,6 +5294,31 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
       a ->
         complete_or_ask(socket, a, params)
+    end
+  end
+
+  # "Not needed" on an optional step, confirmed. The write refuses what may
+  # not be skipped. No target user: the assignee is sent no notification.
+  defp gated_handle_event("skip_task", %{"uuid" => uuid}, socket) do
+    case scoped_assignment(socket, uuid) do
+      nil ->
+        {:noreply, socket}
+
+      a ->
+        attrs = %{
+          status: "done",
+          skipped: true,
+          progress_pct: 100,
+          completed_by_uuid: Activity.actor_uuid(socket),
+          completed_at: DateTime.utc_now()
+        }
+
+        socket
+        |> update_assignment_with_activity(a, attrs, "projects.assignment_skipped",
+          target_uuid: nil,
+          metadata: %{"task" => Assignment.label(a), "project" => socket.assigns.project.name}
+        )
+        |> maybe_sync_and_reload()
     end
   end
 
@@ -9359,6 +9411,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           </button>
                         <% true -> %>
                       <% end %>
+                      <.skip_button :if={offers_moves?(@floor_moves, @movable, a)} a={a} id={"board-skip-#{a.uuid}"} />
                     </div>
                   </div>
                 </div>

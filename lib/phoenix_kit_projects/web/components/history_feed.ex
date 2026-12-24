@@ -183,6 +183,9 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
 
   defp compact_activity("projects.assignment_completed", _), do: gettext("finished")
 
+  defp compact_activity("projects.assignment_skipped", _),
+    do: gettext("marked it as not needed")
+
   # A line that agrees with its item says which kind it is (ru "Открыта" for
   # a task, "Открыт" for a sub-project): the two share every other line.
   defp compact_activity("projects.assignment_reopened", %{auto: true} = e),
@@ -385,6 +388,8 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
     do: gettext("Everything under it is done:")
 
   defp activity_sentence("projects.assignment_completed", _), do: gettext("finished")
+
+  defp activity_sentence("projects.assignment_skipped", _), do: gettext("marked as not needed:")
 
   defp activity_sentence("projects.assignment_reopened", %{auto: true} = e),
     do:
@@ -733,6 +738,7 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp icon_for(%{kind: :note}), do: "hero-document-text"
   defp icon_for(%{kind: :time}), do: "hero-clock"
   defp icon_for(%{action: "projects.assignment_completed"}), do: "hero-check"
+  defp icon_for(%{action: "projects.assignment_skipped"}), do: "hero-forward"
   defp icon_for(%{action: "projects.assignment_reopened"}), do: "hero-arrow-uturn-left"
   defp icon_for(%{action: "projects.assignment_started"}), do: "hero-play"
   defp icon_for(%{action: "projects.assignment_ready"}), do: "hero-arrow-right"

@@ -3552,6 +3552,20 @@ defmodule PhoenixKitProjects.ExpectedSchema do
         backfill: nil
       },
       %{
+        id: "column:phoenix_kit_project_assignments.optional",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{table: "phoenix_kit_project_assignments", column: "optional", kind: :column}},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_assignments ADD COLUMN IF NOT EXISTS \"optional\" boolean DEFAULT false NOT NULL",
+        since: 1,
+        class: :column,
+        revisions: [{1, %{default: "false", type: "boolean", pos: 43, not_null: true}}],
+        presence: :required,
+        backfill: :default
+      },
+      %{
         id: "column:phoenix_kit_project_assignments.origin",
         owner: :phoenix_kit_projects,
         check:
@@ -3688,6 +3702,20 @@ defmodule PhoenixKitProjects.ExpectedSchema do
              not_null: true
            }}
         ],
+        presence: :required,
+        backfill: :default
+      },
+      %{
+        id: "column:phoenix_kit_project_assignments.skipped",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{table: "phoenix_kit_project_assignments", column: "skipped", kind: :column}},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_assignments ADD COLUMN IF NOT EXISTS \"skipped\" boolean DEFAULT false NOT NULL",
+        since: 1,
+        class: :column,
+        revisions: [{1, %{default: "false", type: "boolean", pos: 44, not_null: true}}],
         presence: :required,
         backfill: :default
       },

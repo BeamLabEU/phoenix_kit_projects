@@ -103,7 +103,9 @@ defmodule PhoenixKitProjects.TaskConversion do
           |> Ecto.Changeset.change(
             task_uuid: nil,
             child_project_uuid: child.uuid,
-            repeat_rule: nil
+            repeat_rule: nil,
+            # Only a task is skipped: the sub-project's status is its own.
+            skipped: false
           )
           |> Ecto.Changeset.check_constraint(:child_project_uuid,
             name: :phoenix_kit_project_assignments_task_xor_child

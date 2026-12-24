@@ -11809,3 +11809,40 @@ msgstr "L’étape suivante s’ouvre d’elle-même"
 #, elixir-autogen, elixir-format
 msgid "This project is archived. Restore it to change its tasks."
 msgstr "Ce projet est archivé. Restaurez-le pour modifier ses tâches."
+
+#: lib/phoenix_kit_projects/schemas/assignment.ex
+#, elixir-autogen, elixir-format
+msgid "only an optional task that is still open can be marked as not needed"
+msgstr "seule une tâche facultative encore ouverte peut être marquée comme non nécessaire"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Mark “%{task}” as not needed?"
+msgstr "Marquer « %{task} » comme non nécessaire ?"
+
+#: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
+#, elixir-autogen, elixir-format
+msgctxt "task action"
+msgid "Not needed"
+msgstr "Pas nécessaire"
+
+#: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
+#, elixir-autogen, elixir-format
+msgctxt "task status"
+msgid "Not needed"
+msgstr "Pas nécessaire"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "marked it as not needed"
+msgstr "l’a marquée comme non nécessaire"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "marked as not needed:"
+msgstr "a marqué comme non nécessaire :"
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "May not be needed"
+msgstr "Peut ne pas être nécessaire"

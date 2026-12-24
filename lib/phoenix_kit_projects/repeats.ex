@@ -343,6 +343,7 @@ defmodule PhoenixKitProjects.Repeats do
         "estimated_duration" => a.estimated_duration,
         "estimated_duration_unit" => a.estimated_duration_unit,
         "counts_weekends" => a.counts_weekends,
+        "optional" => a.optional,
         # Every assignee comes back with it (V29: several).
         "assignees" => PhoenixKitProjects.AssigneeSet.keys(a),
         "start_date" => shift_date(a.start_date, rule),
