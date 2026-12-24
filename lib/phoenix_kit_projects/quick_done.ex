@@ -178,12 +178,20 @@ defmodule PhoenixKitProjects.QuickDone do
     # In a process of its own: a slow write holds up no other Done, and one
     # that crashes takes none with it.
     %{entry | task: Task.Supervisor.async_nolink(@writers, m, f, a)}
+  catch
+    # No one to run it, as while the task supervisor restarts: this Done fails,
+    # by the same way back, and the others stay held.
+    :exit, _call ->
+      Logger.warning("[Projects.QuickDone] writing a held Done failed: its task did not start")
+      ref = make_ref()
+      send(self(), {ref, :failed})
+      %{entry | task: %{ref: ref}}
   end
 
   defp start_write(entry), do: entry
 
   defp finish(held, ref, outcome) do
-    case Enum.find(held, fn {_uuid, entry} -> match?(%{task: %Task{ref: ^ref}}, entry) end) do
+    case Enum.find(held, fn {_uuid, entry} -> match?(%{task: %{ref: ^ref}}, entry) end) do
       {uuid, entry} ->
         log_unwritten(uuid, outcome)
         announce(entry.user_uuid, %{uuid: uuid, event: :written, outcome: outcome})

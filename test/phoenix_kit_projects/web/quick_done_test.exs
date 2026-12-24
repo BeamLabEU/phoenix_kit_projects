@@ -271,7 +271,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
         put_test_scope(ctx.anon, fake_scope(user_uuid: worker.uuid, roles: [], permissions: []))
 
       {:ok, view, _} = live(conn, "/en/dashboard/projects?open=#{ctx.root.uuid}")
-      [host] = live_children(view)
+      host = find_live_child(view, "member-project-host-#{ctx.root.uuid}")
       [show] = live_children(host)
       done(show, row)
       assert has_element?(show, held(row))
@@ -801,6 +801,32 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     receive do
       :go_on -> {:refused, "No."}
     end
+  end
+
+  test "a step taken out of the list meanwhile is not closed", ctx do
+    row = step!(ctx.root, "first")
+    done(page(ctx), row)
+    query = from(a in PhoenixKitProjects.Schemas.Assignment, where: a.uuid == ^row.uuid)
+    Repo.update_all(query, set: [review_status: "removed"])
+
+    assert {:ok, :changed} = QuickDone.write_now(row.uuid)
+    assert status(row) == "todo"
+  end
+
+  test "a failure after the step was closed is not said to be a failed write", ctx do
+    row = step!(ctx.root, "first")
+    view = page(ctx)
+    write = {__MODULE__, :close_and_crash, [row, ctx.admin.uuid]}
+    assert :held = QuickDone.hold(row.uuid, ctx.admin.uuid, write)
+
+    ExUnit.CaptureLog.capture_log(fn -> {:ok, :failed} = QuickDone.write_now(row.uuid) end)
+    assert has_element?(view, "#flash-info", "Done.")
+    refute has_element?(view, "#flash-error")
+  end
+
+  def close_and_crash(row, user_uuid) do
+    {:ok, _} = Projects.complete_assignment(row, user_uuid)
+    raise "boom"
   end
 
   # An account with two roles a session switches between; `first` is the one a

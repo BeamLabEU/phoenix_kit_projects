@@ -55,7 +55,18 @@ defmodule PhoenixKitProjects.Web.HeldDone do
 
   def said(_uuid, {:refused, message}, _scope, _user_uuid), do: {:error, message}
   def said(_uuid, :changed, _scope, _user_uuid), do: {:error, changed_text()}
-  def said(_uuid, _failed, _scope, _user_uuid), do: {:error, gettext("Could not update task.")}
+
+  # The write broke off. After the step was closed is not a failed write: the
+  # step is done, only what comes next is not known here.
+  def said(uuid, _failed, _scope, user_uuid) do
+    case Projects.get_assignment(uuid) do
+      %Assignment{status: "done", completed_by_uuid: ^user_uuid} when is_binary(user_uuid) ->
+        {:info, gettext("Done.")}
+
+      _ ->
+        {:error, gettext("Could not update task.")}
+    end
+  end
 
   @doc "What an Undo that came too late says; `nil` when nothing is written and nothing will be."
   @spec too_late_text(binary(), binary() | nil) :: String.t() | nil

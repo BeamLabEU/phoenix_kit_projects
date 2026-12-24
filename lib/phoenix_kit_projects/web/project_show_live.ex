@@ -1970,11 +1970,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   @step_order %{"waiting" => 0, "todo" => 1, "in_progress" => 2}
 
   # A step that moved on (started meanwhile) is closed all the same; one put
-  # back, or moved to another project, is not what was pressed.
+  # back, taken out of the list, or moved to another project, is not what was
+  # pressed.
   defp same_step(%Assignment{status: "done"}, _held), do: :already
 
   defp same_step(a, held) do
-    if a.project_uuid == held.project_uuid and
+    if a.project_uuid == held.project_uuid and a.review_status == "accepted" and
          Map.get(@step_order, a.status, -1) >= Map.get(@step_order, held.status, 0),
        do: :ok,
        else: :changed

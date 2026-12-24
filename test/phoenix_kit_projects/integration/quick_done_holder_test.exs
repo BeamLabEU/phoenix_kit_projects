@@ -73,6 +73,38 @@ defmodule PhoenixKitProjects.Integration.QuickDoneHolderTest do
     assert QuickDone.held_for(ctx.me) == MapSet.new([ctx.task])
   end
 
+  test "with nothing to write it the Done fails alone, and the rest stay held", ctx do
+    another = Ecto.UUID.generate()
+    assert :held = QuickDone.hold(ctx.task, ctx.me, write_of(:lost))
+    assert :held = QuickDone.hold(another, ctx.me, write_of(:fine))
+    holder = Process.whereis(QuickDone)
+
+    log =
+      capture_log(fn ->
+        without_writers(fn ->
+          assert {:ok, :failed} = QuickDone.write_now(ctx.task)
+        end)
+      end)
+
+    assert log =~ "writing a held Done failed"
+    assert_receive {:projects, :quick_done, %{event: :written, outcome: :failed}}
+    assert Process.whereis(QuickDone) == holder
+    assert {:ok, :fine} = QuickDone.write_now(another)
+  end
+
+  # The name taken away, as while the task supervisor restarts.
+  defp without_writers(fun) do
+    name = PhoenixKitProjects.DoneSupervisor
+    pid = Process.whereis(name)
+    Process.unregister(name)
+
+    try do
+      fun.()
+    after
+      Process.register(pid, name)
+    end
+  end
+
   test "a write that crashes is said, and takes no other Done with it", ctx do
     another = Ecto.UUID.generate()
     assert :held = QuickDone.hold(ctx.task, ctx.me, {__MODULE__, :crash, []})
