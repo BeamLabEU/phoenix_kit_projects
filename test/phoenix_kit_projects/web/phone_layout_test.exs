@@ -132,6 +132,28 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
     end
   end
 
+  test "how it stands against its plan has a line of its own on a phone", ctx do
+    long = %{"status" => "todo", "estimated_duration" => 90, "estimated_duration_unit" => "days"}
+    done = task!(ctx.root, "long", [], long)
+    {:ok, _} = Projects.complete_assignment(Projects.get_assignment(done.uuid), ctx.admin.uuid)
+
+    for open <- [&embedded/1, &standalone/1] do
+      view = open.(ctx)
+      assert wide_only?(view, "[data-schedule-mark]")
+      mark = "#project-stands-#{ctx.root.uuid} #project-mark-#{ctx.root.uuid}"
+      assert has_element?(view, "#{mark}.sm\\:hidden[title*='ahead'] .truncate", "ahead")
+    end
+  end
+
+  test "so has that it is archived or completed: the key and the menu keep the first line", ctx do
+    root = Projects.get_project(ctx.root.uuid)
+    {:ok, root} = Projects.archive_project(root)
+    view = embedded(%{ctx | root: root})
+
+    assert wide_only?(view, "#project-head-#{root.uuid} [data-archived]")
+    assert has_element?(view, "#project-stands-#{root.uuid} .sm\\:hidden", "Archived")
+  end
+
   test "tabs and views are one line that scrolls sideways", ctx do
     view = standalone(ctx)
 

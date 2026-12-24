@@ -1537,7 +1537,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              (an order page's embed) the ⋮ wrapped onto a line by itself
              (the walk-through, 2026-10-31). --%>
         <div
-          class="inline-flex items-center gap-1 shrink-0 max-sm:shrink max-sm:min-w-0 max-sm:order-last max-sm:ml-auto max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11"
+          class="inline-flex items-center gap-1 shrink-0 max-sm:shrink max-sm:min-w-11 max-sm:order-last max-sm:ml-auto max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11"
           data-header-end
         >
         <form
@@ -8200,17 +8200,15 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       >
         {ngettext("%{count} open task", "%{count} open tasks", @open_tasks)}
       </span>
-      <%= if @running? && @schedule && @schedule.mark && not @ongoing? do %>
-        <% {color, icon, text} = schedule_mark(@schedule) %>
-        <span
-          class={["badge h-8 px-3 text-sm gap-1 whitespace-nowrap", color]}
-          title={@schedule.expected_pct && gettext("%{actual}% done vs %{expected}% expected", actual: @schedule.actual_pct, expected: @schedule.expected_pct)}
-          data-schedule-mark={@schedule.mark}
-        >
-          <.icon name={icon} class="w-3 h-3" />
-          {text}
-        </span>
-      <% end %>
+      <%!-- On a phone it has a line of its own, under this one. --%>
+      <% mark = plan_mark(@project, @fx, @schedule) %>
+      <.mark_badge
+        :if={mark}
+        mark={mark}
+        class="whitespace-nowrap max-sm:hidden"
+        title={@schedule.expected_pct && gettext("%{actual}% done vs %{expected}% expected", actual: @schedule.actual_pct, expected: @schedule.expected_pct)}
+        data-schedule-mark={@schedule.mark}
+      />
       <%= if @startable? and @can_start? do %>
         <span
           :if={@project.start_mode == "scheduled"}
@@ -8221,10 +8219,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <button
           type="button"
           phx-click="open_start_modal"
-          class="btn btn-success btn-sm gap-1 max-sm:min-h-11"
+          class="btn btn-success btn-sm gap-1 max-sm:min-h-11 max-sm:shrink max-sm:min-w-0"
         >
-          <.icon name="hero-play" class="w-3.5 h-3.5" />
-          {if @project.start_mode == "scheduled", do: gettext("Start now"), else: gettext("Start project")}
+          <.icon name="hero-play" class="w-3.5 h-3.5 shrink-0" />
+          <span class="truncate">{if @project.start_mode == "scheduled", do: gettext("Start now"), else: gettext("Start project")}</span>
         </button>
       <% end %>
     <% end %>
@@ -8272,6 +8270,39 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp schedule_mark(%{mark: :behind, delta_label: delta}),
     do: {"badge-error", "hero-arrow-trending-down", gettext("%{delta} behind", delta: delta)}
+
+  # How a running project stands against its plan. Ongoing work has none.
+  defp plan_mark(project, fx, schedule) do
+    if fx[:lifecycle] == true and project.started_at != nil and is_nil(project.completed_at) and
+         not Project.ongoing?(project) and schedule != nil and schedule.mark != nil,
+       do: schedule_mark(schedule)
+  end
+
+  attr(:mark, :any, required: true)
+  attr(:class, :string, default: nil)
+  attr(:rest, :global)
+
+  defp mark_badge(%{mark: {color, icon, text}} = assigns) do
+    assigns = assign(assigns, color: color, icon: icon, text: text)
+
+    ~H"""
+    <span class={["badge h-8 px-3 text-sm gap-1", @color, @class]} {@rest}>
+      <.icon name={@icon} class="w-3 h-3 shrink-0" />
+      <span class="truncate">{@text}</span>
+    </span>
+    """
+  end
+
+  attr(:class, :string, default: nil)
+  attr(:rest, :global)
+
+  defp archived_badge(assigns) do
+    ~H"""
+    <span class={["badge badge-ghost badge-sm gap-1 shrink-0", @class]} {@rest}>
+      <.icon name="hero-archive-box" class="w-3.5 h-3.5" /> {gettext("Archived")}
+    </span>
+    """
+  end
 
   # The forecast has the colour of the mark, and none without one.
   defp forecast_color(%{mark: nil}), do: nil
@@ -8741,7 +8772,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       >
         {@said}
       </div>
-      <div :if={not @router_mounted? or header_face?(assigns, desc)}>
+      <% mark = not @is_template && plan_mark(@project, @fx, @schedule) %>
+      <div
+        :if={not @router_mounted? or header_face?(assigns, desc) or mark}
+        class={@router_mounted? and not header_face?(assigns, desc) && "sm:hidden"}
+      >
         <div class="flex flex-col gap-2">
           <%!-- Title (embeds only) + lifecycle/status badges. Min-width: 0
                lets the h1 truncate instead of pushing siblings around. --%>
@@ -8755,20 +8790,33 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               </h1>
               <span :if={@is_template} class="badge badge-info badge-sm">{gettext("Template")}</span>
             <% end %>
-            <%!-- On a phone all that follows the name is one line under it, the
-                 menu at its end. --%>
+            <%!-- On a phone the key and the controls are one line under the
+                 name, the menu at its end. --%>
             <div
               id={"project-head-#{@project.uuid}"}
               class="contents max-sm:flex max-sm:flex-nowrap max-sm:items-center max-sm:gap-2 max-sm:w-full max-sm:min-w-0"
             >
             <%!-- Archived is part of the name's line, not a row after the
                  controls (the walk-through, 2026-10-31). --%>
-            <span :if={@project.archived_at} class="badge badge-ghost badge-sm gap-1 shrink-0" data-archived>
-              <.icon name="hero-archive-box" class="w-3.5 h-3.5" /> {gettext("Archived")}
-            </span>
+            <.archived_badge :if={@project.archived_at} class="max-sm:hidden" data-archived />
             <%= if not @router_mounted? do %>
               {header_toolbar(assigns)}
             <% end %>
+            </div>
+            <%!-- A phone's first line has the key and the menu on it always;
+                 how the project stands is said under them. --%>
+            <div
+              id={"project-stands-#{@project.uuid}"}
+              class="contents max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-2 max-sm:w-full max-sm:min-w-0 max-sm:[&:not(:has(*))]:hidden"
+            >
+            <.mark_badge
+              :if={mark}
+              id={"project-mark-#{@project.uuid}"}
+              mark={mark}
+              class="sm:hidden max-w-full min-w-0"
+              title={elem(mark, 2)}
+            />
+            <.archived_badge :if={@project.archived_at} class="sm:hidden" />
             <%= if @project.completed_at do %>
               <span class="badge badge-success badge-sm gap-1 shrink-0">
                 <.icon name="hero-check-circle" class="w-3.5 h-3.5" /> {gettext("Completed")}
