@@ -11843,3 +11843,18 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "May not be needed"
 msgstr ""
+
+#: lib/phoenix_kit_projects/notices.ex
+#, elixir-autogen, elixir-format
+msgid "“%{task}”: “%{condition}” is met"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met:"
+msgstr ""

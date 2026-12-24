@@ -215,6 +215,46 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   @doc """
+  The system met conditions of the task `row` that it had answered "no" to
+  (`met`, for the notice's line). Its people are told when the task is open,
+  its turn has come and nothing holds its next move — a waiting step is not
+  told: it hears "can be started" in its turn.
+  """
+  @spec condition_met(Assignment.t(), [map()]) :: :ok
+  def condition_met(%{uuid: uuid, project_uuid: project_uuid}, met) do
+    shape = load(project_uuid)
+
+    with %{status: status} = row when status in ["todo", "in_progress"] <- shape.rows[uuid],
+         true <- clear?(uuid, shape, 0),
+         [_] <- in_turn(project_uuid, [row]),
+         next = next_move(project_uuid, status),
+         [] <- Gate.transition_refusals(project_uuid, Map.put(row, :uuid, uuid), next),
+         %Assignment{} = a <- Projects.get_assignment(uuid) do
+      Notices.notify("projects.assignment_ready", a,
+        actor_uuid: Actor.get(),
+        recipients: People.assignee_user_uuids(a),
+        metadata: %{"met" => met}
+      )
+    end
+
+    :ok
+  rescue
+    error ->
+      Logger.warning("[Projects] condition notice failed: #{inspect(error.__struct__)}")
+      :ok
+  catch
+    :exit, _ -> :ok
+  end
+
+  defp next_move(project_uuid, "todo") do
+    if PhoenixKitProjects.Features.on?(project_uuid, "in_progress"),
+      do: "in_progress",
+      else: "done"
+  end
+
+  defp next_move(_project_uuid, _status), do: "done"
+
+  @doc """
   The rows `uuids` of `project_uuid` waited on a task that was deleted: those
   whose turn has come go on, the subtasks under them too, as after a Done — a
   waiting step where `turn_passing` acts, a ready block is entered. Nothing
@@ -566,7 +606,9 @@ defmodule PhoenixKitProjects.Handoffs do
   @spec moved_before?(binary()) :: boolean()
   def moved_before?(uuid) do
     from(e in PhoenixKit.Activity.Entry,
-      where: e.resource_type == "assignment" and e.resource_uuid == ^uuid and e.action in @moved
+      where: e.resource_type == "assignment" and e.resource_uuid == ^uuid and e.action in @moved,
+      # A "condition is met" notice lets nothing go.
+      where: fragment("NOT jsonb_exists(coalesce(?, '{}'::jsonb), 'met')", e.metadata)
     )
     |> RepoHelper.repo().exists?()
   end

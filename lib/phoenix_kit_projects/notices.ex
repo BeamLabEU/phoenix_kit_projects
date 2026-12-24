@@ -549,6 +549,21 @@ defmodule PhoenixKitProjects.Notices do
   defp text("projects.assignment_reopened", c),
     do: gettext("%{actor} reopened your task “%{task}”", actor: c.actor, task: c.task)
 
+  defp text("projects.assignment_ready", %{meta: %{"met" => met}} = c) when is_list(met) do
+    # Titled here, in the reader's locale, as the page titles them.
+    titles =
+      Enum.map_join(met, ", ", fn m ->
+        PhoenixKitProjects.Checks.shown_title(%{
+          title: m["title"],
+          mode: m["mode"],
+          check_key: m["check_key"],
+          params: m["params"]
+        })
+      end)
+
+    gettext("“%{task}”: “%{condition}” is met", task: c.task, condition: titles)
+  end
+
   defp text("projects.assignment_ready", %{meta: %{"resume" => true, "more" => n}} = c)
        when is_integer(n) and n > 0 do
     ngettext(

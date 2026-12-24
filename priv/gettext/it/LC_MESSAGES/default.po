@@ -11846,3 +11846,18 @@ msgstr "ha segnato come non necessaria:"
 #, elixir-autogen, elixir-format
 msgid "May not be needed"
 msgstr "Può non essere necessaria"
+
+#: lib/phoenix_kit_projects/notices.ex
+#, elixir-autogen, elixir-format
+msgid "“%{task}”: “%{condition}” is met"
+msgstr "“%{task}”: “%{condition}” è soddisfatta"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met"
+msgstr "Una condizione è soddisfatta"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met:"
+msgstr "Una condizione è soddisfatta:"

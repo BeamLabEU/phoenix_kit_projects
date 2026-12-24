@@ -234,6 +234,9 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
 
   defp compact_activity("projects.assignment_made_task", _), do: gettext("made it a task again")
 
+  defp compact_activity("projects.assignment_ready", %{meta: %{"met" => _}}),
+    do: gettext("A condition is met")
+
   defp compact_activity("projects.assignment_ready", %{meta: %{"resume" => true}}),
     do: gettext("It can go on again")
 
@@ -478,6 +481,9 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
     do: gettext("made a sub-project:")
 
   defp activity_sentence("projects.assignment_made_task", _), do: gettext("made a task again:")
+
+  defp activity_sentence("projects.assignment_ready", %{meta: %{"met" => _}}),
+    do: gettext("A condition is met:")
 
   defp activity_sentence("projects.assignment_ready", %{meta: %{"resume" => true}}),
     do: gettext("Can go on again:")

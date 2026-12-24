@@ -11910,3 +11910,18 @@ msgstr "отметил(а) как ненужную:"
 #, elixir-autogen, elixir-format
 msgid "May not be needed"
 msgstr "Может не понадобиться"
+
+#: lib/phoenix_kit_projects/notices.ex
+#, elixir-autogen, elixir-format
+msgid "“%{task}”: “%{condition}” is met"
+msgstr "«%{task}»: условие «%{condition}» выполнено"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met"
+msgstr "Условие выполнено"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met:"
+msgstr "Условие выполнено:"

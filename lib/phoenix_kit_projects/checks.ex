@@ -1468,6 +1468,7 @@ defmodule PhoenixKitProjects.Checks do
         guarded("history", fn -> log_system(done) end)
         told = ticks ++ if(Keyword.get(opts, :announce, false), do: hints, else: [])
         guarded("pages' news", fn -> tell(told) end)
+        guarded("condition notice", fn -> tell_met(done) end)
 
         %{ticks: uuids(ticks), hints: uuids(hints), failed: []}
 
@@ -1507,6 +1508,29 @@ defmodule PhoenixKitProjects.Checks do
     for row <- Enum.uniq_by(rows, & &1.uuid), do: broadcast(row.uuid, row.project_uuid)
     :ok
   end
+
+  # The conditions the application had answered "no" to and now has met:
+  # one notice per task, however many the answer met.
+  defp tell_met(done) do
+    for({:tick, check, _, row} <- done, said_no?(check), do: {row, check})
+    |> Enum.group_by(&elem(&1, 0).uuid)
+    |> Enum.each(fn {_, [{row, _} | _] = met} ->
+      PhoenixKitProjects.Handoffs.condition_met(row, Enum.map(met, &met_map(elem(&1, 1))))
+    end)
+  end
+
+  # The check as it was before the tick: its last answer.
+  defp said_no?(%{system_hint: hint}),
+    do: hint not in [nil, AssignmentCheck.host_unavailable()]
+
+  # What the notice's line needs to title the condition for its reader.
+  defp met_map(check),
+    do: %{
+      "title" => check.title,
+      "mode" => check.mode,
+      "check_key" => check.check_key,
+      "params" => check.params
+    }
 
   defp answer(%{outcome: outcome} = a), do: %{a | outcome: outcome(outcome)}
 

@@ -11846,3 +11846,18 @@ msgstr "märkis mittevajalikuks:"
 #, elixir-autogen, elixir-format
 msgid "May not be needed"
 msgstr "Võib olla mittevajalik"
+
+#: lib/phoenix_kit_projects/notices.ex
+#, elixir-autogen, elixir-format
+msgid "“%{task}”: “%{condition}” is met"
+msgstr "„%{task}“: „%{condition}“ on täidetud"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met"
+msgstr "Tingimus on täidetud"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met:"
+msgstr "Tingimus on täidetud:"
