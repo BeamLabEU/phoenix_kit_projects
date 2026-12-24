@@ -1,0 +1,183 @@
+defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
+  @moduledoc """
+  Deleting a task where the strict order acts keeps the chain: what waited on
+  it waits on what it waited on, and whose turn has come goes on. Where the
+  strict order is off a delete changes nothing around it.
+  """
+
+  use PhoenixKitProjects.DataCase, async: false
+
+  import Ecto.Query, only: [from: 2]
+  import PhoenixKitProjects.AssigneeFixtures
+
+  alias PhoenixKitProjects.{Features, Projects}
+  alias PhoenixKitProjects.Schemas.{Assignment, Dependency}
+  alias PhoenixKitProjects.Test.Repo
+
+  setup context do
+    PhoenixKitProjects.Extensions.Registry.refresh()
+    project = fixture_project(%{"start_mode" => "immediate"})
+
+    {:ok, project} =
+      Features.set_flags(project, %{
+        "strict_order" => Map.get(context, :strict, true),
+        "turn_passing" => Map.get(context, :passing, true)
+      })
+
+    %{project: project}
+  end
+
+  defp step!(project, title, status \\ "waiting")
+
+  # Completion is not a field a create takes.
+  defp step!(project, title, "done") do
+    {:ok, row} = Projects.complete_assignment(step!(project, title, "todo"), nil)
+    row
+  end
+
+  defp step!(project, title, status), do: task!(project, title, [], %{"status" => status})
+
+  defp after!(row, befores) do
+    for before <- List.wrap(befores),
+        do: {:ok, _} = Projects.add_dependency(row.uuid, before.uuid)
+
+    row
+  end
+
+  defp waits_on(row) do
+    Repo.all(
+      from(d in Dependency, where: d.assignment_uuid == ^row.uuid, select: d.depends_on_uuid)
+    )
+    |> Enum.sort()
+  end
+
+  defp uuids(rows), do: rows |> Enum.map(& &1.uuid) |> Enum.sort()
+  defp status(row), do: Projects.get_assignment(row.uuid).status
+  defp delete!(row), do: {:ok, _} = Projects.delete_assignment(Projects.get_assignment(row.uuid))
+
+  defp under!(row, parent) do
+    from(a in Assignment, where: a.uuid == ^row.uuid)
+    |> Repo.update_all(set: [parent_uuid: parent.uuid])
+
+    row
+  end
+
+  test "what waited on the deleted task waits on what it waited on", %{project: p} do
+    a = step!(p, "a", "todo")
+    x = step!(p, "x", "todo")
+    b = p |> step!("b") |> after!([a, x])
+    # `c` waits on one of them already: no second edge.
+    c = p |> step!("c") |> after!([b, a])
+
+    delete!(b)
+
+    assert waits_on(c) == uuids([a, x])
+    assert status(c) == "waiting"
+  end
+
+  @tag strict: false
+  test "with the strict order off nothing is re-wired or released", %{project: p} do
+    a = step!(p, "a", "done")
+    b = p |> step!("b", "todo") |> after!(a)
+    c = p |> step!("c") |> after!(b)
+
+    delete!(b)
+
+    assert waits_on(c) == []
+    assert status(c) == "waiting"
+  end
+
+  test "the chain is followed through every row the delete takes", %{project: p} do
+    a = step!(p, "a", "todo")
+    parent = step!(p, "parent")
+    s1 = p |> step!("s1") |> under!(parent) |> after!(a)
+    s2 = p |> step!("s2") |> under!(parent) |> after!(s1)
+    c = p |> step!("c") |> after!(s2)
+
+    delete!(parent)
+
+    assert waits_on(c) == uuids([a])
+  end
+
+  test "a dependent whose turn has come goes on", %{project: p} do
+    a = step!(p, "a", "done")
+    b = p |> step!("b", "todo") |> after!(a)
+    c = p |> step!("c") |> after!(b)
+    sub = p |> step!("sub") |> under!(c)
+
+    delete!(b)
+
+    assert status(c) == "todo"
+    assert status(sub) == "todo"
+  end
+
+  @tag passing: false
+  test "without turn passing it waits to be released, as after a Done", %{project: p} do
+    a = step!(p, "a", "done")
+    b = p |> step!("b", "todo") |> after!(a)
+    c = p |> step!("c") |> after!(b)
+
+    delete!(b)
+
+    assert waits_on(c) == uuids([a])
+    assert status(c) == "waiting"
+  end
+
+  test "a sub-project's row keeps the chain too", %{project: p} do
+    a = step!(p, "a", "todo")
+    {_block, link} = subproject!(p, "Block")
+    after!(link, a)
+    tail = p |> step!("tail") |> after!(link)
+
+    delete!(link)
+
+    assert waits_on(tail) == uuids([a])
+    assert status(tail) == "waiting"
+  end
+
+  test "a block whose turn has come is entered", %{project: p} do
+    x = step!(p, "x", "todo")
+    {block, link} = subproject!(p, "Block")
+    inner = step!(block, "inner")
+
+    from(r in Assignment, where: r.uuid == ^link.uuid)
+    |> Repo.update_all(set: [status: "todo"])
+
+    after!(link, x)
+
+    delete!(x)
+
+    assert status(inner) == "todo"
+  end
+
+  test "a sub-project under the deleted task goes with it, the chain stays", %{project: p} do
+    a = step!(p, "a", "done")
+    parent = p |> step!("parent", "todo") |> after!(a)
+    {_block, link} = subproject!(p, "Block")
+    under!(link, parent)
+    c = p |> step!("c") |> after!(parent)
+
+    delete!(parent)
+
+    assert Projects.get_assignment(link.uuid) == nil
+    assert waits_on(c) == uuids([a])
+    assert status(c) == "todo"
+  end
+
+  test "a template is re-wired and nothing is released" do
+    template = fixture_template()
+
+    {:ok, template} =
+      Features.set_flags(template, %{"strict_order" => true, "turn_passing" => true})
+
+    a = step!(template, "a", "todo")
+    b = template |> step!("b") |> after!(a)
+    c = template |> step!("c") |> after!(b)
+
+    delete!(a)
+    delete!(b)
+
+    assert waits_on(c) == []
+    assert status(c) == "waiting"
+  end
+end

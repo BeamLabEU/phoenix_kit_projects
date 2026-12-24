@@ -214,6 +214,51 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   @doc """
+  The rows `uuids` of `project_uuid` waited on a task that was deleted: those
+  whose turn has come go on, the subtasks under them too, as after a Done — a
+  waiting step where `turn_passing` acts, a ready block is entered. Nothing
+  in a template.
+  """
+  @spec predecessor_deleted(binary(), [binary()]) :: :ok
+  def predecessor_deleted(_project_uuid, []), do: :ok
+
+  def predecessor_deleted(project_uuid, uuids) do
+    with %Project{is_template: false} <- Projects.get_project(project_uuid) do
+      shape = load(project_uuid)
+
+      rows =
+        uuids
+        |> Enum.flat_map(&[&1 | descendants(&1, shape)])
+        |> Enum.uniq()
+        |> Enum.flat_map(&List.wrap(shape.rows[&1]))
+        |> Enum.sort_by(& &1.position)
+
+      steps =
+        if passes?(project_uuid),
+          do:
+            for(
+              %{status: "waiting", uuid: uuid} <- rows,
+              do: %{step_uuid: uuid, project_uuid: project_uuid}
+            ),
+          else: []
+
+      blocks =
+        for row <- in_turn(project_uuid, Enum.filter(rows, &entered?(&1, shape))),
+            do: %{link_uuid: row.uuid, child_uuid: row.child_project_uuid}
+
+      enter(steps ++ blocks)
+    end
+
+    :ok
+  rescue
+    error ->
+      Logger.warning("[Projects] hand-off after a delete failed: #{inspect(error.__struct__)}")
+      :ok
+  catch
+    :exit, _ -> :ok
+  end
+
+  @doc """
   Releases the first steps of a started project where `turn_passing` acts:
   the waiting rows nothing stands before, and those of the blocks whose turn
   it is, as entering a block does. Nobody is told, a page holding the turn is
