@@ -67,6 +67,13 @@ defmodule PhoenixKitProjects.QuickDone do
 
   def held_for(_user_uuid), do: MapSet.new()
 
+  @doc """
+  Monitors what holds `held`: its `:DOWN` means they are gone, written by nobody
+  and announced by nobody. `nil` when there is nothing to watch over.
+  """
+  @spec watch(MapSet.t(binary())) :: reference() | nil
+  def watch(held), do: if(MapSet.size(held) > 0, do: Process.monitor(__MODULE__))
+
   @doc false
   # For the tests: writes what is held for `uuid` now, and returns when it is written.
   def write_now(uuid), do: GenServer.call(__MODULE__, {:write_now, uuid}, 30_000)
@@ -178,6 +185,7 @@ defmodule PhoenixKitProjects.QuickDone do
   defp finish(held, ref, outcome) do
     case Enum.find(held, fn {_uuid, entry} -> match?(%{task: %Task{ref: ^ref}}, entry) end) do
       {uuid, entry} ->
+        log_unwritten(uuid, outcome)
         announce(entry.user_uuid, %{uuid: uuid, event: :written, outcome: outcome})
         Enum.each(entry.waiting, &GenServer.reply(&1, {:ok, outcome}))
         Map.delete(held, uuid)
@@ -186,6 +194,15 @@ defmodule PhoenixKitProjects.QuickDone do
         held
     end
   end
+
+  # The person may have no page open to be told. No text of the refusal here: it
+  # can name people and tasks.
+  defp log_unwritten(uuid, {:refused, _message}), do: log_unwritten(uuid, :refused)
+
+  defp log_unwritten(uuid, why) when why in [:refused, :changed],
+    do: Logger.warning("[Projects.QuickDone] the held Done of task #{uuid} not written: #{why}")
+
+  defp log_unwritten(_uuid, _outcome), do: :ok
 
   defp announce(user_uuid, payload), do: PubSub.broadcast_done(user_uuid, payload)
 

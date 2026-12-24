@@ -679,6 +679,130 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     end
   end
 
+  describe "one line at a time, and a true one" do
+    defp refuse_moves!(project) do
+      {:ok, _} =
+        PhoenixKitProjects.Authz.set_overrides(Projects.get_project(project.uuid), %{
+          "update_status" => "managers"
+        })
+    end
+
+    defp embedded(ctx, user_uuid) do
+      {:ok, view, _} =
+        live_isolated(
+          put_test_scope(ctx.anon, fake_scope(user_uuid: user_uuid, roles: [], permissions: [])),
+          ProjectShowLive,
+          session: %{"id" => ctx.root.uuid, "current_user_uuid" => user_uuid}
+        )
+
+      view
+    end
+
+    test "a refusal takes the older line away", ctx do
+      {:ok, _} = Members.add_member(ctx.root, ctx.olga.user_uuid, role: "member")
+      [a, b] = for n <- ~w(a b), do: step!(ctx.root, n)
+      view = embedded(ctx, ctx.olga.user_uuid)
+      done(view, a)
+      write!(a)
+      assert has_element?(view, "#project-said-#{ctx.root.uuid}")
+
+      done(view, b)
+      refuse_moves!(ctx.root)
+      assert {:ok, {:refused, _}} = QuickDone.write_now(b.uuid)
+      assert has_element?(view, "#project-flash-#{ctx.root.uuid}")
+      refute has_element?(view, "#project-said-#{ctx.root.uuid}")
+
+      # Closed, it does not uncover the line before it.
+      view |> element("#project-flash-#{ctx.root.uuid}") |> render_click()
+      refute has_element?(view, "#project-said-#{ctx.root.uuid}")
+    end
+
+    test "so does one of a press", ctx do
+      {:ok, _} = Members.add_member(ctx.root, ctx.olga.user_uuid, role: "member")
+      [a, b] = for n <- ~w(a b), do: step!(ctx.root, n)
+      view = embedded(ctx, ctx.olga.user_uuid)
+      done(view, a)
+      write!(a)
+      refuse_moves!(ctx.root)
+      send(view.pid, {:projects, :project_updated, %{uuid: ctx.root.uuid}})
+      done(view, b)
+      assert has_element?(view, "#project-flash-#{ctx.root.uuid}")
+      refute has_element?(view, "#project-said-#{ctx.root.uuid}")
+    end
+
+    test "a card somebody else holds: who holds it, and nothing more", ctx do
+      row = step!(ctx.root, "first")
+      done(page(ctx), row)
+      other = put_test_scope(ctx.anon, fake_scope(user_uuid: ctx.olga.user_uuid))
+      {:ok, view, _} = live(other, "/en/admin/projects/#{ctx.root.uuid}")
+
+      for _ <- 1..2 do
+        render_hook(view, "board_move", %{"moved_id" => row.uuid, "status" => "done"})
+        assert has_element?(view, "#flash-info", "Ada Admin is marking this done.")
+        refute has_element?(view, "#flash-error")
+      end
+    end
+
+    test "a parent and its subtask pressed together keep what comes next", ctx do
+      parent = step!(ctx.root, "parent")
+      sub = subtask!(parent, "sub")
+      ctx.root |> step!("next", ctx.olga, "waiting") |> after!(parent)
+      view = page(ctx)
+      done(view, parent)
+      done(view, sub)
+      write!(parent)
+      assert has_element?(view, "#flash-info", "Done. Next: next")
+      assert {:ok, :already} = QuickDone.write_now(sub.uuid)
+      assert has_element?(view, "#flash-info", "Done. Next: next")
+    end
+
+    test "Undo while it is being written does not say it is done", ctx do
+      row = step!(ctx.root, "first")
+      view = page(ctx)
+      test = self()
+
+      assert :held =
+               QuickDone.hold(row.uuid, ctx.admin.uuid, {__MODULE__, :wait_and_refuse, [test]})
+
+      spawn(fn -> send(test, {:over, QuickDone.write_now(row.uuid)}) end)
+      assert_receive {:writing, writer}
+      html = render_click(view, "undo_done", %{"uuid" => row.uuid})
+      refute html =~ "It is done already"
+      assert has_element?(view, "#flash-info", "This task is being marked done.")
+
+      send(writer, :go_on)
+      assert_receive {:over, {:ok, {:refused, _}}}
+      assert has_element?(view, "#flash-error", "No.")
+      refute has_element?(view, "#flash-info")
+    end
+
+    test "with the holder gone the row goes back by itself, and Undo says nothing untrue", ctx do
+      row = step!(ctx.root, "first")
+      view = page(ctx)
+      done(view, row)
+      assert has_element?(view, held(row))
+      pid = Process.whereis(QuickDone)
+      ref = Process.monitor(pid)
+      Process.exit(pid, :kill)
+      assert_receive {:DOWN, ^ref, _, _, _}
+
+      refute has_element?(view, held(row))
+      assert has_element?(view, "#row-start-#{row.uuid}")
+      html = render_click(view, "undo_done", %{"uuid" => row.uuid})
+      refute html =~ "It is done already"
+      assert status(row) == "todo"
+    end
+  end
+
+  # A write that has begun, and is refused in the end.
+  def wait_and_refuse(test) do
+    send(test, {:writing, self()})
+
+    receive do
+      :go_on -> {:refused, "No."}
+    end
+  end
+
   # An account with two roles a session switches between; `first` is the one a
   # session that never switched acts as.
   describe "the role the person was acting in" do

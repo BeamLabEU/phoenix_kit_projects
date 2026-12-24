@@ -96,6 +96,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias PhoenixKitWeb.Components.PeoplePicker
 
   import PhoenixKitProjects.Web.Components.DescriptionEditor, only: [description_editor: 1]
+  import PhoenixKitProjects.Web.HeldDone, only: [held_done: 1]
 
   alias PhoenixKitProjects.Web.Components.{
     AssignmentStatusBadge,
@@ -119,6 +120,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias PhoenixKitProjects.TaskConversion
   alias PhoenixKitProjects.TaskNotes
   alias PhoenixKitProjects.Web.GateHints
+  alias PhoenixKitProjects.Web.HeldDone
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
   alias PhoenixKitProjects.Web.InsertBlock
   alias PhoenixKitProjects.Web.ListUi
@@ -454,6 +456,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               locked_blocks: %{},
               held_done: MapSet.new(),
               held_rows: [],
+              held_watch: nil,
               said: nil,
               quick_projects: MapSet.new(),
               rights: :all,
@@ -715,6 +718,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       locked_blocks: %{},
       held_done: MapSet.new(),
       held_rows: [],
+      held_watch: nil,
       said: nil,
       quick_projects: MapSet.new(),
       outline_fx: nil,
@@ -979,6 +983,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {:noreply, load_quick_done(socket)}
     end
   end
+
+  # What held them is gone, and the Dones with it: the rows go back.
+  def handle_info({:DOWN, ref, :process, _, _}, %{assigns: %{held_watch: ref}} = socket)
+      when is_reference(ref),
+      do: {:noreply, socket |> assign(held_watch: nil) |> load_quick_done()}
 
   # A step asked for by the task view in the drawer: run as this page's own
   # event, through the same feature gate and permission check as a click.
@@ -1731,7 +1740,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # A step the person may not take, or the page does not offer: the same
   # answer for the typed list.
   defp deny(socket, message),
-    do: {:noreply, socket |> assign(refusal: message) |> put_flash(:error, message)}
+    do:
+      {:noreply,
+       socket |> assign(refusal: message) |> put_flash(:error, message) |> refusal_alone()}
 
   # Ticking a task ticks everything under it. When some of that is another
   # person's work, the list asks first and names the count. What would keep
@@ -1894,6 +1905,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     assign(socket,
       quick_projects: MapSet.new(quick),
       held_done: held,
+      held_watch: socket.assigns[:held_watch] || QuickDone.watch(held),
       held_rows: if(MapSet.size(held) == 0, do: [], else: rows_below(socket, held))
     )
   end
@@ -1910,60 +1922,27 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   # Said on the page that asked, when the held Done is over.
-  defp held_outcome(socket, uuid, {:done, result}) do
-    text = Enum.join([done_line(socket, uuid, result.next) | List.wrap(result.said)], " ")
-
-    socket
-    |> say(text)
-    |> offer_subproject_next_up(result.finished)
-  end
-
-  defp held_outcome(socket, uuid, :already) do
-    case Projects.get_assignment(uuid) do
-      %Assignment{} = a -> say(socket, already_done_text(a))
-      _ -> put_stale_flash(socket)
-    end
-  end
-
-  defp held_outcome(socket, _uuid, {:refused, message}), do: put_flash(socket, :error, message)
-  defp held_outcome(socket, _uuid, :changed), do: put_stale_flash(socket)
-
-  defp held_outcome(socket, _uuid, _failed),
-    do: put_flash(socket, :error, gettext("Could not update task."))
-
-  @named_next 3
-
-  # Who is next, among the steps of projects this viewer may open.
-  defp done_line(socket, _uuid, next) do
+  defp held_outcome(socket, uuid, outcome) do
     scope = socket.assigns[:phoenix_kit_current_scope]
-    steps = next |> Enum.map(&Projects.get_assignment/1) |> Enum.reject(&is_nil/1)
 
-    open =
-      for project_uuid <- steps |> Enum.map(& &1.project_uuid) |> Enum.uniq(),
-          Authz.can?(scope, next_up_project(socket, project_uuid), :view),
-          do: project_uuid
+    socket =
+      case HeldDone.said(uuid, outcome, scope, Activity.actor_uuid(socket)) do
+        {:info, text} -> say(socket, text)
+        {:error, text} -> socket |> put_flash(:error, text) |> refusal_alone()
+        nil -> socket
+      end
 
-    case Enum.filter(steps, &(&1.project_uuid in open)) do
-      [] ->
-        gettext("Done.")
-
-      named ->
-        {first, more} = Enum.split(named, @named_next)
-        more = if more == [], do: [], else: ["+#{length(more)}"]
-
-        gettext("Done. Next: %{steps}",
-          steps: Enum.join(Enum.map(first, &next_name/1) ++ more, ", ")
-        )
+    case outcome do
+      {:done, %{finished: finished}} -> offer_subproject_next_up(socket, finished)
+      _ -> socket
     end
   end
 
-  defp next_name(a) do
-    title = Assignment.label(a, L10n.current_content_lang())
-
-    case a |> assignee_holder() |> People.assignee_name() do
-      name when is_binary(name) and name != "" -> "#{title} (#{name})"
-      _ -> title
-    end
+  # What was said before a refusal is not the answer to what was refused.
+  defp refusal_alone(socket) do
+    if socket.assigns[:said] != nil and Phoenix.Flash.get(socket.assigns.flash, :error),
+      do: socket |> clear_flash(:info) |> assign(said: nil),
+      else: socket
   end
 
   @doc false
@@ -3377,29 +3356,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # it (another tab, a colleague, the API): said, and the page reloaded so
   # the next click is made on what is really there.
   defp put_stale_flash(socket),
-    do:
-      put_flash(
-        socket,
-        :error,
-        gettext("This task changed meanwhile. Have a look and try again.")
-      )
+    do: put_flash(socket, :error, HeldDone.changed_text())
 
   # A Done on a closed task writes nothing: who closed it, and when, stays.
   defp already_done(socket, a),
-    do: {:noreply, socket |> say(already_done_text(a)) |> load_assignments()}
-
-  defp already_done_text(%Assignment{completed_by_uuid: by, completed_at: at}) do
-    case is_binary(by) && People.user_display_names([by])[by] do
-      name when is_binary(name) and not is_nil(at) ->
-        gettext("Already done by %{name}, %{time}",
-          name: name,
-          time: L10n.format_month_day_time(at)
-        )
-
-      _ ->
-        gettext("Already done.")
-    end
-  end
+    do: {:noreply, socket |> say(HeldDone.already_text(a)) |> load_assignments()}
 
   # Somebody closed the task while its Done dialog stood open: said, and the
   # comment typed in it is kept. As an ordinary comment: no completion of
@@ -4222,27 +4183,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {@hint.text}
       </span>
     <% end %>
-    """
-  end
-
-  attr(:a, :map, required: true)
-  attr(:id, :string, required: true)
-
-  # A Done that is not written yet, in the place of the row's status and step.
-  defp held_done(assigns) do
-    ~H"""
-    <span id={@id} class="inline-flex flex-wrap items-center gap-2" role="status">
-      <.assignment_status_badge status="done" subproject={Assignment.subproject?(@a)} />
-      <button
-        type="button"
-        id={"#{@id}-undo"}
-        phx-click="undo_done"
-        phx-value-uuid={@a.uuid}
-        class="btn btn-outline btn-xs max-sm:min-h-11 max-sm:px-4 shrink-0"
-      >
-        {gettext("Undo")}
-      </button>
-    </span>
     """
   end
 
@@ -5429,7 +5369,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     held = with_done_note(held, event, params)
 
     case reply do
-      {:noreply, socket} -> {:noreply, after_step(socket, finished, held)}
+      {:noreply, socket} -> {:noreply, socket |> after_step(finished, held) |> refusal_alone()}
       {:reply, map, socket} -> {:reply, map, after_step(socket, finished, held)}
     end
   end
@@ -5763,6 +5703,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # feature gate and permission apply to a drag as to its button — with
   # the in-progress step off, a drop into that column starts nothing.
   defp delegate_board_move(socket, assignment, to) do
+    # What this drop says, not what was said before it (`board_move`).
+    socket = assign(socket, said: nil)
+
     case handle_event(board_step(assignment, to), %{"uuid" => assignment.uuid}, socket) do
       {:noreply, socket} -> socket
       {:reply, _reply, socket} -> socket
@@ -5883,10 +5826,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             {:noreply, socket |> revert_board_card(uuid) |> load_assignments()}
 
           # Said, not flashed green: nothing was written. A gate's own
-          # refusal (feature off, no permission) is the better message.
+          # refusal (feature off, no permission) is the better message, and so
+          # is who closed the task or is closing it.
           :error ->
             socket =
-              if Phoenix.Flash.get(socket.assigns.flash, :error),
+              if Phoenix.Flash.get(socket.assigns.flash, :error) || socket.assigns.said,
                 do: socket,
                 else: put_flash(socket, :error, gettext("This task cannot move there."))
 
@@ -6004,12 +5948,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # Whose Done it is, `QuickDone` asks.
   defp gated_handle_event("undo_done", %{"uuid" => uuid}, socket) when is_binary(uuid) do
     socket =
-      case QuickDone.undo(uuid, Activity.actor_uuid(socket)) do
-        :ok ->
-          socket
-
-        :too_late ->
-          say(socket, gettext("It is done already. Reopen it if that was a mistake."))
+      with :too_late <- QuickDone.undo(uuid, Activity.actor_uuid(socket)),
+           text when is_binary(text) <- HeldDone.too_late_text(uuid, Activity.actor_uuid(socket)) do
+        say(socket, text)
+      else
+        _ -> socket
       end
 
     {:noreply, load_quick_done(socket)}
