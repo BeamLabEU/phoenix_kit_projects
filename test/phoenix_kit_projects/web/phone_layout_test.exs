@@ -154,6 +154,28 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
     assert has_element?(view, "#project-stands-#{root.uuid} .sm\\:hidden", "Archived")
   end
 
+  test "\"On hold\" in the task's window is never wider than its column", ctx do
+    {:ok, _} = Features.set_flags(ctx.root, %{"strict_order" => false})
+
+    {:ok, _} =
+      Projects.update_assignment_status(Projects.get_assignment(ctx.b.uuid), %{
+        status: "in_progress"
+      })
+
+    {:ok, view, _} =
+      live_isolated(ctx.conn, AssignmentViewLive,
+        session: %{
+          "project_id" => ctx.root.uuid,
+          "id" => ctx.b.uuid,
+          "current_user_uuid" => ctx.admin.uuid
+        }
+      )
+
+    assert [badge] = classes(view, "[data-view-status] [data-on-hold]")
+    assert "max-w-full" in badge
+    assert has_element?(view, "[data-on-hold][title] .truncate", "On hold")
+  end
+
   test "tabs and views are one line that scrolls sideways", ctx do
     view = standalone(ctx)
 

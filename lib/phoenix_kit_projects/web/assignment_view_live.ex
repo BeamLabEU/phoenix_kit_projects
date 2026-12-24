@@ -879,7 +879,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       <%!-- In a popup the header stays and only this part scrolls (Max,
            2026-11-24: on a long thread the title and the ✕ went out of
            sight); `PopupHost`'s rules read `data-pkp-view-body`. --%>
-      <div data-pkp-view-body class="grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_15rem]">
+      <div data-pkp-view-body class="grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_18rem]">
         <%!-- Details: beside the main column when the drawer is wide,
              above it when it is narrow. Blank optional fields are left
              out, never "None". --%>
@@ -906,10 +906,12 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
               />
               <span
                 :if={@assignment.status == "in_progress" and Enum.any?(@waits_on, &(&1.status != "done"))}
-                class="badge badge-warning badge-sm gap-1"
+                class="badge badge-warning badge-sm gap-1 max-w-full"
+                title={AssignmentStatusBadge.on_hold_label(Assignment.subproject?(@assignment))}
+                data-on-hold
               >
-                <.icon name="hero-pause-circle" class="w-3.5 h-3.5" />
-                {AssignmentStatusBadge.on_hold_label(Assignment.subproject?(@assignment))}
+                <.icon name="hero-pause-circle" class="w-3.5 h-3.5 shrink-0" />
+                <span class="truncate">{AssignmentStatusBadge.on_hold_label(Assignment.subproject?(@assignment))}</span>
               </span>
               <.edit_button :if={@can_edit?} class="ml-auto" />
               <p
