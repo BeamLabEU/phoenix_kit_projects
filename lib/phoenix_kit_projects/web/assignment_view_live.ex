@@ -1237,9 +1237,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
             type="button"
             id={"view-status-#{@assignment.uuid}-#{status}"}
             role="menuitemradio"
-            aria-checked={to_string(status == @assignment.status)}
+            aria-checked={to_string(status == @shown)}
             aria-describedby={hint && "view-status-hint-#{@assignment.uuid}-#{status}"}
-            disabled={status == @assignment.status or (hint != nil and hint.disabled?)}
+            disabled={status in [@assignment.status, @shown] or (hint != nil and hint.disabled?)}
             phx-click={
               JS.push("step")
               |> JS.remove_attribute("open", to: "#view-status-pop-#{@assignment.uuid}")

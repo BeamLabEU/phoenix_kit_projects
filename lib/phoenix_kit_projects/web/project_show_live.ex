@@ -3727,7 +3727,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           </span>
         </:trigger>
         <ul class="min-w-[11rem] p-1" role="menu">
-          <.status_menu_items a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} id_prefix="row-status" hints={@hints} />
+          <.status_menu_items a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} id_prefix="row-status" hints={@hints} shown={@shown} />
         </ul>
       </.card_pop>
     <% else %>
@@ -8953,7 +8953,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           </.smart_link>
                           <.table_row_menu id={"assignment-menu-#{a.uuid}"}>
                             <%= if not @is_template and offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done) do %>
-                              <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} />
+                              <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
                               <.table_row_menu_divider />
                             <% end %>
                             <.smart_menu_link
@@ -9475,7 +9475,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                         label={pgettext("task action", "Change status")}
                         trigger_size="xs"
                       >
-                        <.status_menu_items a={a} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" hints={gate_row(@gate_hints, a)} />
+                        <.status_menu_items a={a} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
                       </.table_row_menu>
                       <%= cond do %>
                         <% not offers_moves?(@floor_moves, @movable, a) -> %>
@@ -10082,6 +10082,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:a, :map, required: true)
   attr(:choices, :list, required: true)
   attr(:hints, :map, default: %{})
+  attr(:shown, :string, default: nil)
 
   defp status_submenu(assigns) do
     ~H"""
@@ -10106,7 +10107,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           "group-hover/pkpsub:block group-has-[:focus-visible]/pkpsub:block group-data-[open]/pkpsub:block"
         ]}
       >
-        <.status_menu_items a={@a} choices={@choices} hints={@hints} />
+        <.status_menu_items a={@a} choices={@choices} hints={@hints} shown={@shown} />
       </ul>
     </li>
     """
@@ -10119,7 +10120,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # off when this project holds it.
   attr(:hints, :map, default: %{})
 
+  # What the row's badge reads when the hints cannot tell: a held block.
+  attr(:shown, :string, default: nil)
+
+  # The status marked as current is the one the badge reads; neither it nor
+  # the stored one can be picked, so no held step is stored as waiting.
   defp status_menu_items(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :shown,
+        assigns.shown || GateHints.shown_status(assigns.hints, assigns.a.status)
+      )
+
     ~H"""
     <li :for={status <- @choices} role="none">
       <% hint = Map.get(@hints, status) %>
@@ -10127,9 +10140,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         type="button"
         id={"#{@id_prefix}-#{@a.uuid}-#{status}"}
         role="menuitem"
-        aria-checked={to_string(status == @a.status)}
+        aria-checked={to_string(status == @shown)}
         aria-describedby={hint && "#{@id_prefix}-hint-#{@a.uuid}-#{status}"}
-        disabled={status == @a.status or (hint != nil and hint.disabled?)}
+        disabled={status in [@a.status, @shown] or (hint != nil and hint.disabled?)}
         phx-click="set_status"
         phx-value-uuid={@a.uuid}
         phx-value-status={status}
@@ -10147,7 +10160,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             {hint.text}
           </span>
         </span>
-        <.icon :if={status == @a.status} name="hero-check" class="w-4 h-4 text-primary" />
+        <.icon :if={status == @shown} name="hero-check" class="w-4 h-4 text-primary" />
       </button>
     </li>
     """

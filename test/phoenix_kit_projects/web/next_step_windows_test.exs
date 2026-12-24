@@ -10,7 +10,7 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Features, Projects}
+  alias PhoenixKitProjects.{Features, Outline, Projects}
   alias PhoenixKitProjects.Web.{AssignmentViewLive, ProjectShowLive}
 
   @nobody "Nobody is told — nobody is on it."
@@ -132,6 +132,18 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
     end
   end
 
+  defp assert_marked_waiting(lv, id) do
+    assert has_element?(lv, id <> "-waiting[aria-checked=true][disabled]")
+    assert has_element?(lv, id <> "-todo[aria-checked=false][disabled]")
+    assert has_element?(lv, id <> "-done[aria-checked=false]")
+  end
+
+  # A block offers only "waiting" and "can be started".
+  defp assert_marked_waiting_block(lv, id) do
+    assert has_element?(lv, id <> "-waiting[aria-checked=true][disabled]")
+    assert has_element?(lv, id <> "-todo[aria-checked=false][disabled]")
+  end
+
   describe "a task the strict order holds" do
     test "has Not needed off, and reads as waiting", ctx do
       held = next!(ctx, "held", [], %{"status" => "todo", "optional" => true})
@@ -144,6 +156,38 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       assert badge =~ "Waiting"
       refute badge =~ "Can be started"
       assert Projects.get_assignment(held.uuid).status == "todo"
+    end
+
+    test "its menus mark waiting, and offer neither waiting nor the stored status", ctx do
+      held = next!(ctx, "held", [], %{"status" => "todo"})
+      lv = page(ctx)
+
+      for menu <- ~w(row-status status-menu board-status),
+          do: assert_marked_waiting(lv, "##{menu}-#{held.uuid}")
+
+      session = %{
+        "project_id" => ctx.root.uuid,
+        "id" => held.uuid,
+        "current_user_uuid" => ctx.admin.uuid,
+        "mode" => "emit",
+        "pubsub_topic" => "menus-#{System.unique_integer([:positive])}",
+        "frame_ref" => 1,
+        "step_intents" => "1"
+      }
+
+      {:ok, window, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
+      assert_marked_waiting(window, "#view-status-#{held.uuid}")
+    end
+
+    test "a held block's menus say what its badge says", ctx do
+      {block, link} = subproject!(ctx.root, "A")
+      task!(block, "one", [], %{"status" => "todo"})
+      link = after!(ctx, link)
+      assert link.status == "todo"
+      lv = page(ctx)
+
+      for menu <- ~w(row-status status-menu board-status),
+          do: assert_marked_waiting_block(lv, "##{menu}-#{link.uuid}")
     end
 
     test "inside an unfolded block too", ctx do
@@ -230,6 +274,23 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       render_click(lv, "ask_reopen", %{"uuid" => ctx.first.uuid})
 
       assert lv |> element("#project-reopen-#{ctx.root.uuid}") |> render() =~ "Esimene samm"
+    end
+
+    test "in the list of removed lines still kept", ctx do
+      {:ok, _} = Outline.sync(ctx.root.uuid, [%{"text" => "Worked on"}], [])
+      row = Enum.find(Projects.list_assignments(ctx.root.uuid), &(&1.uuid != ctx.first.uuid))
+      translated!(row)
+      {:ok, _} = Projects.update_assignment_form(row, %{"description" => "notes"})
+      lv = estonian(ctx)
+
+      render_hook(lv, "outline_sync", %{
+        "lines" => [%{"id" => ctx.first.uuid, "text" => "first", "depth" => 0}],
+        "known" => [ctx.first.uuid, row.uuid]
+      })
+
+      tray = lv |> element("#outline-held-#{ctx.root.uuid}") |> render()
+      assert tray =~ ~r/line-through">\s*Esimene samm/
+      assert tray =~ "„Esimene samm“"
     end
 
     test "in the Not needed question", ctx do

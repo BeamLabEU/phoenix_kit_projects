@@ -1200,6 +1200,8 @@ defmodule PhoenixKitProjects.Web.OutlineList do
   a person puts each back or confirms the delete.
   """
   def held_tray(assigns) do
+    assigns = assign(assigns, :lang, L10n.current_content_lang())
+
     ~H"""
     <div :if={@held != []} id={"outline-held-#{@project.uuid}"} class="mt-3 rounded-box border border-dashed border-warning/50 bg-warning/5 p-3">
       <p class="text-xs font-medium text-base-content/70 flex items-center gap-1">
@@ -1212,7 +1214,7 @@ defmodule PhoenixKitProjects.Web.OutlineList do
       <ul class="flex flex-col gap-1">
         <li :for={a <- @held} class="flex items-center gap-2 text-sm">
           <.ref_chip ref={Refs.task_ref(@project.key, a.number)} />
-          <span class="truncate flex-1 text-base-content/60 line-through">{Assignment.label(a)}</span>
+          <span class="truncate flex-1 text-base-content/60 line-through">{Assignment.label(a, @lang)}</span>
           <button type="button" class="btn btn-ghost btn-xs" phx-click="outline_restore" phx-value-uuid={a.uuid} phx-disable-with={gettext("Restoring…")}>
             <.icon name="hero-arrow-uturn-left" class="w-3.5 h-3.5" /> {gettext("Restore")}
           </button>
@@ -1222,7 +1224,7 @@ defmodule PhoenixKitProjects.Web.OutlineList do
             class="btn btn-ghost btn-xs text-error"
             {PhoenixKitProjects.Web.Components.ConfirmAction.ask("outline_purge",
               uuid: a.uuid,
-              title: gettext("Delete “%{title}”?", title: Assignment.label(a)),
+              title: gettext("Delete “%{title}”?", title: Assignment.label(a, @lang)),
               message: gettext("Everything it carries goes with it. This cannot be undone."),
               confirm: gettext("Delete")
             )}
