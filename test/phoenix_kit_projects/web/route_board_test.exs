@@ -387,4 +387,63 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
 
     assert has_element?(view, "#board-card-#{dom(view, ctx.later_link)}", "Unassigned")
   end
+
+  describe "\"Can be started\" on a step of the running block" do
+    setup ctx do
+      ctx = plan!(ctx)
+      waiting!(ctx.n1)
+      {:ok, ctx}
+    end
+
+    test "from its card, a drag to either column or the status menu: asked, and stored", ctx do
+      ask = fn
+        view, :card ->
+          view
+          |> element("#board-card-#{dom(view, ctx.n1)} [phx-click=ask_ready]")
+          |> render_click()
+
+        view, :list ->
+          render_click(view, "switch_tab", %{"tab" => "list"})
+          view |> element("#status-menu-#{dom(view, ctx.n1)}-todo") |> render_click()
+
+        view, column ->
+          drop(view, ctx.n1, column)
+      end
+
+      for way <- [:card, :list, "todo", "in_progress"] do
+        waiting!(ctx.n1)
+        view = board(ctx)
+        ask.(view, way)
+        assert has_element?(view, "#next-up-task-#{ctx.n1.uuid}")
+        assert status(ctx.n1) == "waiting"
+
+        view |> element("[phx-submit='next_up_confirm']") |> render_submit()
+        assert {way, status(ctx.n1)} == {way, "todo"}
+        assert render(view) =~ "1 task can be started now."
+        refute has_element?(view, "[phx-submit='next_up_confirm']")
+      end
+    end
+
+    test "a confirm that wrote nothing says so", ctx do
+      own = task!(ctx.root, "own", [], %{"status" => "waiting"})
+
+      for row <- [ctx.n1, own] do
+        view = board(ctx)
+        render_click(view, "ask_ready", %{"uuid" => row.uuid})
+        # Released by somebody else while the dialog stood.
+        {:ok, _} =
+          Projects.update_assignment_status(Projects.get_assignment(row.uuid), %{status: "todo"})
+
+        view |> element("[phx-submit='next_up_confirm']") |> render_submit()
+        assert {row.uuid, render(view) =~ HeldDone.changed_text()} == {row.uuid, true}
+      end
+    end
+  end
+
+  defp waiting!(row) do
+    {:ok, _} =
+      Projects.update_assignment_status(Projects.get_assignment(row.uuid), %{status: "waiting"})
+  end
+
+  defp status(row), do: Projects.get_assignment(row.uuid).status
 end

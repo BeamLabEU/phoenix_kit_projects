@@ -3385,7 +3385,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   # The offered rows as they are now: from this page's list, or read again
-  # when they are another project's.
+  # when the dialog keeps them (another project's, the one task released).
   defp next_up_rows_from(_socket, %{rows: rows, uuids: uuids}) when is_list(rows),
     do: fresh_next_up_rows(uuids)
 
@@ -6487,7 +6487,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             {:ok, socket, released} ->
               {socket, sent} = post_next_up_comments(socket, next_up, params["notes"])
               {socket, done_sent} = after_done(socket, a, next_up)
-              maybe_sync_and_reload({:ok, next_up_flash(socket, released, sent + done_sent)})
+              socket = next_up_flash(socket, released, sent + done_sent)
+
+              # The one task asked about was not there to release any more.
+              if next_up.mode == :release and released == 0,
+                do: maybe_sync_and_reload({:error, socket, :stale}),
+                else: maybe_sync_and_reload({:ok, socket})
 
             {:error, socket, :stale} ->
               next_up_overtaken(socket, uuid, next_up)
@@ -6513,7 +6518,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp gated_handle_event("ask_ready", %{"uuid" => uuid}, socket) do
     case scoped_assignment(socket, uuid) do
       %Assignment{status: "waiting"} = a ->
-        {:noreply, assign(socket, next_up: build_next_up(socket, :release, a, [a], false))}
+        # A step of a block is judged and told in its own project, and is not
+        # among this page's rows: the dialog keeps it.
+        project = next_up_project(socket, a.project_uuid)
+        next_up = build_next_up(socket, :release, a, [a], false, project)
+        {:noreply, assign(socket, next_up: %{next_up | rows: [a]})}
 
       _ ->
         {:noreply, socket}
