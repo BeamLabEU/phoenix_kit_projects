@@ -11871,3 +11871,13 @@ msgstr "Määratud: %{names}"
 #, elixir-autogen, elixir-format
 msgid "Nobody is told — nobody but you can be notified."
 msgstr "Kedagi ei teavitata — peale sinu ei saa kedagi teavitada."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Already done by %{name}, %{time}"
+msgstr "Juba tehtud: %{name}, %{time}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Already done."
+msgstr "Juba tehtud."

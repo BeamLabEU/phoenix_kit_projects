@@ -6571,16 +6571,30 @@ defmodule PhoenixKitProjects.Projects do
   @doc """
   Marks an assignment done, stamping `completed_by_uuid` and `completed_at`.
   Refused (`{:error, {:refused, reasons}}`) as `update_assignment_status/3`
-  refuses a move to `done`.
+  refuses a move to `done`. One that is done already is returned as it is:
+  the first person and time stay.
   """
   @spec complete_assignment(Assignment.t(), uuid() | nil) ::
           {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | {:refused, [Gate.reason()]}}
   def complete_assignment(%Assignment{} = a, completed_by_uuid) do
-    update_assignment_status(a, %{
-      status: "done",
-      completed_by_uuid: completed_by_uuid,
-      completed_at: DateTime.utc_now()
-    })
+    was = repo().one(from(x in Assignment, where: x.uuid == ^a.uuid, select: x.status))
+
+    if was == "done" do
+      {:ok, get_assignment(a.uuid)}
+    else
+      attrs = %{
+        status: "done",
+        completed_by_uuid: completed_by_uuid,
+        completed_at: DateTime.utc_now()
+      }
+
+      # The row as just read, not the caller's struct: somebody may close it
+      # between the two.
+      case update_assignment_status(a, attrs, expect: was) do
+        {:error, :stale} -> complete_assignment(a, completed_by_uuid)
+        result -> result
+      end
+    end
   end
 
   @doc "Reverts an assignment to `todo` and clears its completion fields."

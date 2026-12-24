@@ -11871,3 +11871,13 @@ msgstr "Attribué à : %{names}"
 #, elixir-autogen, elixir-format
 msgid "Nobody is told — nobody but you can be notified."
 msgstr "Personne n’est prévenu — personne d’autre que vous ne peut être notifié."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Already done by %{name}, %{time}"
+msgstr "Déjà terminée par %{name}, %{time}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Already done."
+msgstr "Déjà terminée."

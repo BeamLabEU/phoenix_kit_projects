@@ -2637,20 +2637,31 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       )
     end
 
+    post_done_note(socket, fresh, next_up, %{"handoff_note" => true})
+  rescue
+    _ -> {socket, 0}
+  end
+
+  defp after_done(socket, _a, _next_up), do: {socket, 0}
+
+  defp post_done_note(socket, a, next_up, metadata) do
+    actor = Activity.actor_uuid(socket)
+    note = Map.get(next_up, :done_note, "")
+
     posted? =
       note != "" and is_binary(actor) and
         may_comment_next_up?(
           socket,
           socket.assigns[:phoenix_kit_current_scope],
           next_up_project(socket, next_up.project_uuid),
-          fresh
+          a
         ) and
         match?(
           {:ok, _},
           "assignment"
           |> PhoenixKitComments.create_comment(a.uuid, actor, %{
             content: note,
-            metadata: %{"handoff_note" => true}
+            metadata: metadata
           })
           |> notify_mentions(actor)
         )
@@ -2659,8 +2670,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   rescue
     _ -> {socket, 0}
   end
-
-  defp after_done(socket, _a, _next_up), do: {socket, 0}
 
   defp run_next_up(socket, _a, rows, %{mode: :release} = next_up, may?) do
     with {:ok, released} <- release_next_up(socket, rows, next_up, may?),
@@ -2993,6 +3002,40 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         :error,
         gettext("This task changed meanwhile. Have a look and try again.")
       )
+
+  # A Done on a closed task writes nothing: who closed it, and when, stays.
+  defp already_done(socket, a),
+    do: {:noreply, socket |> put_flash(:info, already_done_text(a)) |> load_assignments()}
+
+  defp already_done_text(%Assignment{completed_by_uuid: by, completed_at: at}) do
+    case is_binary(by) && People.user_display_names([by])[by] do
+      name when is_binary(name) and not is_nil(at) ->
+        gettext("Already done by %{name}, %{time}",
+          name: name,
+          time: L10n.format_month_day_time(at)
+        )
+
+      _ ->
+        gettext("Already done.")
+    end
+  end
+
+  # Somebody closed the task while its Done dialog stood open: said, and the
+  # comment typed in it is kept. As an ordinary comment: no completion of
+  # this person's carries it to the task's people.
+  defp next_up_overtaken(socket, uuid, next_up) do
+    case scoped_assignment(socket, uuid) do
+      %Assignment{status: "done"} = a when next_up.mode == :complete ->
+        {socket, _} = post_done_note(socket, a, next_up, %{})
+        already_done(socket, a)
+
+      %Assignment{status: "done"} ->
+        {:noreply, load_assignments(socket)}
+
+      _ ->
+        maybe_sync_and_reload({:error, socket, :stale})
+    end
+  end
 
   # Every error of the changeset, each field by its label and each message
   # translated through core's "errors" domain, which owns Ecto's messages
@@ -5186,6 +5229,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp same_status(%Assignment{status: status}, status), do: :ok
   defp same_status(_a, _from), do: :stale
 
+  defp stale_status(socket, uuid, "done") do
+    case scoped_assignment(socket, uuid) do
+      %Assignment{status: "done"} = a -> already_done(socket, a)
+      _ -> {:noreply, socket |> put_stale_flash() |> load_assignments()}
+    end
+  end
+
+  defp stale_status(socket, _uuid, _to),
+    do: {:noreply, socket |> put_stale_flash() |> load_assignments()}
+
   # Where a reopen goes: "can be started", unless the status menu picked
   # another the row is still offered.
   defp reopen_to(socket, a, %{"to" => to}) when to in ["waiting", "in_progress"],
@@ -5430,6 +5483,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       nil ->
         {:noreply, socket}
 
+      %Assignment{status: "done"} = a ->
+        already_done(socket, a)
+
       a ->
         complete_or_ask(socket, a, params)
     end
@@ -5511,7 +5567,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {:reply, _reply, socket} -> {:noreply, socket}
       end
     else
-      :stale -> {:noreply, socket |> put_stale_flash() |> load_assignments()}
+      :stale -> stale_status(socket, uuid, to)
       _ -> {:noreply, socket}
     end
   end
@@ -5607,12 +5663,22 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               {socket, done_sent} = after_done(socket, a, next_up)
               maybe_sync_and_reload({:ok, next_up_flash(socket, released, sent + done_sent)})
 
+            {:error, socket, :stale} ->
+              next_up_overtaken(socket, uuid, next_up)
+
             error ->
               maybe_sync_and_reload(error)
           end
       end
     else
-      _ -> {:noreply, socket |> assign(next_up: nil) |> load_assignments()}
+      %Assignment{} ->
+        next_up =
+          Map.put(socket.assigns.next_up, :done_note, next_up_note(params["done_note"]))
+
+        socket |> assign(next_up: nil) |> next_up_overtaken(uuid, next_up)
+
+      _ ->
+        {:noreply, socket |> assign(next_up: nil) |> load_assignments()}
     end
   end
 
