@@ -70,17 +70,9 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
   """
   @spec plan(keyword()) :: {:ok, map()} | {:error, String.t()}
   def plan(opts) do
-    with {:ok, tz, before, except} <- options(opts) do
-      # A forced run spares what the recorded run moved or spared: so does its preview.
-      except =
-        case {Keyword.get(opts, :force, false), last_run()} do
-          {true, %{} = record} ->
-            except ++ recorded(record, "uuids") ++ recorded(record, "except")
-
-          _ ->
-            except
-        end
-
+    with {:ok, tz, before, except} <- options(opts),
+         # A forced run's preview spares, and refuses, what the forced apply would.
+         {:ok, except} <- preview_except(Keyword.get(opts, :force, false), before, except) do
       candidates = candidates(before, except)
       {:ok, plan_for(candidates, tz, before, except)}
     end
@@ -173,6 +165,9 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
       _ -> []
     end
   end
+
+  defp preview_except(true, before, except), do: run_except(true, before, except)
+  defp preview_except(_force, _before, except), do: {:ok, except}
 
   defp not_ran(true), do: :ok
 

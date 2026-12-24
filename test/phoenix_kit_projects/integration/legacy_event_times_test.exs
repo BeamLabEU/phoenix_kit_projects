@@ -153,6 +153,14 @@ defmodule PhoenixKitProjects.Integration.LegacyEventTimesTest do
                before: DateTime.add(@before, 86_400),
                force: true
              )
+
+    # And the dry run says so, rather than listing what the apply would refuse.
+    assert {:error, "--before is later" <> _} =
+             LegacyEventTimes.plan(
+               tz: "Europe/Tallinn",
+               before: DateTime.add(@before, 86_400),
+               force: true
+             )
   end
 
   test "refuses options it cannot use" do
