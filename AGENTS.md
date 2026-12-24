@@ -1950,7 +1950,12 @@ reference:
   keep it so, the page reloads on every burst of changes. What is under way
   and what a step reads as is one rule, `OpenSteps` (over `Order.blockers/2`
   and `Handoffs.under_way/1`); a host asks `OpenSteps.by_root/1` for the
-  steps that can be worked now in many projects. It checks no rights.
+  steps that can be worked now in many projects. It checks no rights. A Done
+  the viewer holds reads as held there, with Undo, and its outcome is said
+  there unless the project page inside says it; a refusal stays until it is
+  closed. The words and the button are `Web.HeldDone`, shared with the page.
+- **The bell on My Projects** is core's own (`NotificationsBell`), embedded as
+  `LayoutWrapper` does it: core draws it in the admin header only.
 - **Done without the dialog** (`quick_done`, opt-in, off in every archetype,
   acts on the projects below): a Done is held for six seconds by `QuickDone`,
   one supervised process of the application, and then written by
@@ -1961,7 +1966,12 @@ reference:
   (`Handoffs.asks_someone?/2`: the turn does not pass and something would be
   ready, here or in a project above that this Done finishes), for "Done with a
   comment…" (`"ask" => "1"`) and in the typed list, which has no place for
-  "Undo". A new thing the dialog does by default belongs in
+  "Undo". The question is asked AGAIN at the write: two steps held together, or
+  `turn_passing` switched off meanwhile, can leave a row to a person; the step
+  is closed, the row stays waiting, and the page asks. The write acts as the
+  role the person was acting in (`held.acting`), and refuses when that role is
+  gone. A held step is found by its project, not by the rows drawn (folded
+  blocks). A new thing the dialog does by default belongs in
   `confirm_next_up/4` / `after_done/3`, which both ways run.
 - **Task ⇄ sub-project in place** (`TaskConversion`): needs `:edit_tasks` +
   `:create_tasks` on the project the row sits in (an expanded sub-project's

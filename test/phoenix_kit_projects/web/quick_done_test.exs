@@ -487,6 +487,18 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       assert has_element?(view, dialog(block))
     end
 
+    test "with nothing running to hold it", ctx do
+      row = step!(ctx.root, "first")
+      view = page(ctx)
+      pid = Process.whereis(QuickDone)
+      Process.unregister(QuickDone)
+      on_exit(fn -> Process.whereis(QuickDone) || Process.register(pid, QuickDone) end)
+
+      done(view, row)
+      assert has_element?(view, dialog(ctx.root))
+      Process.register(pid, QuickDone)
+    end
+
     test "through Done with a comment…", ctx do
       row = step!(ctx.root, "first")
       view = page(ctx)
@@ -949,6 +961,58 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
 
     assert [{"done", by, 100, _} | _] = dialog = written.(false)
     assert by == ctx.admin.uuid
+    assert written.(true) == dialog
+  end
+
+  # Everybody's lines and stamps, for a step of a block that ends with it.
+  test "so it does for a worker on that step alone, who ends a block with it", ctx do
+    written = fn quick? ->
+      worker = user!("worker")
+      person = person!(worker, %{name: "Wim Worker"})
+
+      root =
+        %{"start_mode" => "immediate"}
+        |> fixture_project()
+        |> passing!()
+        |> quick!(quick?)
+        |> flag!()
+
+      {a, a_link} = subproject!(root, "A")
+      {b, b_link} = subproject!(root, "B")
+      {:ok, _} = Projects.add_dependency(b_link.uuid, a_link.uuid)
+      last = step!(a, "last", person)
+      Projects.stamp_assignment(last, %{created_by_uuid: ctx.admin.uuid})
+      b1 = step!(b, "b1", ctx.olga, "waiting")
+      rows = [last, a_link, b_link, b1]
+      since = Enum.map(rows, &length(entries(&1)))
+
+      scope = fake_scope(user_uuid: worker.uuid, roles: [], permissions: [])
+
+      {:ok, view, _} =
+        live_isolated(put_test_scope(ctx.anon, scope), ProjectShowLive,
+          session: %{"id" => a.uuid, "current_user_uuid" => worker.uuid}
+        )
+
+      done(view, last)
+
+      if quick?,
+        do: write!(last),
+        else: render_submit(view, "next_up_confirm", %{"uuid" => last.uuid})
+
+      who = %{worker.uuid => :worker, ctx.admin.uuid => :admin, ctx.olga.user_uuid => :olga}
+
+      for {row, n} <- Enum.zip(rows, since) do
+        lines =
+          for e <- row |> entries() |> Enum.drop(n),
+              do: {e.action, who[e.actor_uuid], who[e.target_uuid], Map.keys(e.metadata)}
+
+        {status(row), who[fresh(row).completed_by_uuid], Enum.sort(lines)}
+      end
+    end
+
+    assert [{"done", :worker, _}, {"done", _, _}, _, {"todo", nil, [_ | _]}] =
+             dialog = written.(false)
+
     assert written.(true) == dialog
   end
 

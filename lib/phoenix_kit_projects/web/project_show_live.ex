@@ -5713,6 +5713,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
+  # A gate's own refusal (feature off, no permission) is the better message, and
+  # so is who closed the task or is closing it.
+  defp say_why_not(socket) do
+    if Phoenix.Flash.get(socket.assigns.flash, :error) || socket.assigns.said,
+      do: socket,
+      else: put_flash(socket, :error, gettext("This task cannot move there."))
+  end
+
   # How a drop ended, read back rather than assumed: the card is where it
   # was dropped, or a dialog asks about it first (the release, next up, the
   # subtasks question), or the step refused or did nothing — a waiting
@@ -5826,14 +5834,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           :pending ->
             {:noreply, socket |> revert_board_card(uuid) |> load_assignments()}
 
-          # Said, not flashed green: nothing was written. A gate's own
-          # refusal (feature off, no permission) is the better message, and so
-          # is who closed the task or is closing it.
+          # Said, not flashed green: nothing was written.
           :error ->
-            socket =
-              if Phoenix.Flash.get(socket.assigns.flash, :error) || socket.assigns.said,
-                do: socket,
-                else: put_flash(socket, :error, gettext("This task cannot move there."))
+            socket = say_why_not(socket)
 
             {:noreply,
              socket

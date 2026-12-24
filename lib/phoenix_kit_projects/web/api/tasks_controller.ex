@@ -1148,44 +1148,49 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
         invalid_transition(a.status)
 
       true ->
-        before = OutlineApi.statuses(a.project_uuid)
-        {action, result} = apply_transition(a, to, key)
+        write_transition(conn, a, to)
+    end
+  end
 
-        case result do
-          {:ok, _} ->
-            log_transition(conn, action, a, to, key)
-            sync_project_completion(conn)
+  defp write_transition(conn, a, to) do
+    key = conn.assigns.pk_api_key
+    before = OutlineApi.statuses(a.project_uuid)
+    {action, result} = apply_transition(a, to, key)
 
-            # the rows the move took with it: the tasks under a completed
-            # one, a parent whose last task this was, the parents a reopen
-            # reopened
-            also = OutlineApi.changed_besides(before, OutlineApi.statuses(a.project_uuid), a.uuid)
-            {200, %{task: Json.task(Projects.get_assignment(a.uuid)), also_changed: also}}
+    case result do
+      {:ok, _} ->
+        log_transition(conn, action, a, to, key)
+        sync_project_completion(conn)
 
-          # Somebody closed it after this request read it as open.
-          {:already, done} ->
-            invalid_transition(done.status)
+        # the rows the move took with it: the tasks under a completed
+        # one, a parent whose last task this was, the parents a reopen
+        # reopened
+        also = OutlineApi.changed_besides(before, OutlineApi.statuses(a.project_uuid), a.uuid)
+        {200, %{task: Json.task(Projects.get_assignment(a.uuid)), also_changed: also}}
 
-          {:error, :not_found} ->
-            Json.error_body(404, "not_found", "The task is gone.")
+      # Somebody closed it after this request read it as open.
+      {:already, done} ->
+        invalid_transition(done.status)
 
-          # The conditions or the strict order keep it where it is: said, with
-          # what to do first; nothing was written, so nothing is logged.
-          {:error, {:refused, reasons}} ->
-            # What a row of a project the key cannot reach is called is not
-            # told, in the words or in the list.
-            reasons = Projects.mask_refusals(reasons, &Json.within_reach?(key, &1))
+      {:error, :not_found} ->
+        Json.error_body(404, "not_found", "The task is gone.")
 
-            Json.error_body(
-              409,
-              "refused",
-              Projects.refusal_text(reasons, :unrestricted, hints: false, localize: false),
-              %{reasons: Json.refusal_reasons(reasons)}
-            )
+      # The conditions or the strict order keep it where it is: said, with
+      # what to do first; nothing was written, so nothing is logged.
+      {:error, {:refused, reasons}} ->
+        # What a row of a project the key cannot reach is called is not
+        # told, in the words or in the list.
+        reasons = Projects.mask_refusals(reasons, &Json.within_reach?(key, &1))
 
-          {:error, %Ecto.Changeset{} = cs} ->
-            Json.changeset_error(cs)
-        end
+        Json.error_body(
+          409,
+          "refused",
+          Projects.refusal_text(reasons, :unrestricted, hints: false, localize: false),
+          %{reasons: Json.refusal_reasons(reasons)}
+        )
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        Json.changeset_error(cs)
     end
   end
 
