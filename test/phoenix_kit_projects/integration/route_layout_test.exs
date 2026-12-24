@@ -238,6 +238,36 @@ defmodule PhoenixKitProjects.Integration.RouteLayoutTest do
     assert late?.(~N[2026-03-09 12:00:00])
   end
 
+  test "a done step's length goes back by its own weekend rule" do
+    root = root!()
+    row = days!(root, "drying", 5)
+    write!(row, counts_weekends: true)
+    done!(row, ~U[2026-03-09 00:00:00Z])
+
+    assert span(layout(root), row) == {~N[2026-03-04 00:00:00], ~N[2026-03-09 00:00:00]}
+  end
+
+  test "a step in work with no stored start begins now" do
+    root = root!()
+    row = days!(root, "in work", 2)
+    write!(row, status: "in_progress", started_at: nil)
+
+    assert span(layout(root), row) == {~N[2026-03-11 00:00:00], ~N[2026-03-13 00:00:00]}
+  end
+
+  test "a block whose row is not accepted yet goes by its own plan" do
+    root = root!()
+    days!(root, "before", 10)
+    {block, link} = subproject!(root, "Offered")
+    row = days!(block, "step", 3)
+    write!(block, started_at: ~U[2026-03-09 00:00:00Z])
+    write!(link, review_status: "pending")
+
+    layout = layout(block)
+    assert span(layout, row) == {~N[2026-03-11 00:00:00], ~N[2026-03-14 00:00:00]}
+    assert NaiveDateTime.compare(layout[row.uuid].due, ~N[2026-03-12 00:00:00]) == :eq
+  end
+
   test "a block opened by itself has the days, and the planned ends, of the project's timeline" do
     p = plan!()
     {inner, _} = subproject!(Projects.get_project(p.c1.project_uuid), "Inner")

@@ -46,13 +46,40 @@ defmodule PhoenixKitProjects.Web.RouteLayoutLiveTest do
     task!(project, title, [], %{"estimated_duration" => n, "estimated_duration_unit" => "days"})
   end
 
-  test "the timeline and the calendar tab draw it", ctx do
-    for page <- [ProjectGanttLive, ProjectCalendarLive] do
-      {:ok, view, _} = live_isolated(ctx.conn, page, session: ctx.session)
-      html = render(view)
-      assert html =~ "Survey"
-      assert html =~ "Drawings"
-    end
+  # By the plan "Drawings" lies right after "Survey" and ended eight days ago.
+  test "on the timeline the open step starts today, three days after the done one", ctx do
+    {:ok, view, _} = live_isolated(ctx.conn, ProjectGanttLive, session: ctx.session)
+    html = render(view)
+    {survey, day} = bar(html, ctx.done)
+    {drawings, width} = bar(html, ctx.open)
+    [today] = numbers(html, ".lg-today", ~r/left: ([\d.]+)%/)
+
+    assert_in_delta width / day, 10, 0.1
+    assert_in_delta (drawings - survey - day) / day, 3, 0.1
+    assert abs(drawings - today) <= day
+  end
+
+  test "on the calendar tab the open step lies on today, the done one does not", ctx do
+    {:ok, view, _} = live_isolated(ctx.conn, ProjectCalendarLive, session: ctx.session)
+    today = &"[data-date='#{DateTime.to_date(ago(0))}'] [phx-value-event-id='#{&1.uuid}']"
+
+    assert has_element?(view, today.(ctx.open))
+    refute has_element?(view, today.(ctx.done))
+  end
+
+  # Where a bar starts and how long it is, in percent of the timeline.
+  defp bar(html, row),
+    do:
+      html
+      |> numbers(".lg-bar[data-event-id='#{row.uuid}']", ~r/left: ([\d.]+)%; width: ([\d.]+)%/)
+      |> List.to_tuple()
+
+  defp numbers(html, selector, pattern) do
+    [style] =
+      html |> LazyHTML.from_fragment() |> LazyHTML.query(selector) |> LazyHTML.attribute("style")
+
+    [_ | found] = Regex.run(pattern, style)
+    Enum.map(found, &(&1 |> Float.parse() |> elem(0)))
   end
 
   test "a list of projects gets the same days, and the late step is late", ctx do

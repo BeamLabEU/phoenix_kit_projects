@@ -17,6 +17,7 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
     CalendarDisplay,
     Extensions,
     Features,
+    Order,
     Projects,
     QueryCounter,
     Schedule,
@@ -273,6 +274,26 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
     write!(root, completed_at: ~U[2026-03-05 00:00:00Z])
     assert %{mark: nil, delta_label: nil} = standing(b, now)
     assert %{late?: false} = Schedule.in_routes([Projects.get_project(b.uuid)], now: now)[b.uuid]
+  end
+
+  test "a sub-project of a template is the top of its own line" do
+    template = root!()
+    {block, _} = subproject!(template, "Copy me")
+    {:ok, block} = Features.set_flags(block, %{"strict_order" => true})
+    write!(block, started_at: @monday)
+    write!(template, is_template: true)
+    uuid = block.uuid
+
+    assert %{^uuid => [%{uuid: ^uuid}]} = Order.routes([uuid])
+  end
+
+  test "outside a route the work of a task with subtasks is theirs" do
+    root = root!(strict: false)
+    parent = days!(root, "Fitting", 9)
+    sub = subtask!(parent, "Frame")
+    write!(sub, estimated_duration: 1, estimated_duration_unit: "days")
+
+    assert standing(root, ~U[2026-03-02 12:00:00Z]).total.days == 1
   end
 
   test "a weekend after the planned end is not a delay" do
