@@ -147,7 +147,7 @@ defmodule PhoenixKitProjects.Integration.ConditionMetNoticeTest do
     assert told(ctx) == []
   end
 
-  test "the history does not call it ready to start", ctx do
+  test "the history holds it as a line about a met condition", ctx do
     a = step!(ctx, "Buy boards", [paid()])
     answer(a, no())
     answer(a, yes())

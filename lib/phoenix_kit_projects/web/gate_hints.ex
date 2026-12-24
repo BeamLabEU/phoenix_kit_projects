@@ -84,9 +84,8 @@ defmodule PhoenixKitProjects.Web.GateHints do
   strict order holds reads as waiting. Display only.
   """
   @spec shown_status(%{optional(String.t()) => hint()}, String.t()) :: String.t()
-  def shown_status(hints, "todo") do
-    if Enum.any?(hints, fn {_step, hint} -> hint.order end), do: "waiting", else: "todo"
-  end
+  def shown_status(%{"in_progress" => %{order: order}}, "todo") when order != nil,
+    do: "waiting"
 
   def shown_status(_hints, status), do: status
 

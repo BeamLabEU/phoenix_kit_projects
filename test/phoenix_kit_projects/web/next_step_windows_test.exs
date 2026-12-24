@@ -175,6 +175,17 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       refute has_element?(lv, "[data-view-status]", "Can be started")
     end
 
+    test "does not include one that only has a held subtask", ctx do
+      parent = task!(ctx.root, "parent", [], %{"status" => "todo"})
+      sub = after!(ctx, subtask!(parent, "sub"))
+      assert sub.parent_uuid == parent.uuid
+      lv = page(ctx)
+
+      badge = lv |> element("#row-status-pop-#{parent.uuid} [data-pop-trigger]") |> render()
+      assert badge =~ "Can be started"
+      refute has_element?(lv, "#row-start-#{parent.uuid}[disabled]")
+    end
+
     test "a condition alone does not turn Not needed off", ctx do
       {:ok, %{assignment: free}} =
         Projects.create_task_with_assignment(
