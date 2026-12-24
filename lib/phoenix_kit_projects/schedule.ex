@@ -12,12 +12,15 @@ defmodule PhoenixKitProjects.Schedule do
     * where the strict order acts (`Order.routes/1`) the steps go one after
       another, so a step's planned end means something: behind is an open step
       whose planned end has passed, by the working time since. A step with no
-      estimate has no end to miss. Ahead is said from a whole day on. The
-      forecast is the end of the timeline's last bar and the work left what
-      lies between now and there (`ScheduleLayout.route/3`);
+      estimate has no end to miss. Ahead is a forecast before the planned
+      end, said from a whole day on. The forecast is the end of the timeline's
+      last bar and the work left what lies between now and there
+      (`ScheduleLayout.route/4`). The plan is the top project's: a sub-project
+      is judged by its own steps in it, never by its own start;
     * elsewhere, the share done against the share of the plan's time gone.
 
-  Past the project's own planned end it is overdue either way. A completed or
+  Past its own planned end a project is overdue either way; a sub-project of a
+  route is behind then, as its steps are. A completed or
   archived project (or one inside an archived project, where the strict order
   acts) has no mark.
   """
@@ -56,8 +59,8 @@ defmodule PhoenixKitProjects.Schedule do
     * `:now` — the moment to judge at.
 
   Reads whether the strict order acts and, where it does, the steps nested in
-  the project: a few reads per level of the tree, none for a project that has
-  ended or is archived.
+  the project (of a sub-project, the whole tree it is part of): a few reads per
+  level of the tree, none for a project that has ended or is archived.
   """
   @spec of(Project.t(), [Assignment.t()], keyword()) :: t() | nil
   def of(project, rows, opts \\ [])
@@ -93,7 +96,7 @@ defmodule PhoenixKitProjects.Schedule do
   end
 
   defp by_steps(project, rows, line, now) do
-    route = ScheduleLayout.route(project, tree(project, rows), now)
+    route = ScheduleLayout.route(project, line, tree(project, rows, line), now)
     work = route.steps |> Enum.map(&{&1.assignment, &1.amount}) |> work()
 
     if work.total.hours > 0 do
@@ -104,30 +107,28 @@ defmodule PhoenixKitProjects.Schedule do
       }
 
       late = late_by(project, route.steps, now)
+      ahead = work_between(project, route.ends, route.planned_end)
 
       cond do
-        Enum.any?(line, & &1.archived_at) ->
-          unmarked(standing)
-
-        standing.mark == :overdue ->
-          standing
-
-        late.hours > 0 ->
-          %{standing | mark: :behind, expected_pct: nil, delta_label: text(late, project)}
-
-        standing.mark == :ahead and standing.delta.days >= 1 ->
-          standing
-
-        true ->
-          unmarked(standing)
+        Enum.any?(line, & &1.archived_at) -> unmarked(standing)
+        standing.mark == :overdue and match?([_top], line) -> standing
+        late.hours > 0 -> marked(standing, :behind, late, project)
+        ahead.days >= 1 -> marked(standing, :ahead, ahead, project)
+        true -> unmarked(standing)
       end
     end
   end
 
-  defp tree(project, rows) do
-    children = for %{child_project_uuid: uuid} when is_binary(uuid) <- rows, do: uuid
+  # The rows the walk needs: the project's own are at hand.
+  defp tree(project, rows, line) do
+    above = List.last(line).uuid
 
-    children
+    missing =
+      if above == project.uuid,
+        do: for(%{child_project_uuid: uuid} when is_binary(uuid) <- rows, do: uuid),
+        else: [above, project.uuid]
+
+    missing
     |> Projects.assignments_by_project(preload: [:task, :child_project])
     |> Map.put(project.uuid, rows)
   end
@@ -136,9 +137,15 @@ defmodule PhoenixKitProjects.Schedule do
   defp late_by(project, steps, now) do
     steps
     |> Enum.filter(& &1.due)
-    |> Enum.map(&Project.work_hours_between(project, &1.due, now))
-    |> Enum.max(fn -> 0 end)
-    |> WorkAmount.of(weekends?(project))
+    |> Enum.map(&work_between(project, &1.due, now))
+    |> Enum.max_by(& &1.hours, fn -> WorkAmount.zero() end)
+  end
+
+  defp work_between(project, from, to),
+    do: project |> Project.work_hours_between(from, to) |> WorkAmount.of(weekends?(project))
+
+  defp marked(standing, mark, delta, project) do
+    %{standing | mark: mark, expected_pct: nil, delta: delta, delta_label: text(delta, project)}
   end
 
   defp unmarked(standing), do: %{standing | mark: nil, delta_label: nil}

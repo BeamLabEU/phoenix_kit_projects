@@ -238,6 +238,31 @@ defmodule PhoenixKitProjects.Integration.RouteLayoutTest do
     assert late?.(~N[2026-03-09 12:00:00])
   end
 
+  test "a block opened by itself has the days, and the planned ends, of the project's timeline" do
+    p = plan!()
+    {inner, _} = subproject!(Projects.get_project(p.c1.project_uuid), "Inner")
+    deep = days!(inner, "deep", 2)
+    whole = layout(p.root)
+
+    for {row, rows} <- [
+          {p.a1, [p.a1, p.a2]},
+          {p.b1, [p.b1, p.b2]},
+          {p.c1, [p.c1, deep]},
+          {deep, [deep]}
+        ],
+        started <- [nil, @monday] do
+      block = Projects.get_project(row.project_uuid)
+      write!(block, started_at: started)
+      {items, layout} = tree(block)
+
+      assert Map.take(layout, Enum.map(rows, & &1.uuid)) ==
+               Map.take(whole, Enum.map(rows, & &1.uuid))
+
+      assert Enum.sort(Map.keys(layout)) == items |> Enum.map(& &1.uuid) |> Enum.sort()
+      assert Enum.find(items, &(&1.uuid == row.uuid)).parent_uuid == nil
+    end
+  end
+
   test "without the strict order, or before the start, the plan is laid out as before" do
     p = plan!(strict: false)
     layout = layout(p.root)
@@ -265,5 +290,13 @@ defmodule PhoenixKitProjects.Integration.RouteLayoutTest do
     {_, few_reads} = QueryCounter.count(fn -> ScheduleLayout.trees(projects) end)
     {_, more_reads} = QueryCounter.count(fn -> ScheduleLayout.trees(more) end)
     assert few_reads == more_reads
+
+    blocks =
+      for %{root: root} <- plans ++ [plan!()],
+          do: hd(Projects.list_assignments(root.uuid)).child_project
+
+    {_, one_read} = QueryCounter.count(fn -> ScheduleLayout.trees(Enum.take(blocks, 1)) end)
+    {_, all_reads} = QueryCounter.count(fn -> ScheduleLayout.trees(blocks) end)
+    assert one_read == all_reads
   end
 end

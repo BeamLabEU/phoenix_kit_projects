@@ -13,7 +13,15 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Extensions, Features, Projects, QueryCounter, Schedule}
+  alias PhoenixKitProjects.{
+    Extensions,
+    Features,
+    Projects,
+    QueryCounter,
+    Schedule,
+    ScheduleLayout
+  }
+
   alias PhoenixKitProjects.Schemas.Project
   alias PhoenixKitProjects.Test.Repo
 
@@ -160,6 +168,71 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
     assert %{mark: nil} = standing(inner, ~U[2026-03-03 10:00:00Z])
   end
 
+  # Every block is started with the project, long before its turn:
+  #   A: a1 (10 days), planned to end with Friday 13 March
+  #   B: b1 (1 day), b2 (2 days), planned to end on 17 and 19 March, 00:00
+  defp started_together! do
+    root = root!()
+    {a, _} = subproject!(root, "A")
+    a1 = days!(a, "a1", 10)
+    {b, _} = subproject!(root, "B")
+    [b1, b2] = [days!(b, "b1", 1), days!(b, "b2", 2)]
+    for block <- [a, b], do: {:ok, _} = Projects.start_project(block, @monday)
+    %{root: root, a: a, b: b, a1: a1, b1: b1, b2: b2}
+  end
+
+  test "a block started with the project is not behind before its turn" do
+    %{root: root, b: b, b2: b2} = started_together!()
+
+    for now <- [~U[2026-03-02 00:01:00Z], ~U[2026-03-06 00:00:00Z], ~U[2026-03-13 00:00:00Z]] do
+      assert %{mark: nil, delta_label: nil} = standing(b, now)
+    end
+
+    # Its own three days of work, ending where the project's timeline ends them.
+    now = ~U[2026-03-06 00:00:00Z]
+    {_, layout} = ScheduleLayout.tree(Projects.get_project(root.uuid), now: now)
+    standing = standing(b, now)
+    assert standing.remaining.days == 3
+
+    assert NaiveDateTime.compare(DateTime.to_naive(standing.projected_end), layout[b2.uuid].end) ==
+             :eq
+
+    assert DateTime.compare(standing.projected_end, ~U[2026-03-24 00:00:00Z]) == :gt
+  end
+
+  test "past a planned end the project and the block say the same delay" do
+    %{root: root, b: b, a1: a1} = started_together!()
+    done!(a1, ~U[2026-03-14 00:00:00Z])
+
+    for {project, now} <- [
+          {root, ~U[2026-03-16 23:00:00Z]},
+          {b, ~U[2026-03-16 23:00:00Z]}
+        ],
+        do: assert(%{mark: nil} = standing(project, now))
+
+    now = ~U[2026-03-18 00:00:00Z]
+    assert %{mark: :behind, delta_label: label} = standing(root, now)
+    assert %{mark: :behind, delta_label: ^label} = standing(b, now)
+    assert label == "1 working day"
+  end
+
+  test "a block past its last planned end is behind, never overdue by its own start" do
+    %{b: b, a1: a1} = started_together!()
+    done!(a1, ~U[2026-03-14 00:00:00Z])
+    assert %{mark: :behind} = standing(b, ~U[2026-04-10 00:00:00Z])
+  end
+
+  test "ahead is the same on both pages" do
+    %{root: root, b: b, a1: a1, b1: b1} = started_together!()
+    done!(a1, ~U[2026-03-09 00:00:00Z])
+    write!(b1, status: "in_progress", started_at: ~U[2026-03-09 00:00:00Z])
+
+    for project <- [root, b] do
+      assert %{mark: :ahead, delta_label: "5 working days"} =
+               standing(project, ~U[2026-03-09 12:00:00Z])
+    end
+  end
+
   test "an archived or finished project has no mark, with or without the strict order" do
     for strict <- [true, false] do
       %{root: root} = plan!(strict: strict)
@@ -190,5 +263,13 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
     end
 
     assert reads.(small) == reads.(big)
+    [small_block, big_block] = for root <- [small, big], do: block!(root)
+    assert reads.(small_block) == reads.(big_block)
+  end
+
+  defp block!(root) do
+    [%{child_project_uuid: uuid} | _] = Projects.list_assignments(root.uuid)
+    {:ok, block} = uuid |> Projects.get_project() |> Projects.start_project(@monday)
+    block
   end
 end

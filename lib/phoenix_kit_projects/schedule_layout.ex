@@ -13,6 +13,9 @@ defmodule PhoenixKitProjects.ScheduleLayout do
   A started project whose steps go one after another (`Order.routes/1`, asked
   for the whole list at once) is laid out from the facts instead: a done step
   lies where it was done, an open one from now on, after the steps before it.
+  A sub-project there has the days it has in the walk of the top project above
+  it: it may have been started together with that one, long before its turn, so
+  its own start is no plan.
 
   The walk is hour-precise (`NaiveDateTime` spans in UTC, matching the
   project's stored `started_at`) and zoom/display-independent; consumers decide
@@ -100,8 +103,9 @@ defmodule PhoenixKitProjects.ScheduleLayout do
   def trees(projects, opts \\ []) when is_list(projects) do
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
     uuids = Enum.map(projects, & &1.uuid)
-    by_project = Projects.assignments_by_project(uuids)
     routes = Order.routes(uuids)
+    tops = for {_uuid, line} <- routes, do: List.last(line).uuid
+    by_project = Projects.assignments_by_project(uuids ++ tops)
 
     Enum.map(projects, fn project ->
       items = collect_items(project, nil, 0, by_project, %{})
@@ -111,58 +115,50 @@ defmodule PhoenixKitProjects.ScheduleLayout do
           {items, pin_dates(items, plan(items, project))}
 
         line ->
-          %{layout: layout} = facts(items, plan(items, project), List.last(line).started_at, now)
-          {items, layout}
+          %{layout: layout} = facts(whole(project, line, by_project, now))
+          {items, Map.take(layout, Enum.map(items, & &1.uuid))}
       end
     end)
   end
 
   @doc """
-  Where a started route project stands, from the walk `tree/2` draws:
+  Where a project of a started route stands, from the walk `tree/2` draws:
 
     * `steps` — its work (no sub-project's row, no task with subtasks), each
       with its amount and `due`, the planned end by the steps' lengths alone,
       after which it is late (nil without an estimate);
-    * `left` — the work ahead, from now to `ends`;
-    * `ends` — when the last open step ends: the end of the last bar.
+    * `left` — the work ahead: of the top project what lies between now and
+      `ends`, of a sub-project its own steps';
+    * `ends` — when its last open step ends: the end of its last bar;
+    * `planned_end` — when its last step was to end.
 
-  `by_project` holds the rows of the project and of what is nested in it, as
+  `line` is the project's in `Order.routes/1`. `by_project` holds the rows of
+  the project, of the top one of the line and of what is nested in them, as
   `Projects.assignments_by_project/2` reads them.
   """
-  @spec route(Project.t(), %{String.t() => [Assignment.t()]}, DateTime.t()) :: %{
+  @spec route(Project.t(), [Project.t()], %{String.t() => [Assignment.t()]}, DateTime.t()) :: %{
           steps: [%{assignment: Assignment.t(), amount: WorkAmount.t(), due: DateTime.t() | nil}],
           left: WorkAmount.t(),
-          ends: DateTime.t()
+          ends: DateTime.t(),
+          planned_end: DateTime.t()
         }
-  def route(%Project{started_at: %DateTime{} = start} = project, by_project, now) do
-    items = collect_items(project, nil, 0, by_project, %{})
-
-    %{layout: layout, due: due, cursor: cursor, left: left} =
-      facts(items, plan(items, project), start, now)
-
-    parents = MapSet.new(items, & &1.parent_uuid)
+  def route(%Project{} = project, line, by_project, now) do
+    whole = whole(project, line, by_project, now)
+    %{layout: layout, due: due} = walked = facts(whole)
+    parents = MapSet.new(whole.items, & &1.parent_uuid)
 
     steps =
       Enum.reject(
-        items,
+        within(whole),
         &(MapSet.member?(parents, &1.uuid) or Assignment.subproject?(&1.assignment))
       )
 
-    # A step kept on dates of its own can end after the walk.
     ends =
       steps
       |> Enum.filter(&(&1.assignment.status != "done"))
-      |> Enum.map(&DateTime.from_naive!(layout[&1.uuid].end, "Etc/UTC"))
+      |> Enum.map(&utc(layout[&1.uuid].end))
       |> Enum.max(DateTime, fn -> now end)
       |> later(now)
-
-    left =
-      if DateTime.compare(ends, cursor) == :eq,
-        do: left,
-        else:
-          project
-          |> Project.work_hours_between(now, ends)
-          |> WorkAmount.of(project.counts_weekends)
 
     %{
       steps:
@@ -174,9 +170,54 @@ defmodule PhoenixKitProjects.ScheduleLayout do
             due: due[item.uuid]
           }
         ),
-      left: left,
-      ends: ends
+      left: left(whole, walked, ends),
+      ends: ends,
+      planned_end:
+        steps |> Enum.map(&utc(whole.plan[&1.uuid].end)) |> Enum.max(DateTime, fn -> now end)
     }
+  end
+
+  # A sub-project's own work, as if its turn were now.
+  defp left(%{link: link} = whole, _walked, _ends) when is_binary(link),
+    do: follow_from(whole, link).left
+
+  # A step kept on dates of its own can end after the walk.
+  defp left(%{top: top, now: now}, walked, ends) do
+    if DateTime.compare(ends, walked.cursor) == :eq,
+      do: walked.left,
+      else: top |> Project.work_hours_between(now, ends) |> WorkAmount.of(top.counts_weekends)
+  end
+
+  # The tree the plan of `project` is part of: that of the top project of its
+  # line. `link` is the row `project` hangs by, nil for the top project itself.
+  defp whole(project, line, by_project, now) do
+    top = List.last(line)
+    items = collect_items(top, nil, 0, by_project, %{})
+    link = Enum.find(items, &(&1.assignment.child_project_uuid == project.uuid))
+
+    if link || top.uuid == project.uuid do
+      %{
+        top: top,
+        link: link && link.uuid,
+        items: items,
+        children: Enum.group_by(items, & &1.parent_uuid),
+        plan: plan(items, top),
+        start: schedule_anchor(top),
+        now: now
+      }
+    else
+      # Its row above is not accepted yet: it is in nobody's plan but its own.
+      whole(project, [project], by_project, now)
+    end
+  end
+
+  defp within(%{link: nil, items: items}), do: items
+  defp within(%{link: link} = whole), do: below(whole, link)
+
+  defp below(whole, uuid) do
+    whole.children
+    |> Map.get(uuid, [])
+    |> Enum.flat_map(&[&1 | below(whole, &1.uuid)])
   end
 
   # Every item one after another from the project's start.
@@ -197,22 +238,17 @@ defmodule PhoenixKitProjects.ScheduleLayout do
 
   # The layout of a route: `plan` is the same tree laid out by lengths alone.
   # `cursor` is where the walk ends, `left` the work from now to there.
-  defp facts(items, plan, project_start, now) do
-    ctx = %{
-      children: Enum.group_by(items, & &1.parent_uuid),
-      plan: plan,
-      start: project_start,
-      now: now
-    }
-
-    walked =
-      ctx.children
-      |> Map.get(nil, [])
-      |> follow(ctx, %{layout: %{}, due: %{}, cursor: now, left: WorkAmount.zero()})
-
+  defp facts(whole) do
+    walked = follow_from(whole, nil)
     # A row no walk reaches (its parents form a loop) keeps its planned place.
-    layout = plan |> Map.merge(walked.layout) |> then(&pin_dates(items, &1))
+    layout = whole.plan |> Map.merge(walked.layout) |> then(&pin_dates(whole.items, &1))
     %{walked | layout: layout}
+  end
+
+  defp follow_from(whole, parent_uuid) do
+    whole.children
+    |> Map.get(parent_uuid, [])
+    |> follow(whole, %{layout: %{}, due: %{}, cursor: whole.now, left: WorkAmount.zero()})
   end
 
   defp follow(rows, ctx, acc) do
@@ -254,12 +290,12 @@ defmodule PhoenixKitProjects.ScheduleLayout do
     do:
       Project.working_moment(
         item.project,
-        DateTime.from_naive!(ctx.plan[item.uuid].end, "Etc/UTC")
+        utc(ctx.plan[item.uuid].end)
       )
 
   defp place(%{assignment: %{status: "done"} = a} = item, amount, ctx, acc) do
     to =
-      a.completed_at || earlier(DateTime.from_naive!(ctx.plan[item.uuid].end, "Etc/UTC"), ctx.now)
+      a.completed_at || earlier(utc(ctx.plan[item.uuid].end), ctx.now)
 
     from =
       cond do
@@ -311,6 +347,7 @@ defmodule PhoenixKitProjects.ScheduleLayout do
     do: %{project | counts_weekends: task_counts_weekends?(a, project)}
 
   defp naive(%DateTime{} = at), do: DateTime.to_naive(at)
+  defp utc(%NaiveDateTime{} = at), do: DateTime.from_naive!(at, "Etc/UTC")
   defp later(a, b), do: if(DateTime.compare(a, b) == :lt, do: b, else: a)
   defp earlier(a, b), do: if(DateTime.compare(a, b) == :gt, do: b, else: a)
 

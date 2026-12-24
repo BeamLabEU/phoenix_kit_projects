@@ -31,7 +31,7 @@ defmodule PhoenixKitProjects.Web.RouteMarksTest do
   end
 
   defp ago(hours),
-    do: DateTime.utc_now() |> DateTime.add(-hours * 3600) |> DateTime.truncate(:second)
+    do: DateTime.utc_now() |> DateTime.add(round(-hours * 3600)) |> DateTime.truncate(:second)
 
   defp page(conn, project) do
     {:ok, view, _} = live(conn, "/en/admin/projects/#{project.uuid}")
@@ -57,6 +57,29 @@ defmodule PhoenixKitProjects.Web.RouteMarksTest do
 
     assert has_element?(view, "[data-schedule-mark].badge-error", "1 day behind")
     assert has_element?(view, strip(project) <> " .text-error")
+  end
+
+  test "the page of a block started with the project speaks by the project's plan", %{conn: conn} do
+    # A first block of two steps of two days, then this one.
+    project = project!(true, ago(3 * 24), 2)
+
+    {:ok, %{child_project: block}} =
+      Projects.create_subproject(project.uuid, %{"name" => "Later", "counts_weekends" => "true"})
+
+    days = %{"estimated_duration" => 1, "estimated_duration_unit" => "days"}
+    for title <- ["first", "second"], do: task!(block, title, [], days)
+    {:ok, block} = Projects.start_project(block, ago(3 * 24))
+    view = page(conn, block)
+
+    refute has_element?(view, "[data-schedule-mark]")
+    assert has_element?(view, strip(block), "2 days")
+    refute has_element?(view, strip(block) <> " .text-error")
+
+    # Begun earlier: the first step here was to end half a day ago.
+    {:ok, _} = Projects.update_project(project, %{started_at: ago(5.5 * 24)})
+    view = page(conn, block)
+    assert has_element?(view, "[data-schedule-mark].badge-error", "behind")
+    assert has_element?(view, strip(block) <> " .text-error")
   end
 
   test "without the strict order the page is as it was", %{conn: conn} do

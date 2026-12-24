@@ -27,9 +27,15 @@ Rules for this live in [AGENTS.md](../../AGENTS.md) → Feature notes.
     steps' lengths from the project's start, their own dates aside), by the
     working time since; the longest delay is said. A step with no estimate has
     no end to miss, a planned end on a Friday is not missed until Monday;
-  - ahead is said from a whole day on, else there is no mark;
+  - ahead = the forecast is before the planned end, said from a whole day on,
+    else there is no mark;
   - the forecast is the end of the timeline's last bar and the work left what
-    lies between now and there (`ScheduleLayout.route/3`).
+    lies between now and there (`ScheduleLayout.route/4`);
+  - the plan is the top project's. A host may start every sub-project together
+    with it, so a sub-project's `started_at` says nothing about its turn: its
+    page takes its own steps out of the walk of the whole tree (work left =
+    its own steps', forecast = the end of its last one, the same `due`), and
+    past its planned end it is behind, not overdue.
 - `progress_pct` on an assignment contributes proportionally to "done hours"
   only when `track_progress` is enabled.
 
@@ -49,8 +55,8 @@ its real start to now at least, any other open step starts from now on, after
 the steps before it; a step with its own dates stays on them. An open step then
 never ends before now, so its span carries `due` and
 `CalendarDisplay.task_late?/3` goes by that: late on a calendar is what is
-behind on the page. A block has no start of its own: on its own page its open
-steps are laid out from now, as ever.
+behind on the page. A sub-project opened by itself, and in a list, has the days
+it has in the top project's walk.
 
 ## Completion auto-detection
 
