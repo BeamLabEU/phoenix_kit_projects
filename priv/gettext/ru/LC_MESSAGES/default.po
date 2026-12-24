@@ -11995,3 +11995,8 @@ msgstr "В ожидании: %{count}"
 #, elixir-autogen, elixir-format
 msgid "It is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
 msgstr "Она выполнена, значит, эти задачи можно начинать: люди ниже получат уведомление после подтверждения, с вашим комментарием. Отмените — и всё останется как есть."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "What comes next waits for a person: open the project."
+msgstr "Дальше нужно решение человека: откройте проект."

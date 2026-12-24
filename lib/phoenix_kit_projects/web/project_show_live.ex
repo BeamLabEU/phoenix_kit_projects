@@ -5949,10 +5949,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
-  # Whose Done it is, `QuickDone` asks.
+  # Whose Done it is, `QuickDone` asks; of a step below this page only, since
+  # the uuid is the browser's and the answer tells whether it is done.
   defp gated_handle_event("undo_done", %{"uuid" => uuid}, socket) when is_binary(uuid) do
     socket =
-      with :too_late <- QuickDone.undo(uuid, Activity.actor_uuid(socket)),
+      with [_] <- rows_below(socket, [uuid]),
+           :too_late <- QuickDone.undo(uuid, Activity.actor_uuid(socket)),
            text when is_binary(text) <- HeldDone.too_late_text(uuid, Activity.actor_uuid(socket)) do
         say(socket, text)
       else

@@ -106,6 +106,7 @@ defmodule PhoenixKitProjects.Web.MyProjectsHeldDoneTest do
 
     assert has_element?(view, "#my-steps-said", "Cut boards")
     assert has_element?(view, "#my-steps-said", "Done. Next: Paint boards")
+    refute has_element?(view, "#my-steps-said", "waits for a person")
     refute has_element?(view, row(ctx.a))
     assert has_element?(view, row(next), "Can be started")
     view |> element("#my-steps-said-close") |> render_click()
@@ -180,6 +181,54 @@ defmodule PhoenixKitProjects.Web.MyProjectsHeldDoneTest do
     assert_receive {:over, _}
     assert has_element?(view, refused(ctx.a), "No.")
     refute has_element?(view, "#my-steps-said")
+  end
+
+  test "an Undo made up for a step that is not held says nothing of it", ctx do
+    foreign = fixture_project(%{"start_mode" => "immediate"})
+    secret = task!(foreign, "Secret step", [], %{"status" => "todo"})
+    {:ok, _} = Projects.complete_assignment(secret, nil)
+    ref = "#{Projects.get_project(foreign.uuid).key}-#{secret.number}"
+    assert Projects.get_assignment(ref).uuid == secret.uuid
+
+    stranger = fake_scope(user_uuid: user!("stranger").uuid, permissions: [], roles: [])
+    stranger = %{ctx | conn: put_test_scope(ctx.conn, stranger)}
+
+    for who <- [stranger, ctx], view = list(who), id <- [secret.uuid, ref, "nonsense"] do
+      html = render_click(view, "undo_done", %{"uuid" => id})
+      refute html =~ "Secret step"
+      refute html =~ "It is done already"
+      refute has_element?(view, "#my-steps-said")
+    end
+
+    assert status(secret) == "done"
+  end
+
+  test "an own Undo that came after the write leaves what was said of it", ctx do
+    press!(ctx, ctx.a)
+    view = list(ctx)
+    {:ok, _} = QuickDone.write_now(ctx.a.uuid)
+    render_click(view, "undo_done", %{"uuid" => ctx.a.uuid})
+    assert has_element?(view, "#my-steps-said", "Cut boards")
+    assert has_element?(view, "#my-steps-said", "Done.")
+    assert status(ctx.a) == "done"
+  end
+
+  test "steps left to a person's answer: said, with where to give it", ctx do
+    next = mine!(ctx.root, "Paint boards", ctx.person)
+    {:ok, _} = Projects.update_assignment_status(next, %{status: "waiting"})
+    {:ok, _} = Projects.add_dependency(next.uuid, ctx.a.uuid)
+    press!(ctx, ctx.a)
+    view = list(ctx)
+    passing!(Projects.get_project(ctx.root.uuid), false)
+    {:ok, {:done, %{finished: [_]}}} = QuickDone.write_now(ctx.a.uuid)
+
+    assert status(next) == "waiting"
+
+    assert has_element?(
+             view,
+             "#my-steps-said",
+             "Done. What comes next waits for a person: open the project."
+           )
   end
 
   test "the holder gone, the step goes back", ctx do

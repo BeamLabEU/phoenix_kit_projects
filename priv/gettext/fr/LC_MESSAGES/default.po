@@ -11931,3 +11931,8 @@ msgstr "En attente : %{count}"
 #, elixir-autogen, elixir-format
 msgid "It is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
 msgstr "Elle est terminée, ces tâches peuvent donc commencer : les personnes ci-dessous sont prévenues à la confirmation, avec votre commentaire. Annulez, et rien ne change."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "What comes next waits for a person: open the project."
+msgstr "La suite attend une personne : ouvrez le projet."

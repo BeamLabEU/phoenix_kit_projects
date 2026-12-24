@@ -122,6 +122,21 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       assert status(row) == "done"
     end
 
+    test "Undo made up for a step of another project says nothing of it", ctx do
+      foreign = step!(fixture_project(%{"start_mode" => "immediate"}), "elsewhere")
+      {:ok, _} = Projects.complete_assignment(foreign, nil)
+      ref = "#{Projects.get_project(foreign.project_uuid).key}-#{foreign.number}"
+      assert Projects.get_assignment(ref).uuid == foreign.uuid
+      view = page(ctx)
+
+      for id <- [foreign.uuid, ref] do
+        refute render_click(view, "undo_done", %{"uuid" => id}) =~ "It is done already"
+        refute has_element?(view, "#flash-info")
+      end
+
+      assert status(foreign) == "done"
+    end
+
     test "a reload shows it again to the person who pressed, and to nobody else", ctx do
       row = step!(ctx.root, "first")
       done(page(ctx), row)

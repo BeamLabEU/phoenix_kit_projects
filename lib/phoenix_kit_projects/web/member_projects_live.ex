@@ -135,18 +135,12 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   def handle_event("toggle_waiting", _params, socket),
     do: {:noreply, update(socket, :waiting_open, &not/1)}
 
+  # Only for a step held here: the answer names it, and the uuid is the
+  # browser's. One written meanwhile has been told of already.
   def handle_event("undo_done", %{"uuid" => uuid}, socket) when is_binary(uuid) do
-    me = socket.assigns.current_user.uuid
-
-    said =
-      with :too_late <- QuickDone.undo(uuid, me),
-           text when is_binary(text) <- HeldDone.too_late_text(uuid, me) do
-        {uuid, title(uuid), text}
-      else
-        _ -> nil
-      end
-
-    {:noreply, socket |> assign(said: said) |> load_held()}
+    if MapSet.member?(socket.assigns.held, uuid),
+      do: {:noreply, socket |> assign(said: undo(socket, uuid)) |> load_held()},
+      else: {:noreply, socket}
   end
 
   def handle_event("close_said", _params, socket), do: {:noreply, assign(socket, said: nil)}
@@ -218,6 +212,17 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     assign(socket, held: held, held_watch: socket.assigns.held_watch || QuickDone.watch(held))
   end
 
+  defp undo(socket, uuid) do
+    me = socket.assigns.current_user.uuid
+
+    with :too_late <- QuickDone.undo(uuid, me),
+         text when is_binary(text) <- HeldDone.too_late_text(uuid, me) do
+      {uuid, title(uuid), text}
+    else
+      _ -> nil
+    end
+  end
+
   # Opening a project is an act: what was said before it has been seen.
   defp forget_said(socket, nil), do: socket
   defp forget_said(socket, _open), do: assign(socket, said: nil, refused: [])
@@ -237,6 +242,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
 
     case HeldDone.said(uuid, outcome, scope, socket.assigns.current_user.uuid) do
       {:info, text} ->
+        text = Enum.join([text | left_to_answer(outcome, scope)], " ")
         assign(socket, said: {uuid, title(uuid), text})
 
       {:error, text} ->
@@ -248,6 +254,29 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
         socket
     end
   end
+
+  # The project page asks this in its dialog; here is none. Said to who may
+  # answer it there.
+  defp left_to_answer({:done, %{finished: finished}}, scope) do
+    waits? =
+      Enum.any?(finished, fn %{project_uuid: project_uuid, row_uuids: rows} ->
+        project = Projects.get_project(project_uuid)
+
+        Authz.can?(scope, project, :view) and
+          Enum.any?(rows, fn uuid ->
+            row = Projects.get_assignment(uuid)
+
+            match?(%Assignment{status: "waiting"}, row) and
+              Authz.can?(scope, project, :update_status, row)
+          end)
+      end)
+
+    if waits?,
+      do: [gettext("What comes next waits for a person: open the project.")],
+      else: []
+  end
+
+  defp left_to_answer(_outcome, _scope), do: []
 
   defp drop_refused(socket, uuid),
     do: update(socket, :refused, fn all -> Enum.reject(all, &(elem(&1, 0) == uuid)) end)
