@@ -296,17 +296,16 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     assert stored(ctx.n1) == before
   end
 
-  test "a step held since the page was read goes back to Waiting, where it now stands", ctx do
+  test "a step held by the order while it is dragged goes to Waiting", ctx do
     ctx = plan!(ctx)
     other = step!(ctx.now, "other")
     view = board(ctx)
     assert card?(view, ctx, "todo", other)
-    # Written past the page: it still draws the step as one to start.
     {:ok, _} = Projects.add_dependency(other.uuid, ctx.n1.uuid)
 
     html = drop_from(view, other, "todo", "in_progress")
     assert stored(other).status == "todo"
-    assert html =~ "n1"
+    assert html =~ HeldDone.changed_text()
     assert_push_event(view, "pkp-board:revert", %{column: "waiting"})
   end
 
