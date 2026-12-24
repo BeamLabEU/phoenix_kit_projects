@@ -36,6 +36,8 @@ Rules for this live in [AGENTS.md](../../AGENTS.md) → Feature notes.
     page takes its own steps out of the walk of the whole tree (work left =
     its own steps', forecast = the end of its last one, the same `due`), and
     past its planned end it is behind, not overdue.
+    The projects list and the schedule widget say the same (`Schedule.in_routes/2`,
+    the trees above read once for the list).
 - `progress_pct` on an assignment contributes proportionally to "done hours"
   only when `track_progress` is enabled.
 

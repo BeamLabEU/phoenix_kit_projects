@@ -75,6 +75,49 @@ defmodule PhoenixKitProjects.Schedule do
     end
   end
 
+  @doc """
+  The sub-projects among `projects` that are part of a started route, as a list
+  shows them: `%{project_uuid => %{planned_end, projected_end, late?}}`. When the
+  top project's plan ends each, the forecast, and whether it is behind, as
+  `of/3` has it. One that has not started, has ended or holds no estimate is
+  absent, as is any other project: those go by their own start.
+
+  The trees above are read once for the whole list; a list without sub-projects
+  costs one read.
+  """
+  @spec in_routes([Project.t()], keyword()) :: %{
+          Ecto.UUID.t() => %{
+            planned_end: DateTime.t(),
+            projected_end: DateTime.t(),
+            late?: boolean()
+          }
+        }
+  def in_routes(projects, opts \\ []) do
+    now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+    open = for p <- projects, p.started_at, is_nil(p.completed_at), do: p
+    parents = open |> Enum.map(& &1.uuid) |> Projects.parent_map()
+    blocks = Enum.filter(open, &parents[&1.uuid])
+    routes = blocks |> Enum.map(& &1.uuid) |> Order.routes()
+    # Never past a template: the top of a line can be the sub-project itself.
+    blocks = Enum.filter(blocks, &match?([_, _ | _], routes[&1.uuid]))
+
+    trees =
+      blocks
+      |> Enum.flat_map(&[List.last(routes[&1.uuid]).uuid, &1.uuid])
+      |> Projects.assignments_by_project(preload: [:task, :child_project])
+
+    for block <- blocks,
+        line = routes[block.uuid],
+        route = ScheduleLayout.route(block, line, trees, now),
+        Enum.any?(route.steps, &(&1.amount.hours > 0)),
+        into: %{} do
+      late? =
+        not Enum.any?(line, & &1.archived_at) and late_by(block, route.steps, now).hours > 0
+
+      {block.uuid, %{planned_end: route.planned_end, projected_end: route.ends, late?: late?}}
+    end
+  end
+
   # The line of projects above one that is a route, for one still to be judged.
   defp route(project) do
     if ended?(project), do: nil, else: Order.routes([project.uuid])[project.uuid]

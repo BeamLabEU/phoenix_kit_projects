@@ -14,8 +14,9 @@ defmodule PhoenixKitProjects.ScheduleLayout do
   for the whole list at once) is laid out from the facts instead: a done step
   lies where it was done, an open one from now on, after the steps before it.
   A sub-project there has the days it has in the walk of the top project above
-  it: it may have been started together with that one, long before its turn, so
-  its own start is no plan.
+  it. Its own start is no plan and says nothing about its turn: nothing here
+  starts a sub-project when the one above starts, and a host may start them all
+  with it (`Projects.start_project/2` on each).
 
   The walk is hour-precise (`NaiveDateTime` spans in UTC, matching the
   project's stored `started_at`) and zoom/display-independent; consumers decide
@@ -115,7 +116,7 @@ defmodule PhoenixKitProjects.ScheduleLayout do
           {items, pin_dates(items, plan(items, project))}
 
         line ->
-          %{layout: layout} = facts(whole(project, line, by_project, now))
+          %{layout: layout} = project |> whole(line, by_project, now) |> facts()
           {items, Map.take(layout, Enum.map(items, & &1.uuid))}
       end
     end)

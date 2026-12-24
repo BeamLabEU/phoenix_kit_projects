@@ -10,7 +10,9 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget do
   import PhoenixKitWeb.Components.Core.Icon
   import PhoenixKitProjects.Web.Widgets.Helpers
 
-  alias PhoenixKitProjects.Paths
+  require Logger
+
+  alias PhoenixKitProjects.{Paths, Schedule}
   alias PhoenixKitProjects.Schemas.Project
 
   @impl true
@@ -40,14 +42,26 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget do
     now = DateTime.utc_now()
     summary = safe_project_summary(project)
 
-    late? =
-      summary && summary.planned_end && summary.progress_pct < 100 &&
-        DateTime.compare(now, summary.planned_end) == :gt
+    case summary && in_route(project, now) do
+      %{planned_end: planned_end, projected_end: eta, late?: late?} ->
+        assign(socket, summary: %{summary | planned_end: planned_end}, eta: eta, late?: late?)
 
-    socket
-    |> assign(:summary, summary)
-    |> assign(:eta, eta(project, summary, now))
-    |> assign(:late?, late? == true)
+      _ ->
+        late? =
+          summary && summary.planned_end && summary.progress_pct < 100 &&
+            DateTime.compare(now, summary.planned_end) == :gt
+
+        assign(socket, summary: summary, eta: eta(project, summary, now), late?: late? == true)
+    end
+  end
+
+  # A sub-project of a route goes by the route's plan, not by its own start.
+  defp in_route(project, now) do
+    Schedule.in_routes([project], now: now)[project.uuid]
+  rescue
+    e ->
+      Logger.warning("[ProjectScheduleWidget] in_route failed: #{Exception.message(e)}")
+      nil
   end
 
   @impl true

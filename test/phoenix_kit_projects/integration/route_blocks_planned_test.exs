@@ -1,0 +1,124 @@
+defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
+  @moduledoc """
+  A sub-project of a route in the projects list ("Planned end") and in the
+  schedule widget: judged by the top project's plan, as on its own page, though
+  it was started together with the project.
+
+      root (strict order), started `ago(n)` days before now, weekends count
+        A:  a1 (10 days)
+        B:  b1 (1 day), b2 (2 days)     planned to end 13 days after the start
+  """
+
+  use PhoenixKitProjects.LiveCase, async: false
+
+  import Ecto.Query, only: [from: 2]
+  import PhoenixKitProjects.AssigneeFixtures
+
+  alias PhoenixKitProjects.{Extensions, Features, ListMetrics, Projects, QueryCounter, Schedule}
+  alias PhoenixKitProjects.Schemas.Project
+  alias PhoenixKitProjects.Test.Repo
+  alias PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget
+
+  setup do
+    Extensions.Registry.refresh()
+    :ok
+  end
+
+  defp ago(days),
+    do: DateTime.utc_now() |> DateTime.add(-days * 86_400) |> DateTime.truncate(:second)
+
+  defp days!(project, title, n) do
+    task!(project, title, [], %{"estimated_duration" => n, "estimated_duration_unit" => "days"})
+  end
+
+  defp route!(started_at, strict \\ true) do
+    root = fixture_project(%{"start_mode" => "immediate", "counts_weekends" => "true"})
+    {:ok, root} = Features.set_flags(root, %{"strict_order" => strict})
+    {:ok, root} = Projects.start_project(root, started_at)
+    [a, b] = for name <- ~w(A B), do: block!(root, name, started_at)
+    days!(a, "a1", 10)
+    days!(b, "b1", 1)
+    days!(b, "b2", 2)
+    # The hours of a block rolled up onto its row.
+    for block <- [a, b], do: Projects.recompute_project_completion(block.uuid)
+    %{root: root, a: a, b: b}
+  end
+
+  defp block!(root, name, started_at) do
+    {:ok, %{child_project: block}} =
+      Projects.create_subproject(root.uuid, %{"name" => name, "counts_weekends" => "true"})
+
+    {:ok, block} = Projects.start_project(block, started_at)
+    block
+  end
+
+  defp listed(project), do: ListMetrics.load([project], [:tasks]).tasks[project.uuid]
+
+  defp mark(project),
+    do: Schedule.of(project, Projects.list_assignments(project.uuid)).mark
+
+  defp widget(project) do
+    PhoenixKit.Settings.update_setting("projects_enabled", "true")
+
+    render_component(ProjectScheduleWidget,
+      id: "w-#{project.uuid}",
+      settings: %{"project" => project.uuid},
+      view: "detailed",
+      scope: fake_scope(user_uuid: user!("widget").uuid)
+    )
+  end
+
+  defp same_second?(a, b), do: abs(DateTime.diff(a, b)) <= 1
+
+  test "before its turn a block has the end the project's plan gives it, and is not late" do
+    started = ago(5)
+    %{b: b} = route!(started)
+
+    assert %{planned_end: planned_end, late?: false} = listed(b)
+    assert same_second?(planned_end, DateTime.add(started, 13 * 86_400))
+    assert mark(b) == nil
+
+    html = widget(b)
+    refute html =~ "progress-error"
+    refute html =~ "badge-error"
+  end
+
+  test "past a step's planned end it is late, as its page says" do
+    # b1 was to end a day ago, b2 only tomorrow.
+    %{b: b} = route!(ago(12))
+    assert %{late?: true, planned_end: planned_end} = listed(b)
+    assert DateTime.compare(planned_end, DateTime.utc_now()) == :gt
+    assert mark(b) == :behind
+    assert widget(b) =~ "progress-error"
+  end
+
+  test "inside an archived project it is not late" do
+    %{root: root, b: b} = route!(ago(30))
+    from(p in Project, where: p.uuid == ^root.uuid) |> Repo.update_all(set: [archived_at: ago(1)])
+    assert %{late?: false} = listed(b)
+  end
+
+  test "without the strict order, and for a project of its own, the list is as before" do
+    %{root: root, b: b} = route!(ago(5), false)
+    assert %{late?: true, planned_end: planned_end} = listed(b)
+    assert same_second?(planned_end, DateTime.add(b.started_at, 3 * 86_400))
+    assert %{late?: false, planned_end: planned_end} = listed(root)
+    assert same_second?(planned_end, DateTime.add(root.started_at, 13 * 86_400))
+    assert widget(b) =~ "progress-error"
+
+    %{root: root} = route!(ago(14))
+    assert %{late?: true} = listed(root)
+  end
+
+  test "the trees above are read once for the whole list" do
+    trees = for _ <- 1..4, do: route!(ago(5))
+    all = Enum.flat_map(trees, &[&1.root, &1.a, &1.b])
+
+    reads = fn projects ->
+      {_, n} = QueryCounter.count(fn -> ListMetrics.load(projects, [:tasks]) end)
+      n
+    end
+
+    assert reads.(Enum.take(all, 3)) == reads.(all)
+  end
+end

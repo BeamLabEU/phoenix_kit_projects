@@ -1400,7 +1400,7 @@ defmodule PhoenixKitProjects.Web.ProjectsLive do
     eta =
       if p.completed_at, do: nil, else: Columns.field(assigns.metrics, :tasks, p, :planned_end)
 
-    late? = match?(%DateTime{}, eta) and DateTime.compare(eta, DateTime.utc_now()) == :lt
+    late? = eta != nil and Columns.field(assigns.metrics, :tasks, p, :late?)
     assigns = assign(assigns, eta: eta, late?: late?)
 
     ~H"""
