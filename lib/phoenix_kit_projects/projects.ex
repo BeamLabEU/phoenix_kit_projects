@@ -2365,7 +2365,9 @@ defmodule PhoenixKitProjects.Projects do
         in_progress: in_progress,
         progress_pct: if(progress_total > 0, do: round(progress_sum / progress_total), else: 0),
         total_hours: total_hours,
-        # The same work in days, each step by its own measure (`WorkAmount`).
+        # The same work in days, each row by its own measure (`WorkAmount`). A
+        # sub-project's row is one row: all its hours turn into days by that
+        # project's measure, those of steps with another one in it too.
         total_days: total_days,
         planned_end: planned_end,
         subproject_count: Map.get(subproject_counts_by_project, p.uuid, 0)

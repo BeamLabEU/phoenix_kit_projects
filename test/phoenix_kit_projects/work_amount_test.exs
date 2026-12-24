@@ -99,6 +99,18 @@ defmodule PhoenixKitProjects.WorkAmountTest do
              |> DateTime.compare(~U[2026-03-05 00:00:00Z]) == :eq
     end
 
+    test "a working day ends at its midnight, before a weekend with it" do
+      ends = fn project, at ->
+        project |> Project.working_day_end(at) |> DateTime.truncate(:second)
+      end
+
+      assert ends.(@weekdays, ~U[2026-03-05 10:15:00Z]) == ~U[2026-03-06 00:00:00Z]
+      # Midnight belongs to the day before: here Thursday's.
+      assert ends.(@weekdays, ~U[2026-03-06 00:00:00Z]) == ~U[2026-03-06 00:00:00Z]
+      assert ends.(@weekdays, ~U[2026-03-06 10:15:00Z]) == ~U[2026-03-09 00:00:00Z]
+      assert ends.(@all_days, ~U[2026-03-06 10:15:00Z]) == ~U[2026-03-07 00:00:00Z]
+    end
+
     test "a weekend's working moment is the Monday after it, unless weekends count" do
       sunday = ~U[2026-03-08 10:00:00Z]
 

@@ -11,18 +11,19 @@ defmodule PhoenixKitProjects.Schedule do
 
     * where the strict order acts (`Order.routes/1`) the steps go one after
       another, so a step's planned end means something: behind is an open step
-      whose planned end has passed, by the working time since. A step with no
-      estimate has no end to miss. Ahead is a forecast before the planned
+      that is past the day it was to end on, or past what a person promised for
+      it (`t:ScheduleLayout.span/0`, `due`), by the working time since. A step
+      with neither an estimate nor a promise has nothing to miss. Ahead is a forecast before the planned
       end, said from a whole day on. The forecast is the end of the timeline's
       last bar and the work left what lies between now and there
       (`ScheduleLayout.route/4`). The plan is the top project's: a sub-project
       is judged by its own steps in it, never by its own start;
     * elsewhere, the share done against the share of the plan's time gone.
 
-  Past its own planned end a project is overdue either way; a sub-project of a
-  route is behind then, as its steps are. A completed or
-  archived project (or one inside an archived project, where the strict order
-  acts) has no mark.
+  Past its own planned end a project is overdue either way, in a route once a step
+  of it is late too; a sub-project of a route is behind then, as its steps are. A
+  completed or archived project (or one inside an archived project, where the strict
+  order acts) has no mark.
   """
 
   use Gettext, backend: PhoenixKitProjects.Gettext
@@ -108,8 +109,7 @@ defmodule PhoenixKitProjects.Schedule do
         route = ScheduleLayout.route(project, line, trees, now),
         Enum.any?(route.steps, &(&1.amount.hours > 0)),
         into: %{} do
-      late? =
-        not Enum.any?(line, & &1.archived_at) and late_by(project, route.steps, now).hours > 0
+      late? = not Enum.any?(line, & &1.archived_at) and late_by(route.steps, now).hours > 0
 
       {project.uuid, %{planned_end: route.planned_end, projected_end: route.ends, late?: late?}}
     end
@@ -146,15 +146,25 @@ defmodule PhoenixKitProjects.Schedule do
           projected_end: route.ends
       }
 
-      late = late_by(project, route.steps, now)
+      late = late_by(route.steps, now)
       ahead = work_between(project, route.ends, route.planned_end)
 
       cond do
-        Enum.any?(line, & &1.archived_at) -> unmarked(standing)
-        standing.mark == :overdue and match?([_top], line) -> standing
-        late.hours > 0 -> marked(standing, :behind, late, project)
-        ahead.days >= 1 -> marked(standing, :ahead, ahead, project)
-        true -> unmarked(standing)
+        Enum.any?(line, & &1.archived_at) ->
+          unmarked(standing)
+
+        late.hours > 0 and match?([_top], line) and
+            DateTime.compare(now, route.planned_end) == :gt ->
+          overdue(standing, route.planned_end, now)
+
+        late.hours > 0 ->
+          marked(standing, :behind, late, project)
+
+        ahead.days >= 1 ->
+          marked(standing, :ahead, ahead, project)
+
+        true ->
+          unmarked(standing)
       end
     end
   end
@@ -173,12 +183,13 @@ defmodule PhoenixKitProjects.Schedule do
     |> Map.put(project.uuid, rows)
   end
 
-  # The working time since the earliest planned end an open step has missed.
-  defp late_by(project, steps, now) do
+  # The longest delay of an open step: the working time since it became late,
+  # by the weekend rule of the project it is in.
+  defp late_by(steps, now) do
     steps
     |> Enum.filter(& &1.due)
-    |> Enum.map(&work_between(project, &1.due, now))
-    |> Enum.max_by(& &1.hours, fn -> WorkAmount.zero() end)
+    |> Enum.map(&work_between(&1.project, &1.due, now))
+    |> Enum.max_by(& &1.days, fn -> WorkAmount.zero() end)
   end
 
   defp work_between(project, from, to),
@@ -186,6 +197,11 @@ defmodule PhoenixKitProjects.Schedule do
 
   defp marked(standing, mark, delta, project) do
     %{standing | mark: mark, expected_pct: nil, delta: delta, delta_label: text(delta, project)}
+  end
+
+  defp overdue(standing, planned_end, now) do
+    label = calendar_text(DateTime.diff(now, planned_end, :second))
+    %{standing | mark: :overdue, expected_pct: 100, delta_label: label}
   end
 
   defp unmarked(standing), do: %{standing | mark: nil, delta_label: nil}

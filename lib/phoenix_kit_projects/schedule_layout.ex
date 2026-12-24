@@ -46,10 +46,12 @@ defmodule PhoenixKitProjects.ScheduleLayout do
   inclusive — a consumer drawing whole days in a viewer's timezone uses
   those rather than converting the instants.
 
-  `due` is there only where the layout follows the facts: the planned end of a
-  step (of a block, the earliest of its open steps'), after which it is late;
-  nil for one that has none to miss. `end` cannot tell: an open step never ends
-  before now.
+  `due` is there only where the layout follows the facts: when a step (a block,
+  a task with subtasks: the earliest open one in it) becomes late, nil for one
+  that has nothing to miss. That is what a person promised for the step: its
+  `deadline`, that moment, else the end of its own dates. Without a promise it is
+  the end of the working day its planned end falls on. `end` cannot tell: an open
+  step never ends before now.
   """
   @type span :: %{
           required(:start) => NaiveDateTime.t(),
@@ -126,19 +128,33 @@ defmodule PhoenixKitProjects.ScheduleLayout do
   Where a project of a started route stands, from the walk `tree/2` draws:
 
     * `steps` — its work (no sub-project's row, no task with subtasks), each
-      with its amount and `due`, the planned end by the steps' lengths alone,
-      after which it is late (nil without an estimate);
+      with its project, its amount and `due`, as in `t:span/0`;
     * `left` — the work ahead: of the top project what lies between now and
       `ends`, of a sub-project its own steps';
-    * `ends` — when its last open step ends: the end of its last bar;
-    * `planned_end` — when its last step was to end.
+    * `ends` — when its last open step ends: the end of the last bar that is not
+      a done step's (one of those can lie later, on dates of its own);
+    * `planned_end` — when its last step was to end: the steps' lengths one after
+      another from the project's start, each going on from what was promised for
+      the one before it where that is later.
+
+  Where a step has another weekend rule than the project, the days of `left` are
+  not the project's days between now and `ends`: "dry", 5 days with weekends,
+  then a day of work are 6 days, and from a Wednesday they end on the Tuesday,
+  4 working days away. The date is right.
 
   `line` is the project's in `Order.routes/1`. `by_project` holds the rows of
   the project, of the top one of the line and of what is nested in them, as
   `Projects.assignments_by_project/2` reads them.
   """
   @spec route(Project.t(), [Project.t()], %{String.t() => [Assignment.t()]}, DateTime.t()) :: %{
-          steps: [%{assignment: Assignment.t(), amount: WorkAmount.t(), due: DateTime.t() | nil}],
+          steps: [
+            %{
+              assignment: Assignment.t(),
+              project: Project.t(),
+              amount: WorkAmount.t(),
+              due: DateTime.t() | nil
+            }
+          ],
           left: WorkAmount.t(),
           ends: DateTime.t(),
           planned_end: DateTime.t()
@@ -167,6 +183,7 @@ defmodule PhoenixKitProjects.ScheduleLayout do
           item <- steps,
           do: %{
             assignment: item.assignment,
+            project: item.project,
             amount: assignment_amount(item.assignment, item.project),
             due: due[item.uuid]
           }
@@ -202,7 +219,7 @@ defmodule PhoenixKitProjects.ScheduleLayout do
         link: link && link.uuid,
         items: items,
         children: Enum.group_by(items, & &1.parent_uuid),
-        plan: plan(items, top),
+        plan: plan(items, top, &promised/3),
         start: schedule_anchor(top),
         now: now
       }
@@ -222,14 +239,14 @@ defmodule PhoenixKitProjects.ScheduleLayout do
   end
 
   # Every item one after another from the project's start.
-  defp plan(items, project) do
+  defp plan(items, project, advance \\ &advance_through_calendar/3) do
     PhoenixLiveGantt.Layout.sequential(items,
       start: DateTime.to_naive(schedule_anchor(project)),
       id: & &1.uuid,
       parent_id: & &1.parent_uuid,
       order: & &1.position,
       duration: fn it -> assignment_hours(it.assignment, it.project) end,
-      advance: &advance_through_calendar/3,
+      advance: advance,
       # No artificial minimum — reflect the real schedule. A task spans
       # exactly its duration; consumers decide how a zero-length span shows
       # (the gantt collapses it to a milestone, the calendar keeps its day).
@@ -237,7 +254,19 @@ defmodule PhoenixKitProjects.ScheduleLayout do
     )
   end
 
-  # The layout of a route: `plan` is the same tree laid out by lengths alone.
+  # The plan of a route: what follows a step waits for what was promised for it,
+  # where that is later than its length says.
+  defp promised(cursor, hours, item) do
+    to = advance_through_calendar(cursor, hours, item)
+
+    case promise(item) do
+      nil -> to
+      promise -> Enum.max([to, naive(promise)], NaiveDateTime)
+    end
+  end
+
+  # The layout of a route: `plan` is the same tree laid out by the steps'
+  # lengths and what was promised for them.
   # `cursor` is where the walk ends, `left` the work from now to there.
   defp facts(whole) do
     walked = follow_from(whole, nil)
@@ -284,15 +313,32 @@ defmodule PhoenixKitProjects.ScheduleLayout do
     %{acc | layout: Map.put(acc.layout, uuid, span), due: Map.put(acc.due, uuid, due)}
   end
 
+  # When a step becomes late: at the moment a person promised for it, else when
+  # the working day its planned end falls on is over.
   defp due(%{assignment: %{status: "done"}}, _amount, _ctx), do: nil
-  defp due(_item, %{hours: hours}, _ctx) when hours == 0, do: nil
 
-  defp due(item, _amount, ctx),
-    do:
-      Project.working_moment(
-        item.project,
-        utc(ctx.plan[item.uuid].end)
-      )
+  defp due(item, amount, ctx) do
+    promise = promise(item)
+
+    cond do
+      promise -> Project.working_moment(item.project, promise)
+      amount.hours == 0 -> nil
+      true -> Project.working_day_end(item.project, utc(ctx.plan[item.uuid].end))
+    end
+  end
+
+  # What a person promised for a step: its deadline, else the end of its own
+  # dates (`pinned_span/2`; with only a start, its length from then).
+  defp promise(%{assignment: %{child_project_uuid: child}}) when not is_nil(child), do: nil
+  defp promise(%{assignment: %{deadline: %DateTime{} = deadline}}), do: deadline
+
+  defp promise(%{assignment: %{start_date: nil, end_date: nil}}), do: nil
+
+  defp promise(%{assignment: a, project: project} = item) do
+    from = DateTime.new!(a.start_date || a.end_date, ~T[00:00:00])
+    to = advance(item, from, assignment_hours(a, project))
+    utc(pinned_span(a, %{start: naive(from), end: naive(to)}).end)
+  end
 
   defp place(%{assignment: %{status: "done"} = a} = item, amount, ctx, acc) do
     to =
@@ -358,9 +404,16 @@ defmodule PhoenixKitProjects.ScheduleLayout do
     by_uuid = Map.new(items, &{&1.uuid, &1})
 
     Enum.reduce(items, layout, fn it, acc ->
-      case pinned_span(it.assignment, Map.get(acc, it.uuid)) do
-        nil -> acc
-        span -> acc |> Map.put(it.uuid, span) |> widen_ancestors(it.parent_uuid, span, by_uuid)
+      walked = Map.get(acc, it.uuid)
+
+      case pinned_span(it.assignment, walked) do
+        nil ->
+          acc
+
+        span ->
+          # When it is late does not depend on where it is drawn.
+          span = walked |> Map.take([:due]) |> Map.merge(span)
+          acc |> Map.put(it.uuid, span) |> widen_ancestors(it.parent_uuid, span, by_uuid)
       end
     end)
   end

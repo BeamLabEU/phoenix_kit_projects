@@ -694,6 +694,17 @@ defmodule PhoenixKitProjects.Schemas.Project do
   end
 
   @doc """
+  When the working day `at` falls on is over: the midnight after it, moved on to
+  the Monday when the weekend that follows does not count. A moment exactly at
+  midnight belongs to the day before.
+  """
+  @spec working_day_end(t(), DateTime.t()) :: DateTime.t()
+  def working_day_end(%__MODULE__{} = project, %DateTime{} = at) do
+    midnight? = Time.compare(DateTime.to_time(at), ~T[00:00:00]) == :eq
+    working_moment(project, if(midnight?, do: at, else: next_calendar_day_start(at)))
+  end
+
+  @doc """
   The hours of work between two moments, by the project's weekend rule: what
   `eta_from/3` would have to be given to get from `from` to `to`. Zero when
   `to` is not later.

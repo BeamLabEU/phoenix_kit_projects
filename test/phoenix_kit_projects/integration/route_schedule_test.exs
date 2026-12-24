@@ -14,6 +14,7 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias PhoenixKitProjects.{
+    CalendarDisplay,
     Extensions,
     Features,
     Projects,
@@ -96,6 +97,172 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
     # a1 is three working days late, a2 one.
     assert %{mark: :behind, delta_label: "3 working days"} =
              standing(root, ~U[2026-03-06 00:00:00Z])
+  end
+
+  # Whether something is late, asked in the three places that say it: they
+  # answer the same.
+  defp late?(project, now) do
+    project = Projects.get_project(project.uuid)
+    page = standing(project, now).mark in [:behind, :overdue]
+    list = Schedule.in_routes([project], now: now)[project.uuid].late?
+    {items, layout} = ScheduleLayout.tree(project, now: now)
+    at = DateTime.to_naive(now)
+
+    calendar =
+      Enum.any?(items, &CalendarDisplay.task_late?(&1.assignment, layout[&1.uuid], at))
+
+    assert {page, list, calendar} == {page, page, page}
+    page
+  end
+
+  defp started!(at) do
+    root = root!()
+    write!(root, started_at: at)
+    root
+  end
+
+  test "a step that was to end during a day is late when that working day is over" do
+    # Two days from Wednesday 10:15: planned to end on Friday 10:15.
+    root = started!(~U[2026-03-04 10:15:00Z])
+    days!(root, "first", 2)
+    days!(root, "rest", 9)
+
+    refute late?(root, ~U[2026-03-06 10:16:00Z])
+    refute late?(root, ~U[2026-03-07 12:00:00Z])
+    refute late?(root, ~U[2026-03-09 00:00:00Z])
+    assert late?(root, ~U[2026-03-09 12:00:00Z])
+
+    # Counted from the end of that day.
+    assert %{mark: :behind, delta_label: "1 working day"} =
+             standing(root, ~U[2026-03-10 00:00:00Z])
+  end
+
+  test "nor is the project overdue before the day of its last planned end is over" do
+    root = started!(~U[2026-03-04 10:15:00Z])
+    days!(root, "only", 2)
+
+    refute late?(root, ~U[2026-03-06 18:00:00Z])
+    refute late?(root, ~U[2026-03-08 12:00:00Z])
+    assert %{mark: :overdue, delta_label: "3 days"} = standing(root, ~U[2026-03-09 12:00:00Z])
+  end
+
+  test "where weekends count, a day is over at its midnight, Saturday too" do
+    root = started!(~U[2026-03-04 10:15:00Z])
+    write!(root, counts_weekends: true)
+    days!(root, "first", 3)
+    days!(root, "rest", 9)
+
+    refute late?(root, ~U[2026-03-07 23:00:00Z])
+    assert late?(root, ~U[2026-03-08 01:00:00Z])
+  end
+
+  # Two days, planned to end on 4 March by its length, then three days and one.
+  defp promised!(fields) do
+    root = root!()
+    [first, second, _] = [days!(root, "first", 2), days!(root, "second", 3), days!(root, "z", 1)]
+    if fields != [], do: write!(first, fields)
+    %{root: root, first: first, second: second}
+  end
+
+  test "a start date of its own is a promise: the step from then for its length, the next after it" do
+    %{root: root, first: first} = promised!(start_date: ~D[2026-04-01])
+
+    # The whole project's lengths end on 10 March: that is no plan any more.
+    for now <- [~U[2026-03-05 00:00:00Z], ~U[2026-03-12 00:00:00Z], ~U[2026-04-02 23:00:00Z]],
+        do: refute(late?(root, now))
+
+    assert late?(root, ~U[2026-04-03 12:00:00Z])
+
+    # The next one has its three days from there: Friday, Monday, Tuesday.
+    done!(first, ~U[2026-04-03 00:00:00Z])
+    refute late?(root, ~U[2026-04-07 23:00:00Z])
+    assert late?(root, ~U[2026-04-08 12:00:00Z])
+  end
+
+  test "an end date of its own is a promise until that day is over" do
+    %{root: root} = promised!(end_date: ~D[2026-03-20])
+
+    for now <- [~U[2026-03-05 00:00:00Z], ~U[2026-03-20 23:00:00Z], ~U[2026-03-22 12:00:00Z]],
+        do: refute(late?(root, now))
+
+    assert late?(root, ~U[2026-03-23 12:00:00Z])
+  end
+
+  test "a deadline is a promise until that moment, and comes before the dates" do
+    %{root: root, first: first} =
+      promised!(deadline: ~U[2026-03-19 15:00:00Z], end_date: ~D[2026-03-31])
+
+    refute late?(root, ~U[2026-03-19 14:59:00Z])
+    assert late?(root, ~U[2026-03-19 18:00:00Z])
+    assert %{delta_label: "1 hour"} = standing(root, ~U[2026-03-19 18:00:00Z])
+
+    # Three days from Thursday 15:00, so until the end of Tuesday.
+    write!(first, status: "done", completed_at: ~U[2026-03-19 15:00:00Z])
+    refute late?(root, ~U[2026-03-24 23:00:00Z])
+    assert late?(root, ~U[2026-03-25 12:00:00Z])
+  end
+
+  test "a promise before the plan's end holds the step, not the ones after it" do
+    %{root: root, first: first} = promised!(deadline: ~U[2026-03-03 00:00:00Z])
+
+    assert late?(root, ~U[2026-03-03 12:00:00Z])
+    done!(first, ~U[2026-03-03 12:00:00Z])
+    refute late?(root, ~U[2026-03-06 23:00:00Z])
+    assert late?(root, ~U[2026-03-09 12:00:00Z])
+  end
+
+  test "a promise is no estimate: the forecast and the days left are the walk's" do
+    %{root: plain} = promised!([])
+    %{root: agreed} = promised!(deadline: ~U[2026-03-19 15:00:00Z])
+    now = ~U[2026-03-05 00:00:00Z]
+    [one, two] = for root <- [plain, agreed], do: standing(root, now)
+
+    assert one.projected_end == two.projected_end
+    assert one.remaining == two.remaining
+  end
+
+  test "a step without an estimate can be late by its promise only" do
+    root = root!()
+    call = task!(root, "Call")
+    days!(root, "rest", 9)
+    refute late?(root, ~U[2026-03-05 00:00:00Z])
+
+    write!(call, deadline: ~U[2026-03-04 00:00:00Z])
+    assert late?(root, ~U[2026-03-05 00:00:00Z])
+  end
+
+  test "a task whose subtask has a promise is late when that is, on its own dates too" do
+    root = root!()
+    parent = days!(root, "Fitting", 9)
+    sub = subtask!(parent, "Frame")
+    days!(root, "rest", 30)
+
+    write!(sub,
+      estimated_duration: 1,
+      estimated_duration_unit: "days",
+      deadline: ~U[2026-03-05 00:00:00Z]
+    )
+
+    write!(parent, start_date: ~D[2026-03-02], end_date: ~D[2026-03-03])
+
+    {_, layout} = ScheduleLayout.tree(Projects.get_project(root.uuid), now: @monday)
+    assert layout[parent.uuid].due == layout[sub.uuid].due
+    refute late?(root, ~U[2026-03-04 12:00:00Z])
+    assert late?(root, ~U[2026-03-05 12:00:00Z])
+  end
+
+  test "a delay is measured by the rule of the step's own project, and worded by the page's" do
+    root = root!()
+    {block, _} = subproject!(root, "Weekend work")
+    write!(block, counts_weekends: true, started_at: @monday)
+    # Until Saturday 7 March, 00:00.
+    days!(Projects.get_project(block.uuid), "seven days a week", 5)
+    days!(root, "rest", 9)
+
+    now = ~U[2026-03-08 12:00:00Z]
+    for project <- [root, block], do: assert(late?(project, now))
+    assert %{mark: :behind, delta_label: "1.5 working days"} = standing(root, now)
+    assert %{mark: :behind, delta_label: "1.5 days"} = standing(block, now)
   end
 
   test "a weekend after the planned end is not a delay" do

@@ -23,10 +23,22 @@ Rules for this live in [AGENTS.md](../../AGENTS.md) → Feature notes.
   - a completed or archived project has no mark.
 - Where the strict order acts on a started project (`Order.routes/1`: on it or
   above it) a step's planned end means something, so there:
-  - behind = an open step is past its planned end (`due`: the walk by the
-    steps' lengths from the project's start, their own dates aside), by the
-    working time since; the longest delay is said. A step with no estimate has
-    no end to miss, a planned end on a Friday is not missed until Monday;
+  - behind = an open step is past its `due`, by the working time since (by the
+    weekend rule of the step's own project); the longest delay is said. `due`
+    is what a person promised for the step, else the plan:
+    - its own `deadline`: that moment;
+    - else the end of its own dates: the end of that day (with only a start
+      date, its length from then);
+    - else its planned end by the steps' lengths: when the working day that
+      falls on is over. A step to end on Friday at 10:15 is late from Monday,
+      a planned end exactly at midnight belongs to the day before. A step with
+      neither an estimate nor a promise has nothing to miss.
+    A `due` on a weekend that does not count moves on to the Monday;
+  - the plan of the steps after it goes on from the later of the two, the
+    walk's end or the promise, so a step agreed for the 20th does not make
+    everything behind it late on the 6th. The forecast, the days left and the
+    bars know nothing of a deadline: it is no estimate;
+  - overdue (the top project only) = past the end of that plan with a step late;
   - ahead = the forecast is before the planned end, said from a whole day on,
     else there is no mark;
   - the forecast is the end of the timeline's last bar and the work left what
@@ -35,9 +47,11 @@ Rules for this live in [AGENTS.md](../../AGENTS.md) → Feature notes.
     with it, so a sub-project's `started_at` says nothing about its turn: its
     page takes its own steps out of the walk of the whole tree (work left =
     its own steps', forecast = the end of its last one, the same `due`), and
-    past its planned end it is behind, not overdue.
-    The projects list and the schedule widget say the same (`Schedule.in_routes/2`,
-    the trees above read once for the list).
+    past its planned end it is behind, not overdue. Under a project that has
+    ended or is archived it has no mark.
+    The projects list and the schedule widget say the same of the top project
+    and of its sub-projects (`Schedule.in_routes/2`, the routes and their trees
+    read once for the list).
 - `progress_pct` on an assignment contributes proportionally to "done hours"
   only when `track_progress` is enabled.
 
@@ -56,8 +70,8 @@ once for the list): a done step lies where it was done, one in work runs from
 its real start to now at least, any other open step starts from now on, after
 the steps before it; a step with its own dates stays on them. An open step then
 never ends before now, so its span carries `due` and
-`CalendarDisplay.task_late?/3` goes by that: late on a calendar is what is
-behind on the page. A sub-project opened by itself, and in a list, has the days
+`CalendarDisplay.task_late?/3` goes by that, for a step drawn on its own dates
+too: late on a calendar is what is behind on the page. A sub-project opened by itself, and in a list, has the days
 it has in the top project's walk.
 
 ## Completion auto-detection
