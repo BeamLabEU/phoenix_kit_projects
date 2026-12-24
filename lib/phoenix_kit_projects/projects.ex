@@ -6609,28 +6609,48 @@ defmodule PhoenixKitProjects.Projects do
   Marks an assignment done, stamping `completed_by_uuid` and `completed_at`.
   Refused (`{:error, {:refused, reasons}}`) as `update_assignment_status/3`
   refuses a move to `done`. One that is done already is returned as it is:
-  the first person and time stay.
+  the first person and time stay. A caller that writes the act into the history
+  asks `close_assignment/2`, which tells the two apart.
   """
   @spec complete_assignment(Assignment.t(), uuid() | nil) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | {:refused, [Gate.reason()]}}
+          {:ok, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | :not_found | {:refused, [Gate.reason()]}}
   def complete_assignment(%Assignment{} = a, completed_by_uuid) do
-    was = repo().one(from(x in Assignment, where: x.uuid == ^a.uuid, select: x.status))
+    with {:already, done} <- close_assignment(a, completed_by_uuid), do: {:ok, done}
+  end
 
-    if was == "done" do
-      {:ok, get_assignment(a.uuid)}
-    else
-      attrs = %{
-        status: "done",
-        completed_by_uuid: completed_by_uuid,
-        completed_at: DateTime.utc_now()
-      }
+  @doc """
+  `complete_assignment/2`, with `{:already, assignment}` where somebody closed
+  it first, a moment ago included, and nothing was written.
+  """
+  @spec close_assignment(Assignment.t(), uuid() | nil) ::
+          {:ok, Assignment.t()}
+          | {:already, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | :not_found | {:refused, [Gate.reason()]}}
+  def close_assignment(%Assignment{} = a, completed_by_uuid) do
+    case repo().one(from(x in Assignment, where: x.uuid == ^a.uuid, select: x.status)) do
+      nil ->
+        {:error, :not_found}
 
-      # The row as just read, not the caller's struct: somebody may close it
-      # between the two.
-      case update_assignment_status(a, attrs, expect: was) do
-        {:error, :stale} -> complete_assignment(a, completed_by_uuid)
-        result -> result
-      end
+      "done" ->
+        case get_assignment(a.uuid) do
+          nil -> {:error, :not_found}
+          done -> {:already, done}
+        end
+
+      was ->
+        attrs = %{
+          status: "done",
+          completed_by_uuid: completed_by_uuid,
+          completed_at: DateTime.utc_now()
+        }
+
+        # The row as just read, not the caller's struct: somebody may close it
+        # between the two.
+        case update_assignment_status(a, attrs, expect: was) do
+          {:error, :stale} -> close_assignment(a, completed_by_uuid)
+          result -> result
+        end
     end
   end
 

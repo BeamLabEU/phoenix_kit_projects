@@ -3226,9 +3226,13 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   end
 
   defp write_tick(socket, %Assignment{status: status} = sub, true) when status != "done" do
-    case Projects.complete_assignment(sub, Activity.actor_uuid(socket)) do
+    case Projects.close_assignment(sub, Activity.actor_uuid(socket)) do
       {:ok, _} ->
         log_subtask_act(socket, "projects.assignment_completed", sub.uuid, %{}, :ok)
+        []
+
+      # Somebody else's act, and in the history as theirs.
+      {:already, _} ->
         []
 
       # Kept back, not failed: nothing was tried, so no failed entry.

@@ -1145,12 +1145,7 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
         )
 
       to not in allowed ->
-        Json.error_body(
-          409,
-          "invalid_transition",
-          "The task is #{a.status}; from there it can only go to #{Enum.join(allowed, " or ")}.",
-          %{from: a.status, allowed_transitions: allowed}
-        )
+        invalid_transition(a.status)
 
       true ->
         before = OutlineApi.statuses(a.project_uuid)
@@ -1166,6 +1161,13 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
             # reopened
             also = OutlineApi.changed_besides(before, OutlineApi.statuses(a.project_uuid), a.uuid)
             {200, %{task: Json.task(Projects.get_assignment(a.uuid)), also_changed: also}}
+
+          # Somebody closed it after this request read it as open.
+          {:already, done} ->
+            invalid_transition(done.status)
+
+          {:error, :not_found} ->
+            Json.error_body(404, "not_found", "The task is gone.")
 
           # The conditions or the strict order keep it where it is: said, with
           # what to do first; nothing was written, so nothing is logged.
@@ -1185,6 +1187,17 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
             Json.changeset_error(cs)
         end
     end
+  end
+
+  defp invalid_transition(from) do
+    allowed = Map.get(Json.transitions(), from, [])
+
+    Json.error_body(
+      409,
+      "invalid_transition",
+      "The task is #{from}; from there it can only go to #{Enum.join(allowed, " or ")}.",
+      %{from: from, allowed_transitions: allowed}
+    )
   end
 
   defp log_transition(conn, action, a, to, key) do
@@ -1275,7 +1288,7 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
   defp apply_transition(a, "done", key),
     do:
       {"projects.assignment_completed",
-       Projects.complete_assignment(a, ApiKey.accountable_uuid(key))}
+       Projects.close_assignment(a, ApiKey.accountable_uuid(key))}
 
   # Released from waiting ("can be started" — the hand-off tells its
   # people) or put back to idle; from started or done work, a reopen.

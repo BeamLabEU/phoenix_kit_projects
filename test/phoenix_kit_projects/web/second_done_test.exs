@@ -9,7 +9,8 @@ defmodule PhoenixKitProjects.Web.SecondDoneTest do
 
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.Projects
+  alias PhoenixKitProjects.{ApiKeys, Projects, QueryCounter}
+  alias PhoenixKitProjects.Test.Repo
 
   setup %{conn: conn} do
     PhoenixKitProjects.Extensions.Registry.refresh()
@@ -118,6 +119,75 @@ defmodule PhoenixKitProjects.Web.SecondDoneTest do
     # `ctx.task` still says it is open.
     assert {:ok, %{status: "done"}} = Projects.complete_assignment(ctx.task, ctx.second.uuid)
     assert stamps(ctx) == before
+  end
+
+  # Closed after the caller read it as open, before it writes.
+  describe "closed at the very moment" do
+    @status_read ~s(SELECT p0."status" FROM "phoenix_kit_project_assignments")
+
+    defp closed_between(ctx, task, fun),
+      do:
+        QueryCounter.between(
+          @status_read,
+          fn -> {:ok, _} = Projects.complete_assignment(task, ctx.first.uuid) end,
+          fun
+        )
+
+    test "the context says it was closed already", ctx do
+      assert {:already, %{status: "done"} = a} =
+               closed_between(ctx, ctx.task, fn ->
+                 Projects.close_assignment(ctx.task, ctx.second.uuid)
+               end)
+
+      assert a.completed_by_uuid == ctx.first.uuid
+      assert {:already, _} = Projects.close_assignment(ctx.task, ctx.second.uuid)
+    end
+
+    test "a deleted task is not found", ctx do
+      Repo.delete!(ctx.task)
+      assert Projects.close_assignment(ctx.task, ctx.second.uuid) == {:error, :not_found}
+      assert Projects.complete_assignment(ctx.task, ctx.second.uuid) == {:error, :not_found}
+    end
+
+    test "the task form's tick leaves no line of the second person", ctx do
+      sub = subtask!(ctx.task, "Prime")
+      conn = put_test_scope(ctx.conn, fake_scope(user_uuid: ctx.second.uuid))
+      path = "/en/admin/projects/#{ctx.project.uuid}/assignments/#{ctx.task.uuid}/edit"
+      {:ok, view, _} = live(conn, path)
+      render_click(view, "subtask_toggle", %{"uuid" => sub.uuid})
+
+      closed_between(ctx, sub, fn -> view |> form("#assignment-form") |> render_submit() end)
+
+      a = Projects.get_assignment(sub.uuid)
+      assert {a.status, a.completed_by_uuid} == {"done", ctx.first.uuid}
+
+      # The step's own line; the parent that closed with it has another.
+      refute_activity_logged("projects.assignment_completed",
+        actor_uuid: ctx.second.uuid,
+        resource_uuid: sub.uuid
+      )
+    end
+
+    test "the API answers as for a task already done, with no line", ctx do
+      {:ok, _key, token} =
+        ApiKeys.create(ctx.project, %{"name" => "Agent", "role" => "manager"},
+          actor_uuid: ctx.second.uuid
+        )
+
+      post = fn ->
+        ctx.conn
+        |> put_req_header("authorization", "Bearer #{token}")
+        |> put_req_header("content-type", "application/json")
+        |> put_req_header("idempotency-key", Ecto.UUID.generate())
+        |> post("/api/projects/v1/tasks/#{ctx.task.uuid}/complete", "{}")
+        |> json_response(409)
+      end
+
+      late = closed_between(ctx, ctx.task, post)
+      assert late["error"]["code"] == "invalid_transition"
+      assert late["error"] == post.()["error"]
+      refute_activity_logged("projects.assignment_completed", actor_uuid: ctx.second.uuid)
+    end
   end
 
   test "a task closed by nobody known is only said to be done", ctx do
