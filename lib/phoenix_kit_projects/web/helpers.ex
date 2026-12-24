@@ -1258,16 +1258,14 @@ defmodule PhoenixKitProjects.Web.Helpers do
   @spec step_intents(map()) :: String.t() | nil
   def step_intents(session) do
     case Map.get(session, "step_intents") do
-      on when on in ["1", true] ->
-        "1"
-
-      page when is_binary(page) ->
-        with {:ok, uuid} <- Ecto.UUID.cast(page), do: uuid, else: (_ -> nil)
-
-      _ ->
-        nil
+      on when on in ["1", true] -> "1"
+      page when is_binary(page) -> page |> Ecto.UUID.cast() |> cast_or_nil()
+      _ -> nil
     end
   end
+
+  defp cast_or_nil({:ok, uuid}), do: uuid
+  defp cast_or_nil(:error), do: nil
 
   @doc """
   For the root of a page a host may lay in a flex item: on a phone what is in

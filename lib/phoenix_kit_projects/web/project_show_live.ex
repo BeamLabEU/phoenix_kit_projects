@@ -3398,6 +3398,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp next_up_rows_from(socket, %{uuids: uuids}),
     do: Enum.filter(socket.assigns[:assignments] || [], &(&1.uuid in uuids))
 
+  # The one task a release asked about was not there to release any more.
+  defp next_up_written(socket, %{mode: :release}, 0), do: {:error, socket, :stale}
+  defp next_up_written(socket, _next_up, _released), do: {:ok, socket}
+
   defp next_up_flash(socket, 0, 0), do: socket
 
   defp next_up_flash(socket, released, sent) do
@@ -6513,12 +6517,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             {:ok, socket, released} ->
               {socket, sent} = post_next_up_comments(socket, next_up, params["notes"])
               {socket, done_sent} = after_done(socket, a, next_up)
-              socket = next_up_flash(socket, released, sent + done_sent)
 
-              # The one task asked about was not there to release any more.
-              if next_up.mode == :release and released == 0,
-                do: maybe_sync_and_reload({:error, socket, :stale}),
-                else: maybe_sync_and_reload({:ok, socket})
+              socket
+              |> next_up_flash(released, sent + done_sent)
+              |> next_up_written(next_up, released)
+              |> maybe_sync_and_reload()
 
             {:error, socket, :stale} ->
               next_up_overtaken(socket, uuid, next_up)
