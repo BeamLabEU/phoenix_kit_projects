@@ -1847,7 +1847,16 @@
     mounted: function () {
       this.tab = this.el.dataset.tab;
       this.hold = 0;
+      var self = this;
+      // Turned to a wide screen, nothing patches the page to take it off.
+      this.onResize = function () {
+        if (onPhone() || !self.hold) return;
+        self.hold = 0;
+        self.el.style.minHeight = "";
+      };
+      window.addEventListener("resize", this.onResize);
     },
+    destroyed: function () { window.removeEventListener("resize", this.onResize); },
     beforeUpdate: function () { this.top = this.el.getBoundingClientRect().top; },
     updated: function () {
       var same = this.el.dataset.tab === this.tab;

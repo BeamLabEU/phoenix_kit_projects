@@ -11,7 +11,15 @@ const vm = require("node:vm");
 function hooks(view = {}) {
   const stub = () => new Proxy(function () {}, { get: (t, k) => (k in t ? t[k] : stub()), apply: () => stub() });
   const document = stub();
-  const window = { document, innerHeight: 844, innerWidth: view.width || 1280, scrollY: 0, addEventListener() {}, removeEventListener() {} };
+  const heard = [];
+  const window = {
+    document, innerHeight: 844, innerWidth: view.width || 1280, scrollY: 0,
+    addEventListener(type, fn) { heard.push({ type, fn }); },
+    removeEventListener(type, fn) {
+      const at = heard.findIndex((l) => l.type === type && l.fn === fn);
+      if (at >= 0) heard.splice(at, 1);
+    }
+  };
   window.window = window;
   const ctx = vm.createContext({
     window, document, console, CSS: { escape: (s) => s }, setTimeout, clearTimeout,
@@ -20,7 +28,15 @@ function hooks(view = {}) {
   });
   const src = fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8");
   vm.runInContext(src, ctx);
-  return Object.assign(Object.create(window.PhoenixKitProjectsHooks), { window });
+  return Object.assign(Object.create(window.PhoenixKitProjectsHooks), {
+    window,
+    // The window becomes this wide.
+    resize(width) {
+      window.innerWidth = width;
+      heard.filter((l) => l.type === "resize").forEach((l) => l.fn());
+    },
+    resizers: () => heard.filter((l) => l.type === "resize").length
+  });
 }
 
 // A 3000px list. Laid out without a height it cannot scroll, so a measure
@@ -116,7 +132,7 @@ function page(view) {
     fn();
     hook.updated();
   };
-  return { hook, box, change };
+  return { hook, box, change, resize: loaded.resize, resizers: loaded.resizers };
 }
 
 test("on a phone a shorter tab does not move the strip", () => {
@@ -146,4 +162,25 @@ test("on a wide screen the page is left alone", () => {
   const { hook, box, change } = page({ width: 1280 });
   change(() => { hook.el.dataset.tab = "board"; box.top = 250; box.height = 500; });
   assert.equal(hook.el.style.minHeight, "");
+});
+
+test("a window widened past a phone's width lets go of the height", () => {
+  const { hook, box, change, resize, resizers } = page({ width: 390 });
+  change(() => { hook.el.dataset.tab = "board"; box.top = 250; box.height = 500; });
+
+  // Turned or narrowed, still a phone.
+  resize(600);
+  assert.equal(hook.el.style.minHeight, "850px");
+
+  resize(640);
+  assert.equal(hook.el.style.minHeight, "");
+
+  // Narrow again: nothing is held for a tab opened before.
+  resize(390);
+  change(() => {});
+  assert.equal(hook.el.style.minHeight, "");
+
+  const before = resizers();
+  hook.destroyed();
+  assert.equal(resizers(), before - 1);
 });
