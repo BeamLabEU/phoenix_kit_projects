@@ -5983,6 +5983,20 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
+  # A held row stands in the column it reads as, not in its stored status's:
+  # dropped there it is only reordered, and it does not leave that column by
+  # being dragged.
+  defp drop_card(socket, assignment, status, held) do
+    same? = status == assignment.status and held == nil
+
+    cond do
+      same? or card_status(socket.assigns, assignment) == status -> socket
+      held -> put_flash(socket, :error, refusal_text(socket, held))
+      status not in status_choices(socket, assignment) -> socket
+      true -> delegate_board_move(socket, assignment, status)
+    end
+  end
+
   # A gate's own refusal (feature off, no permission) is the better message, and
   # so is who closed the task or is closing it.
   defp say_why_not(socket) do
@@ -6067,19 +6081,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         # Only where the status popup would let it go: a sub-project that
         # follows its tasks is released or held back by hand, the rest is
         # its tasks' doing.
-        # A held row stands in the column it reads as, not in its stored
-        # status's: dropped there it is only reordered, and it does not
-        # leave that column by being dragged.
         held = card_held(socket, assignment)
-        same? = status == assignment.status and held == nil
-
-        socket =
-          cond do
-            same? or card_status(socket.assigns, assignment) == status -> socket
-            held -> put_flash(socket, :error, refusal_text(socket, held))
-            status not in status_choices(socket, assignment) -> socket
-            true -> delegate_board_move(socket, assignment, status)
-          end
+        socket = drop_card(socket, assignment, status, held)
 
         case board_outcome(socket, uuid, status, held != nil) do
           :ok ->
