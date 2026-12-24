@@ -488,6 +488,7 @@ defmodule PhoenixKitProjects.Outline do
       ]
     )
 
+    PhoenixKitProjects.Checks.untick_reopened(uuids)
     note_status_changes(project_uuid, rows, "in_progress")
     :ok
   end

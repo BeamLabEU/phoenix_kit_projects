@@ -874,6 +874,26 @@ defmodule PhoenixKitProjects.Checks do
       checked_by_system: false
     ]
 
+  @doc """
+  Takes off the ticks people (or API keys) gave to the "before it is closed"
+  conditions of the tasks `uuids`: a done task reopened asks them again.
+  Those of "before it starts" and the system's own stay. Call it inside the
+  transaction that reopens. No history line: it is part of the reopen.
+  """
+  @spec untick_reopened([binary()]) :: :ok
+  def untick_reopened(uuids) do
+    repo().update_all(
+      from(c in AssignmentCheck,
+        where:
+          c.assignment_uuid in ^uuids and c.phase == "finish" and not is_nil(c.checked_at) and
+            not c.checked_by_system
+      ),
+      set: unset_tick_attrs() ++ [updated_at: now()]
+    )
+
+    :ok
+  end
+
   defp changes(gone, kept, fresh, by_uuid, current) do
     removed = for c <- gone, do: %{"op" => "removed", "phase" => c.phase, "title" => c.title}
     added = for {e, _} <- fresh, do: %{"op" => "added", "phase" => e.phase, "title" => e.title}

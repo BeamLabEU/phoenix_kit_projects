@@ -5536,8 +5536,12 @@ defmodule PhoenixKitProjects.Projects do
 
   defp update_or_rollback(cs, was) do
     case repo().update(cs) do
-      {:ok, updated} -> {updated, was}
-      {:error, changeset} -> repo().rollback(changeset)
+      {:ok, updated} ->
+        if was == "done" and updated.status != "done", do: Checks.untick_reopened([updated.uuid])
+        {updated, was}
+
+      {:error, changeset} ->
+        repo().rollback(changeset)
     end
   end
 
