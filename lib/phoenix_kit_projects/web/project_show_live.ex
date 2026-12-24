@@ -3583,7 +3583,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <div :if={@fx.dependencies and deps != []} class="flex flex-wrap gap-1 mt-1">
             <%= for dep <- deps do %>
               <span class={[
-                "badge badge-outline badge-sm gap-1",
+                "badge badge-outline badge-sm gap-1 max-w-full h-auto min-h-5 whitespace-normal",
                 match?(%{depends_on: %{status: "done"}}, dep) && "opacity-60"
               ]}>
                 <.icon
@@ -9091,7 +9091,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       <% sp_deps = Map.get(@deps_by_assignment, a.uuid, []) %>
                       <div :if={sp_deps != []} class="flex flex-wrap gap-1 mt-1">
                         <%= for dep <- sp_deps do %>
-                          <span class="badge badge-outline badge-sm gap-1">
+                          <span class="badge badge-outline badge-sm gap-1 max-w-full h-auto min-h-5 whitespace-normal">
                             <.icon name="hero-arrow-right-circle" class="w-3 h-3" />
                             {gettext("depends on:")} {Assignment.label(dep.depends_on, sp_lang)}
                             <.dependency_remove_button
