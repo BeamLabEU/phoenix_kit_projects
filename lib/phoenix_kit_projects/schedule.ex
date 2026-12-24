@@ -12,7 +12,9 @@ defmodule PhoenixKitProjects.Schedule do
     * where the strict order acts (`Order.routes/1`) the steps go one after
       another, so a step's planned end means something: behind is an open step
       whose planned end has passed, by the working time since. A step with no
-      estimate has no end to miss. Ahead is said from a whole day on;
+      estimate has no end to miss. Ahead is said from a whole day on. The
+      forecast is the end of the timeline's last bar and the work left what
+      lies between now and there (`ScheduleLayout.route/3`);
     * elsewhere, the share done against the share of the plan's time gone.
 
   Past the project's own planned end it is overdue either way. A completed or
@@ -91,12 +93,17 @@ defmodule PhoenixKitProjects.Schedule do
   end
 
   defp by_steps(project, rows, line, now) do
-    steps = project |> steps(rows)
-    work = steps |> Enum.map(&{&1.item.assignment, &1.amount}) |> work()
+    route = ScheduleLayout.route(project, tree(project, rows), now)
+    work = route.steps |> Enum.map(&{&1.assignment, &1.amount}) |> work()
 
     if work.total.hours > 0 do
-      standing = against_plan(project, work, now)
-      late = late_by(project, steps, now)
+      standing = %{
+        against_plan(project, work, now)
+        | remaining: route.left,
+          projected_end: route.ends
+      }
+
+      late = late_by(project, route.steps, now)
 
       cond do
         Enum.any?(line, & &1.archived_at) ->
@@ -117,18 +124,19 @@ defmodule PhoenixKitProjects.Schedule do
     end
   end
 
-  defp steps(project, rows) do
+  defp tree(project, rows) do
     children = for %{child_project_uuid: uuid} when is_binary(uuid) <- rows, do: uuid
 
-    nested = Projects.assignments_by_project(children, preload: [:task, :child_project])
-    ScheduleLayout.steps(project, Map.put(nested, project.uuid, rows))
+    children
+    |> Projects.assignments_by_project(preload: [:task, :child_project])
+    |> Map.put(project.uuid, rows)
   end
 
   # The working time since the earliest planned end an open step has missed.
   defp late_by(project, steps, now) do
     steps
-    |> Enum.filter(&(&1.item.assignment.status != "done" and &1.amount.hours > 0))
-    |> Enum.map(&Project.work_hours_between(project, &1.planned_end, now))
+    |> Enum.filter(& &1.due)
+    |> Enum.map(&Project.work_hours_between(project, &1.due, now))
     |> Enum.max(fn -> 0 end)
     |> WorkAmount.of(weekends?(project))
   end

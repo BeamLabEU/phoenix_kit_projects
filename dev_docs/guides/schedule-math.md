@@ -19,7 +19,17 @@ Rules for this live in [AGENTS.md](../../AGENTS.md) → Feature notes.
 - `Schedule.of/3` says how a started project stands:
   - **planned end** = `started_at` + the sum of the task hours;
   - **forecast** = now + the days left, at the planned pace;
-  - ahead / behind = the share done against the share of the plan's time gone.
+  - ahead / behind = the share done against the share of the plan's time gone;
+  - a completed or archived project has no mark.
+- Where the strict order acts on a started project (`Order.routes/1`: on it or
+  above it) a step's planned end means something, so there:
+  - behind = an open step is past its planned end (`due`: the walk by the
+    steps' lengths from the project's start, their own dates aside), by the
+    working time since; the longest delay is said. A step with no estimate has
+    no end to miss, a planned end on a Friday is not missed until Monday;
+  - ahead is said from a whole day on, else there is no mark;
+  - the forecast is the end of the timeline's last bar and the work left what
+    lies between now and there (`ScheduleLayout.route/3`).
 - `progress_pct` on an assignment contributes proportionally to "done hours"
   only when `track_progress` is enabled.
 
@@ -31,6 +41,16 @@ The Timeline and Calendar views both render the SAME schedule through the
 shared `PhoenixKitProjects.ScheduleLayout` (tree flatten +
 `PhoenixLiveGantt.Layout.sequential/2` walk, hour-precise, weekday/weekend
 aware), so they can never disagree about a task's dates.
+
+A started project under the strict order is laid out from the facts instead of
+the plan, decided per project inside `ScheduleLayout.trees/2` (the flag is read
+once for the list): a done step lies where it was done, one in work runs from
+its real start to now at least, any other open step starts from now on, after
+the steps before it; a step with its own dates stays on them. An open step then
+never ends before now, so its span carries `due` and
+`CalendarDisplay.task_late?/3` goes by that: late on a calendar is what is
+behind on the page. A block has no start of its own: on its own page its open
+steps are laid out from now, as ever.
 
 ## Completion auto-detection
 

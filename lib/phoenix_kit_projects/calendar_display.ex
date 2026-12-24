@@ -679,6 +679,11 @@ defmodule PhoenixKitProjects.CalendarDisplay do
           boolean()
   def task_late?(_a, _span, nil), do: false
 
+  # Laid out from the facts an open step never ends before now: late is its
+  # planned end passed (`ScheduleLayout`).
+  def task_late?(a, %{due: due}, %NaiveDateTime{} = now),
+    do: a.status != "done" and due != nil and NaiveDateTime.compare(due, now) == :lt
+
   def task_late?(a, span, %NaiveDateTime{} = now) do
     a.status != "done" and NaiveDateTime.compare(span.end, now) == :lt
   end

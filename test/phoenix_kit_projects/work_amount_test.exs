@@ -85,6 +85,32 @@ defmodule PhoenixKitProjects.WorkAmountTest do
       end
     end
 
+    test "start_before/3 undoes eta_from/3, also from midnight and over weekends" do
+      for project <- [@weekdays, @all_days], hours <- [1, 5, 8, 24, 40, 100] do
+        ended = Project.eta_from(project, @from, hours)
+
+        assert_in_delta project |> Project.start_before(ended, hours) |> DateTime.diff(@from),
+                        0,
+                        1
+      end
+
+      # Two working days that end on a Monday, 00:00: from Thursday, 00:00.
+      assert Project.start_before(@weekdays, ~U[2026-03-09 00:00:00Z], 16)
+             |> DateTime.compare(~U[2026-03-05 00:00:00Z]) == :eq
+    end
+
+    test "a weekend's working moment is the Monday after it, unless weekends count" do
+      sunday = ~U[2026-03-08 10:00:00Z]
+
+      assert @weekdays
+             |> Project.working_moment(sunday)
+             |> DateTime.compare(~U[2026-03-09 00:00:00Z]) ==
+               :eq
+
+      assert Project.working_moment(@all_days, sunday) == sunday
+      assert Project.working_moment(@weekdays, @from) == @from
+    end
+
     test "a weekend holds no working time" do
       assert Project.work_hours_between(
                @weekdays,
