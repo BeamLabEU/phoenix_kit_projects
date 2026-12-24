@@ -22,7 +22,7 @@ defmodule PhoenixKitProjects.Schedule do
 
   Past its own planned end a project is overdue either way, in a route once a step
   of it is late too; a sub-project of a route is behind then, as its steps are. A
-  completed or archived project (or one inside an archived project, where the strict
+  completed or archived project (or one inside such a project, where the strict
   order acts) has no mark.
   """
 
@@ -109,7 +109,7 @@ defmodule PhoenixKitProjects.Schedule do
         route = ScheduleLayout.route(project, line, trees, now),
         Enum.any?(route.steps, &(&1.amount.hours > 0)),
         into: %{} do
-      late? = not Enum.any?(line, & &1.archived_at) and late_by(route.steps, now).hours > 0
+      late? = not Enum.any?(line, &ended?/1) and late_by(route.steps, now).hours > 0
 
       {project.uuid, %{planned_end: route.planned_end, projected_end: route.ends, late?: late?}}
     end
@@ -150,7 +150,7 @@ defmodule PhoenixKitProjects.Schedule do
       ahead = work_between(project, route.ends, route.planned_end)
 
       cond do
-        Enum.any?(line, & &1.archived_at) ->
+        Enum.any?(line, &ended?/1) ->
           unmarked(standing)
 
         late.hours > 0 and match?([_top], line) and

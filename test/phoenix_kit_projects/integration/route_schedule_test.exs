@@ -265,6 +265,16 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
     assert %{mark: :behind, delta_label: "1.5 days"} = standing(block, now)
   end
 
+  test "a block under a project that has ended has no mark" do
+    %{root: root, b: b} = started_together!()
+    now = ~U[2026-04-10 00:00:00Z]
+    assert %{mark: :behind} = standing(b, now)
+
+    write!(root, completed_at: ~U[2026-03-05 00:00:00Z])
+    assert %{mark: nil, delta_label: nil} = standing(b, now)
+    assert %{late?: false} = Schedule.in_routes([Projects.get_project(b.uuid)], now: now)[b.uuid]
+  end
+
   test "a weekend after the planned end is not a delay" do
     root = root!()
     days!(root, "week", 5)
