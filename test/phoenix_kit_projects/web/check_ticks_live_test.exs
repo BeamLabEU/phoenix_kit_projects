@@ -48,7 +48,7 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
 
   # Open already where the row can be worked and has something to tick.
   defp open(view, a) do
-    if has_element?(view, "#checks-#{a.uuid}"),
+    if has_element?(view, "#checks-#{dom(view, a)}"),
       do: render(view),
       else: toggle(view, a)
   end
@@ -106,17 +106,22 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
     {:ok, _} = Checks.tick(keys.uuid, assignment_uuid: a.uuid, actor_uuid: ctx.user.uuid)
     {:ok, view, _} = show(ctx)
 
-    assert has_element?(view, "#check-counter-#{a.uuid}", "1/2")
-    refute has_element?(view, "#checks-#{a.uuid}")
+    assert has_element?(view, "#check-counter-#{dom(view, a)}", "1/2")
+    refute has_element?(view, "#checks-#{dom(view, a)}")
 
     open(view, a)
-    assert has_element?(view, "#checks-#{a.uuid}-start #checks-#{a.uuid}-row-#{keys.uuid}")
-    assert has_element?(view, "#checks-#{a.uuid}-finish")
-    assert has_element?(view, "#checks-#{a.uuid}-tick-#{keys.uuid}[aria-checked=true]")
-    assert has_element?(view, "#checks-#{a.uuid}-who-#{keys.uuid}", "Tina Ticker")
+
+    assert has_element?(
+             view,
+             "#checks-#{dom(view, a)}-start #checks-#{dom(view, a)}-row-#{keys.uuid}"
+           )
+
+    assert has_element?(view, "#checks-#{dom(view, a)}-finish")
+    assert has_element?(view, "#checks-#{dom(view, a)}-tick-#{keys.uuid}[aria-checked=true]")
+    assert has_element?(view, "#checks-#{dom(view, a)}-who-#{keys.uuid}", "Tina Ticker")
 
     toggle(view, a)
-    refute has_element?(view, "#checks-#{a.uuid}")
+    refute has_element?(view, "#checks-#{dom(view, a)}")
   end
 
   test "a template's row shows its list with no tick to press; a forged tick writes nothing",
@@ -134,11 +139,11 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
     [keys] = Checks.list(a.uuid)
     {:ok, view, _} = show(ctx, template)
     # Nothing ticks here: the count, not "0 of n" as progress.
-    assert has_element?(view, "#check-counter-#{a.uuid}", "conditions: 1")
-    refute has_element?(view, "#check-counter-#{a.uuid}", "0/1")
+    assert has_element?(view, "#check-counter-#{dom(view, a)}", "conditions: 1")
+    refute has_element?(view, "#check-counter-#{dom(view, a)}", "0/1")
     open(view, a)
 
-    assert has_element?(view, "#checks-#{a.uuid}-tick-#{keys.uuid}[disabled]")
+    assert has_element?(view, "#checks-#{dom(view, a)}-tick-#{keys.uuid}[disabled]")
     html = tick(view, a, keys)
     assert html =~ "not ticked"
     assert [%{checked_at: nil}] = Checks.list(a.uuid)
@@ -153,12 +158,12 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
     tick(view, a, keys)
     assert [%{checked_at: %DateTime{}, checked_by_uuid: by}] = Checks.list(a.uuid)
     assert by == ctx.user.uuid
-    assert has_element?(view, "#checks-#{a.uuid}-tick-#{keys.uuid}[aria-checked=true]")
-    assert has_element?(view, "#check-counter-#{a.uuid}", "1/1")
+    assert has_element?(view, "#checks-#{dom(view, a)}-tick-#{keys.uuid}[aria-checked=true]")
+    assert has_element?(view, "#check-counter-#{dom(view, a)}", "1/1")
 
     render_click(view, "untick_check", %{"uuid" => a.uuid, "check_uuid" => keys.uuid})
     assert [%{checked_at: nil, checked_by_uuid: nil}] = Checks.list(a.uuid)
-    assert has_element?(view, "#checks-#{a.uuid}-tick-#{keys.uuid}[aria-checked=false]")
+    assert has_element?(view, "#checks-#{dom(view, a)}-tick-#{keys.uuid}[aria-checked=false]")
   end
 
   test "a tick written elsewhere reaches an open page", ctx do
@@ -170,7 +175,7 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
     {:ok, _} = Checks.tick(keys.uuid, assignment_uuid: a.uuid, actor_uuid: ctx.user.uuid)
     _ = :sys.get_state(view.pid)
 
-    assert has_element?(view, "#checks-#{a.uuid}-tick-#{keys.uuid}[aria-checked=true]")
+    assert has_element?(view, "#checks-#{dom(view, a)}-tick-#{keys.uuid}[aria-checked=true]")
   end
 
   test "a condition of another task is refused with no write", ctx do
@@ -220,7 +225,7 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
     {:ok, view, _} = show(ctx)
     open(view, a)
 
-    assert has_element?(view, "#checks-#{a.uuid}-tick-#{paid.uuid}[disabled]")
+    assert has_element?(view, "#checks-#{dom(view, a)}-tick-#{paid.uuid}[disabled]")
 
     html = render_click(view, "untick_check", %{"uuid" => a.uuid, "check_uuid" => paid.uuid})
     assert html =~ "can no longer be changed"
@@ -246,7 +251,7 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
     {:ok, view, _} = live(conn, "/en/admin/projects/#{ctx.project.uuid}")
     open(view, a)
 
-    assert has_element?(view, "#checks-#{a.uuid}-tick-#{keys.uuid}[disabled]")
+    assert has_element?(view, "#checks-#{dom(view, a)}-tick-#{keys.uuid}[disabled]")
 
     html = tick(view, a, keys)
     assert html =~ "permission"
@@ -268,7 +273,7 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
       render_click(view, "toggle_subproject", %{"uuid" => ctx.link.uuid})
       open(view, ctx.inner)
 
-      assert has_element?(view, "#checks-#{ctx.inner.uuid}-tick-#{ctx.keys.uuid}")
+      assert has_element?(view, "#checks-#{dom(view, ctx.inner)}-tick-#{ctx.keys.uuid}")
       tick(view, ctx.inner, ctx.keys)
 
       assert [%{checked_at: %DateTime{}}] = Checks.list(ctx.inner.uuid)
@@ -315,7 +320,7 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
       open(view, ctx.inner)
 
       # The button is not live where the click would be refused.
-      assert has_element?(view, "#checks-#{ctx.inner.uuid}-tick-#{ctx.keys.uuid}[disabled]")
+      assert has_element?(view, "#checks-#{dom(view, ctx.inner)}-tick-#{ctx.keys.uuid}[disabled]")
 
       html = tick(view, ctx.inner, ctx.keys)
       assert html =~ "permission"
@@ -356,8 +361,8 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
       [my_check] = Checks.list(mine.uuid)
       [their_check] = Checks.list(theirs.uuid)
 
-      refute has_element?(view, "#checks-#{mine.uuid}-tick-#{my_check.uuid}[disabled]")
-      assert has_element?(view, "#checks-#{theirs.uuid}-tick-#{their_check.uuid}[disabled]")
+      refute has_element?(view, "#checks-#{dom(view, mine)}-tick-#{my_check.uuid}[disabled]")
+      assert has_element?(view, "#checks-#{dom(view, theirs)}-tick-#{their_check.uuid}[disabled]")
 
       tick(view, mine, my_check)
       assert [%{checked_at: %DateTime{}}] = Checks.list(mine.uuid)

@@ -66,7 +66,8 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
   end
 
   defp card?(view, ctx, column, row),
-    do: has_element?(view, "#board-column-#{column}-#{ctx.root.uuid} #board-card-#{row.uuid}")
+    do:
+      has_element?(view, "#board-column-#{column}-#{ctx.root.uuid} #board-card-#{dom(view, row)}")
 
   defp drop(view, row, column, order \\ []),
     do: drop_from(view, row, column_of(view, row), column, order)
@@ -83,7 +84,7 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
   # Dragged from the column the card stands in.
   defp column_of(view, row) do
     Enum.find(~w(waiting todo in_progress done), fn column ->
-      has_element?(view, "[data-board-status=#{column}] #board-card-#{row.uuid}")
+      has_element?(view, "[data-board-status=#{column}] #board-card-#{dom(view, row)}")
     end)
   end
 
@@ -95,24 +96,24 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
 
     assert card?(view, ctx, "todo", ctx.n1)
     assert card?(view, ctx, "waiting", ctx.n2)
-    assert has_element?(view, "#board-card-#{ctx.n1.uuid} [data-card-block]", "Now one")
-    refute has_element?(view, "#board-card-#{ctx.now_link.uuid}")
+    assert has_element?(view, "#board-card-#{dom(view, ctx.n1)} [data-card-block]", "Now one")
+    refute has_element?(view, "#board-card-#{dom(view, ctx.now_link)}")
 
     assert card?(view, ctx, "done", ctx.done_link)
     assert card?(view, ctx, "waiting", ctx.later_link)
-    refute has_element?(view, "#board-card-#{ctx.d.uuid}")
-    refute has_element?(view, "#board-card-#{ctx.l.uuid}")
+    refute has_element?(view, "#board-card-#{dom(view, ctx.d)}")
+    refute has_element?(view, "#board-card-#{dom(view, ctx.l)}")
 
     # The project's own step has no block to name.
     assert card?(view, ctx, "waiting", ctx.last)
-    refute has_element?(view, "#board-card-#{ctx.last.uuid} [data-card-block]")
+    refute has_element?(view, "#board-card-#{dom(view, ctx.last)} [data-card-block]")
   end
 
   test "folding the block in the list does not take its steps off the board", ctx do
     ctx = plan!(ctx)
     view = board(ctx)
     render_click(view, "toggle_subproject", %{"uuid" => ctx.now_link.uuid})
-    refute has_element?(view, "#task-#{ctx.n1.uuid}")
+    refute has_element?(view, "#task-#{dom(view, ctx.n1)}")
     assert card?(view, ctx, "todo", ctx.n1)
     assert card?(view, ctx, "waiting", ctx.n2)
     assert drop(view, ctx.n2, "in_progress") =~ "Close these first: n1"
@@ -120,15 +121,15 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     assert card?(view, ctx, "waiting", ctx.n2)
 
     {:ok, _} = Projects.update_assignment_form(ctx.n1, %{"priority" => "urgent"})
-    assert has_element?(view, "#board-card-#{ctx.n1.uuid}", "Urgent")
-    refute has_element?(view, "#task-#{ctx.n1.uuid}")
+    assert has_element?(view, "#board-card-#{dom(view, ctx.n1)}", "Urgent")
+    refute has_element?(view, "#task-#{dom(view, ctx.n1)}")
   end
 
   test "a block's card does not say it is unassigned, a step's does", ctx do
     ctx = plan!(ctx)
     view = board(ctx)
-    refute has_element?(view, "#board-card-#{ctx.later_link.uuid}", "Unassigned")
-    assert has_element?(view, "#board-card-#{ctx.n1.uuid}", "Unassigned")
+    refute has_element?(view, "#board-card-#{dom(view, ctx.later_link)}", "Unassigned")
+    assert has_element?(view, "#board-card-#{dom(view, ctx.n1)}", "Unassigned")
   end
 
   test "a step is moved from its card, to the end of the block and on to the next", ctx do
@@ -146,7 +147,7 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     {:ok, _} = Projects.complete_assignment(stored(ctx.n2), ctx.admin.uuid)
     Projects.recompute_project_completion(ctx.now.uuid)
     assert card?(view, ctx, "done", ctx.now_link)
-    refute has_element?(view, "#board-card-#{ctx.n2.uuid}")
+    refute has_element?(view, "#board-card-#{dom(view, ctx.n2)}")
     assert card?(view, ctx, "todo", ctx.l)
   end
 
@@ -169,7 +170,7 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
   test "the status menu of a held step's card marks \"Waiting\"", ctx do
     ctx = plan!(ctx)
     view = board(ctx)
-    item = &"#board-status-#{&1.uuid}-#{&2}[aria-checked=true]"
+    item = &"#board-status-#{dom(view, &1)}-#{&2}[aria-checked=true]"
     assert has_element?(view, item.(ctx.n2, "waiting"))
     refute has_element?(view, item.(ctx.n2, "todo"))
     assert has_element?(view, item.(ctx.n1, "todo"))
@@ -221,17 +222,22 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     view = board(ctx)
     drop(view, ctx.n1, "done")
 
-    assert has_element?(view, "#board-card-#{ctx.n1.uuid} #board-held-#{ctx.n1.uuid}", "Done")
-    assert has_element?(view, "#board-held-#{ctx.n1.uuid}-undo", "Undo")
-    refute has_element?(view, "#board-start-#{ctx.n1.uuid}")
-    refute has_element?(view, "#held-elsewhere-#{ctx.n1.uuid}")
+    assert has_element?(
+             view,
+             "#board-card-#{dom(view, ctx.n1)} #board-held-#{dom(view, ctx.n1)}",
+             "Done"
+           )
+
+    assert has_element?(view, "#board-held-#{dom(view, ctx.n1)}-undo", "Undo")
+    refute has_element?(view, "#board-start-#{dom(view, ctx.n1)}")
+    refute has_element?(view, "#held-elsewhere-#{dom(view, ctx.n1)}")
     assert stored(ctx.n1).status == "todo"
     assert card?(view, ctx, "waiting", ctx.n2)
 
     # A step of the block folded in the list: there the strip has it.
     render_click(view, "switch_tab", %{"tab" => "list"})
     render_click(view, "toggle_subproject", %{"uuid" => ctx.now_link.uuid})
-    assert has_element?(view, "#held-elsewhere-#{ctx.n1.uuid}")
+    assert has_element?(view, "#held-elsewhere-#{dom(view, ctx.n1)}")
 
     assert {:ok, {:done, _}} = QuickDone.write_now(ctx.n1.uuid)
     assert card?(view, ctx, "done", ctx.n1)
@@ -247,16 +253,16 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
 
     view = board(ctx)
     drop(view, ctx.n1, "in_progress")
-    assert has_element?(view, "#board-card-#{ctx.n1.uuid}.sortable-item .hero-bars-2")
+    assert has_element?(view, "#board-card-#{dom(view, ctx.n1)}.sortable-item .hero-bars-2")
     drop(view, ctx.n1, "done")
-    refute has_element?(view, "#board-card-#{ctx.n1.uuid}.sortable-item")
-    refute has_element?(view, "#board-card-#{ctx.n1.uuid} .hero-bars-2")
+    refute has_element?(view, "#board-card-#{dom(view, ctx.n1)}.sortable-item")
+    refute has_element?(view, "#board-card-#{dom(view, ctx.n1)} .hero-bars-2")
 
     for column <- ~w(todo waiting done) do
       drop(view, ctx.n1, column)
       assert_push_event(view, "pkp-board:revert", %{column: "in_progress"})
       assert stored(ctx.n1).status == "in_progress"
-      assert has_element?(view, "#board-held-#{ctx.n1.uuid}")
+      assert has_element?(view, "#board-held-#{dom(view, ctx.n1)}")
     end
 
     assert {:ok, {:done, _}} = QuickDone.write_now(ctx.n1.uuid)
@@ -315,8 +321,8 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     subtask!(ctx.n1, "another part")
     {:ok, _} = Projects.complete_assignment(sub, ctx.admin.uuid)
     view = board(ctx)
-    assert has_element?(view, "#board-card-#{ctx.n1.uuid} [title='Subtasks done']", "1/2")
-    refute has_element?(view, "#board-card-#{sub.uuid}")
+    assert has_element?(view, "#board-card-#{dom(view, ctx.n1)} [title='Subtasks done']", "1/2")
+    refute has_element?(view, "#board-card-#{dom(view, sub)}")
   end
 
   test "an owner of the project with no right on the block moves their step, not its order",
@@ -353,8 +359,8 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     ctx = %{ctx | conn: put_test_scope(ctx.conn, worker_scope(ctx.worker.user))}
     view = board(ctx)
 
-    assert has_element?(view, "#board-card-#{ctx.n1.uuid}.sortable-item")
-    refute has_element?(view, "#board-card-#{other.uuid}.sortable-item")
+    assert has_element?(view, "#board-card-#{dom(view, ctx.n1)}.sortable-item")
+    refute has_element?(view, "#board-card-#{dom(view, other)}.sortable-item")
 
     drop(view, other, "in_progress")
     assert stored(other).status == "todo"
@@ -374,9 +380,11 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     view = board(ctx)
 
     for link <- [ctx.done_link, ctx.now_link, ctx.later_link],
-        do: assert(has_element?(view, "#board-card-#{link.uuid}"))
+        do: assert(has_element?(view, "#board-card-#{dom(view, link)}"))
 
-    for row <- [ctx.n1, ctx.n2, ctx.l], do: refute(has_element?(view, "#board-card-#{row.uuid}"))
-    assert has_element?(view, "#board-card-#{ctx.later_link.uuid}", "Unassigned")
+    for row <- [ctx.n1, ctx.n2, ctx.l],
+        do: refute(has_element?(view, "#board-card-#{dom(view, row)}"))
+
+    assert has_element?(view, "#board-card-#{dom(view, ctx.later_link)}", "Unassigned")
   end
 end

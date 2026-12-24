@@ -67,7 +67,7 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
 
   defp fold(view, link), do: render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
 
-  defp open?(view, row), do: has_element?(view, "#task-#{row.uuid}")
+  defp open?(view, row), do: has_element?(view, "#task-#{dom(view, row)}")
 
   defp start!(row) do
     row = Projects.get_assignment(row.uuid)
@@ -150,7 +150,7 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
     view = page(ctx)
     finish_now!(ctx)
 
-    assert has_element?(view, "#task-#{ctx.now_link.uuid} [data-block-done]")
+    assert has_element?(view, "#task-#{dom(view, ctx.now_link)} [data-block-done]")
     assert open?(view, ctx.l)
     assert open?(view, ctx.n1)
     refute open?(view, ctx.d)
@@ -163,7 +163,7 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
     fold(view, ctx.later_link)
     finish_now!(ctx)
 
-    assert has_element?(view, "#task-#{ctx.now_link.uuid} [data-block-done]")
+    assert has_element?(view, "#task-#{dom(view, ctx.now_link)} [data-block-done]")
     refute open?(view, ctx.l)
   end
 
@@ -175,7 +175,13 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
 
     start!(ctx.l)
     Projects.recompute_project_completion(ctx.later.uuid)
-    assert has_element?(view, "#task-#{ctx.later_link.uuid} [data-row-status]", "In progress")
+
+    assert has_element?(
+             view,
+             "#task-#{dom(view, ctx.later_link)} [data-row-status]",
+             "In progress"
+           )
+
     refute open?(view, ctx.l)
 
     finish_now!(ctx)
@@ -216,7 +222,7 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
     ctx = plan!(ctx)
     view = page(ctx)
     {:ok, _} = Projects.update_project(ctx.now, %{"name" => "Now renamed"})
-    assert has_element?(view, "#task-#{ctx.now_link.uuid}", "Now renamed")
+    assert has_element?(view, "#task-#{dom(view, ctx.now_link)}", "Now renamed")
   end
 
   test "a link to a step of another block opens that block as well", ctx do
@@ -238,21 +244,21 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
   test "a done block is one line: name, done, the day", ctx do
     ctx = plan!(ctx)
     view = page(ctx)
-    row = "#task-#{ctx.done_link.uuid}"
+    row = "#task-#{dom(view, ctx.done_link)}"
     day = L10n.format_short_date(Projects.get_assignment(ctx.done_link.uuid).completed_at)
 
     assert has_element?(view, "#{row} [data-row-title] [data-block-done]", "Done")
     assert has_element?(view, "#{row} [data-row-title] [data-block-done]", day)
     refute has_element?(view, "#{row} [data-row-status]")
     refute has_element?(view, "#{row} progress")
-    assert has_element?(view, "#task-#{ctx.now_link.uuid} [data-row-status]")
+    assert has_element?(view, "#task-#{dom(view, ctx.now_link)} [data-row-status]")
     # Its menu still takes it back.
-    assert has_element?(view, "#assignment-menu-#{ctx.done_link.uuid}-content")
+    assert has_element?(view, "#assignment-menu-#{dom(view, ctx.done_link)}-content")
 
     # Elsewhere a done block looks as it did.
     ctx = plan!(ctx, strict: false)
     view = page(ctx)
-    assert has_element?(view, "#task-#{ctx.done_link.uuid} [data-row-status]")
+    assert has_element?(view, "#task-#{dom(view, ctx.done_link)} [data-row-status]")
     refute has_element?(view, "[data-block-done]")
   end
 end

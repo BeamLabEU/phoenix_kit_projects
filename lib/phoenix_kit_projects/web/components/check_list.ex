@@ -34,6 +34,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
 
   attr(:id, :string, required: true)
   attr(:row_uuid, :string, required: true)
+  # The id of the list it opens (`check_blocks/1`).
+  attr(:controls, :string, required: true)
   attr(:checks, :list, default: [])
   attr(:open?, :boolean, default: false)
   # A template's rows tick nothing: only how many there are, not "0 of n".
@@ -51,7 +53,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
       phx-click="toggle_checks"
       phx-value-uuid={@row_uuid}
       aria-expanded={to_string(@open?)}
-      aria-controls={"checks-#{@row_uuid}"}
+      aria-controls={@controls}
       class="badge badge-sm badge-outline gap-1 cursor-pointer max-sm:min-h-11 max-sm:px-3"
     >
       <.icon name="hero-check-circle" class="w-3 h-3" />
@@ -71,7 +73,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
       phx-click="toggle_checks"
       phx-value-uuid={@row_uuid}
       aria-expanded={to_string(@open?)}
-      aria-controls={"checks-#{@row_uuid}"}
+      aria-controls={@controls}
       class={[
         "badge badge-sm gap-1 cursor-pointer max-sm:min-h-11 max-sm:px-3",
         if(@done == @all, do: "badge-success badge-outline", else: "badge-outline")

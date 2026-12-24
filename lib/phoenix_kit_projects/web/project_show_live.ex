@@ -3542,6 +3542,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # `scoped_assignment/2` accepts any displayed assignment and
   # `update_assignment_with_activity/5` recomputes the assignment's own project.
   attr(:a, :map, required: true)
+  attr(:dom, :string, required: true)
   # The viewer, for resolving @/# mentions in a task's description. Optional
   # so a caller that forgets it degrades to "sees nothing private" rather
   # than crashing.
@@ -3743,7 +3744,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                    takes a comment; a released one is started or done. A
                    status outside the vocabulary (legacy or hand-edited data)
                    gets no step. --%>
-              <.row_menu id={"assignment-menu-#{@a.uuid}"}>
+              <.row_menu id={"assignment-menu-#{@dom}"}>
                 <%!-- What a phone's row has no room for. --%>
                 <.row_menu_group item_class="sm:hidden">
                   <.table_row_menu_button
@@ -3777,8 +3778,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                      unlike the status it led to). Done still asks "next
                      up", a release still asks who to tell. --%>
                 <%= if not @is_template and not @held? and offers_moves?(@floor_moves, @movable, @a) and @a.status in ~w(waiting todo in_progress done) do %>
-                  <.status_submenu a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} hints={gate_row(@gate, @a)} />
-                  <.commented_done_item a={@a} quick={@quick} fx={@fx} hints={gate_row(@gate, @a)} />
+                  <.status_submenu a={@a} dom={@dom} choices={AssignmentStatusBadge.choices(@a, @fx)} hints={gate_row(@gate, @a)} />
+                  <.commented_done_item a={@a} dom={@dom} quick={@quick} fx={@fx} hints={gate_row(@gate, @a)} />
                   <.table_row_menu_divider />
                 <% end %>
                 <.smart_menu_link
@@ -3900,14 +3901,15 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                feature-gated via @fx (Step 4 enforcement threading). --%>
           <div class="flex flex-wrap items-center gap-2 max-sm:gap-y-0.5 text-xs">
               <%= if @held? do %>
-                <.held_done a={@a} id={"row-held-#{@a.uuid}"} />
+                <.held_done a={@a} id={"row-held-#{@dom}"} />
               <% else %>
-              <.row_status a={@a} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate, @a)} />
-            <.row_action a={@a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate, @a)} />
+              <.row_status a={@a} dom={@dom} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate, @a)} />
+            <.row_action a={@a} dom={@dom} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate, @a)} />
               <% end %>
               <.check_counter
                 :if={@ck}
-                id={"check-counter-#{@a.uuid}"}
+                id={"check-counter-#{@dom}"}
+                controls={"checks-#{@dom}"}
                 row_uuid={@a.uuid}
                 checks={Map.get(@ck.rows, @a.uuid, [])}
                 open?={MapSet.member?(@ck_open, @a.uuid)}
@@ -3945,10 +3947,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                  (the boss, 2026-10-29). "Waiting on" and "from …" are no
                  longer said on the row: the status says where it is. --%>
             <%= if @fx[:dates] != false do %>
-              <.row_deadline a={@a} can_edit={row_can_edit?(@ol, @is_template)} />
+              <.row_deadline a={@a} dom={@dom} can_edit={row_can_edit?(@ol, @is_template)} />
               <.planned_chip a={@a} />
             <% end %>
-            <.row_assignees :if={@fx.assignees} a={@a} faces={@faces[@a.uuid]} />
+            <.row_assignees :if={@fx.assignees} a={@a} dom={@dom} faces={@faces[@a.uuid]} />
             <%!-- Priority: only non-normal wears a badge (calm cards). --%>
             <span
               :if={@fx.priorities and @a.priority != "normal"}
@@ -3979,7 +3981,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 {@a.progress_pct}%
               </span>
               <%= if @a.track_progress and @may_progress? do %>
-                <.form for={%{}} id={"progress-#{@a.uuid}"} phx-change="update_progress" class="flex items-center gap-1">
+                <.form for={%{}} id={"progress-#{@dom}"} phx-change="update_progress" class="flex items-center gap-1">
                   <input type="hidden" name="uuid" value={@a.uuid} />
                   <input type="range" name="progress_pct" value={@a.progress_pct} min="0" max="100" step="5" phx-debounce="300" class="range range-xs range-primary w-20" />
                   <span class="text-xs text-base-content/60 w-8">{@a.progress_pct}%</span>
@@ -4024,7 +4026,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             <%= if @fx.estimates and @editing_duration_uuid == @a.uuid do %>
               <% prefill_dur = @a.estimated_duration || @a.task.estimated_duration %>
               <% prefill_unit = @a.estimated_duration_unit || @a.task.estimated_duration_unit || "hours" %>
-              <form id={"duration-#{@a.uuid}"} phx-submit="save_duration" class="flex items-center gap-1">
+              <form id={"duration-#{@dom}"} phx-submit="save_duration" class="flex items-center gap-1">
                 <input type="hidden" name="uuid" value={@a.uuid} />
                 <input type="number" name="estimated_duration" value={prefill_dur} class="input input-xs w-16" min="1" />
                 <.select name="estimated_duration_unit" value={prefill_unit} options={duration_unit_options()} class="select-xs w-auto" />
@@ -4129,7 +4131,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                when, a big tick to press. --%>
           <.check_blocks
             :if={@ck && MapSet.member?(@ck_open, @a.uuid)}
-            id={"checks-#{@a.uuid}"}
+            id={"checks-#{@dom}"}
             row_uuid={@a.uuid}
             checks={Map.get(@ck.rows, @a.uuid, [])}
             names={@ck.names}
@@ -4222,6 +4224,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp offers_moves?(false, movable, a), do: MapSet.member?(movable, a.uuid)
 
   attr(:a, :map, required: true)
+  attr(:dom, :string, required: true)
   attr(:fx, :map, required: true)
   attr(:is_template, :boolean, default: false)
   attr(:hints, :map, default: %{})
@@ -4244,14 +4247,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     <%= if offers_moves?(@floor_moves, @movable, @a) and
              @a.status in ~w(waiting todo in_progress done) and
              Enum.any?(AssignmentStatusBadge.choices(@a, @fx), &(&1 != @a.status)) do %>
-      <.card_pop id={"row-status-pop-#{@a.uuid}"} title={pgettext("task action", "Change status")}>
+      <.card_pop id={"row-status-pop-#{@dom}"} title={pgettext("task action", "Change status")}>
         <:trigger>
           <span class="inline-flex items-center justify-center max-sm:min-h-11 max-sm:min-w-11 max-sm:-my-2">
             <.assignment_status_badge status={@shown} skipped={@a.skipped} subproject={Assignment.subproject?(@a)} />
           </span>
         </:trigger>
         <ul class="min-w-[11rem] p-1" role="menu">
-          <.status_menu_items a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} id_prefix="row-status" hints={@hints} shown={@shown} />
+          <.status_menu_items a={@a} dom={@dom} choices={AssignmentStatusBadge.choices(@a, @fx)} id_prefix="row-status" hints={@hints} shown={@shown} />
         </ul>
       </.card_pop>
     <% else %>
@@ -4261,6 +4264,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   attr(:a, :map, required: true)
+  attr(:dom, :string, required: true)
   attr(:fx, :map, required: true)
   attr(:movable, :any, required: true)
   attr(:is_template, :boolean, default: false)
@@ -4290,14 +4294,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     <%= if @step do %>
       <button
         type="button"
-        id={"row-#{if @step == "in_progress", do: "start", else: "done"}-#{@a.uuid}"}
+        id={"row-#{if @step == "in_progress", do: "start", else: "done"}-#{@dom}"}
         phx-click="set_status"
         phx-value-uuid={@a.uuid}
         phx-value-status={@step}
         phx-value-from={@a.status}
         phx-disable-with="…"
         disabled={@hint != nil and @hint.disabled?}
-        aria-describedby={@hint && "row-step-hint-#{@a.uuid}"}
+        aria-describedby={@hint && "row-step-hint-#{@dom}"}
         class={[
           "btn btn-xs max-sm:min-h-11 max-sm:px-4 shrink-0",
           @waits? && "max-sm:hidden",
@@ -4310,19 +4314,28 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       </button>
       <.skip_button
         a={@a}
-        id={"row-skip-#{@a.uuid}"}
+        id={"row-skip-#{@dom}"}
         class={"max-sm:min-h-11 max-sm:px-4" <> if(@waits?, do: " max-sm:hidden", else: "")}
         hints={@hints}
       />
     <% end %>
     <.step_waits
       :if={@hint}
-      id={"row-step-hint-#{@a.uuid}"}
+      id={"row-step-hint-#{@dom}"}
       text={@hint.text}
       class="order-last basis-full"
     />
     """
   end
+
+  # What the ids of a row, of its card and of what is in them end with: its
+  # uuid, and for a row of a block under this page the page's project as well.
+  # The block's own page may be open over this one, and draws the same row.
+  defp dom(%{uuid: page}, %{uuid: uuid, project_uuid: page}), do: uuid
+  defp dom(%{uuid: page}, %{uuid: uuid}), do: "#{uuid}-in-#{page}"
+
+  defp insert_button_id(%{router_mounted?: true}), do: "insert-block-button"
+  defp insert_button_id(%{project: %{uuid: uuid}}), do: "insert-block-button-#{uuid}"
 
   defp held_done?(held, %{uuid: uuid, status: status}),
     do: status != "done" and MapSet.member?(held, uuid)
@@ -4353,6 +4366,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   attr(:a, :map, required: true)
+  attr(:dom, :string, required: true)
   attr(:quick, :any, required: true)
   attr(:fx, :map, required: true)
   attr(:hints, :map, default: %{})
@@ -4366,7 +4380,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         MapSet.member?(@quick, @a.project_uuid) and @a.status != "done" and
           "done" in AssignmentStatusBadge.choices(@a, @fx)
       }
-      id={"done-with-comment-#{@a.uuid}"}
+      id={"done-with-comment-#{@dom}"}
       phx-click="complete"
       phx-value-uuid={@a.uuid}
       phx-value-ask="1"
@@ -4424,6 +4438,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp next_step(_row, _fx), do: nil
 
   attr(:a, :map, required: true)
+  attr(:dom, :string, required: true)
   attr(:can_edit, :boolean, default: false)
 
   # The deadline chip opens a small form: the day, a typed time, Save or
@@ -4444,13 +4459,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     <%!-- Open stays open across patches (the page re-renders on every
          broadcast, which must not shut it under someone typing a time);
          Save and Clear close it. --%>
-    <.card_pop id={"row-deadline-pop-#{@a.uuid}"} title={gettext("Change the deadline")}>
+    <.card_pop id={"row-deadline-pop-#{@dom}"} title={gettext("Change the deadline")}>
       <:trigger>
         <.deadline_chip a={@a} />
       </:trigger>
       <div class="w-64 p-3">
         <form
-          id={"row-deadline-form-#{@a.uuid}"}
+          id={"row-deadline-form-#{@dom}"}
           phx-submit="save_deadline"
           data-pop-close
           class="flex flex-col gap-2"
@@ -4488,6 +4503,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   attr(:a, :map, required: true)
+  attr(:dom, :string, required: true)
   attr(:faces, :map, default: nil)
 
   # Who has it, as a way to them (the boss, 2026-11-02): one assignee is a
@@ -4512,7 +4528,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         </.link>
         <span :if={!path} class="min-w-0"><.assignee_shown a={@a} faces={@faces} /></span>
       <% _several -> %>
-        <.card_pop id={"row-assignees-pop-#{@a.uuid}"} class="min-w-0" title={gettext("Who has it")}>
+        <.card_pop id={"row-assignees-pop-#{@dom}"} class="min-w-0" title={gettext("Who has it")}>
           <:trigger>
             <.assignee_shown a={@a} faces={@faces} />
           </:trigger>
@@ -9096,7 +9112,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <div class="ml-auto flex flex-wrap items-center gap-2">
           <InsertBlock.insert_button
             :if={@fx.subprojects and @block_allowed?}
-            id="insert-block-button"
+            id={insert_button_id(assigns)}
             class="btn btn-outline btn-xs gap-1 max-sm:min-h-11"
           />
           <.smart_link
@@ -9282,7 +9298,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             >
               <.icon name="hero-folder-plus" class="w-4 h-4" /> {gettext("Add sub-project")}
             </.smart_link>
-            <InsertBlock.insert_button :if={@fx.subprojects and @block_allowed?} id="insert-block-button" />
+            <InsertBlock.insert_button :if={@fx.subprojects and @block_allowed?} id={insert_button_id(assigns)} />
         </div>
       </div>
       </div>
@@ -9301,11 +9317,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         class="empty:hidden flex flex-col gap-2 mb-2 max-sm:sticky max-sm:top-18 max-sm:z-20"
       ><div
           :for={a <- held_elsewhere(assigns)}
-          id={"held-elsewhere-#{a.uuid}"}
+          id={"held-elsewhere-#{dom(@project, a)}"}
           class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200 px-3 py-2 text-sm min-w-0"
         >
           <span class="min-w-0 [overflow-wrap:anywhere]">{Assignment.label(a, L10n.current_content_lang())}</span>
-          <.held_done a={a} id={"strip-held-#{a.uuid}"} />
+          <.held_done a={a} id={"strip-held-#{dom(@project, a)}"} />
         </div></div>
 
       <%!-- Tabs never jump (the panel, 2026-10-31): the views are ONE
@@ -9580,7 +9596,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                    spacing of every other card list (the walk-through,
                    2026-10-31). --%>
               <div
-                id={"task-#{a.uuid}"}
+                id={"task-#{dom(@project, a)}"}
                 class="relative flex py-1 scroll-mt-24 focus:outline-none sortable-item"
                 style={"margin-left: #{Map.get(ol_depths, a.uuid, 0) * 2}rem"}
                 data-id={a.uuid}
@@ -9702,7 +9718,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           >
                             <.icon name="hero-arrow-right-circle" class="w-3.5 h-3.5" /> {pgettext("button", "Open")}
                           </.smart_link>
-                          <.row_menu id={"assignment-menu-#{a.uuid}"}>
+                          <.row_menu id={"assignment-menu-#{dom(@project, a)}"}>
                             <.row_menu_group :if={not @is_template} item_class="sm:hidden">
                               <.table_row_menu_button
                                 :if={child.key}
@@ -9722,8 +9738,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                               <.table_row_menu_divider />
                             </.row_menu_group>
                             <%= if not @is_template and not held_done?(@held_done, a) and offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done) do %>
-                              <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
-                              <.commented_done_item a={a} quick={@quick_projects} fx={@fx} hints={gate_row(@gate_hints, a)} />
+                              <.status_submenu a={a} dom={dom(@project, a)} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
+                              <.commented_done_item a={a} dom={dom(@project, a)} quick={@quick_projects} fx={@fx} hints={gate_row(@gate_hints, a)} />
                               <.table_row_menu_divider />
                             <% end %>
                             <.smart_menu_link
@@ -9826,12 +9842,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
                       <%!-- Rolled-up meta (read-only — driven by the child) --%>
                       <div :if={not sp_line?} class="flex flex-wrap items-center gap-2 max-sm:gap-y-0.5 text-xs">
-                        <.held_done :if={held_done?(@held_done, a)} a={a} id={"row-held-#{a.uuid}"} />
+                        <.held_done :if={held_done?(@held_done, a)} a={a} id={"row-held-#{dom(@project, a)}"} />
                         <span :if={not held_done?(@held_done, a)} class="contents" data-row-status>
-                          <.row_status a={a} shown={read_status(@locked_blocks, a)} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
+                          <.row_status a={a} dom={dom(@project, a)} shown={read_status(@locked_blocks, a)} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
                         </span>
                         <.block_waits uuid={a.uuid} held={@locked_blocks[a.uuid]} />
-                        <.row_action :if={not held_done?(@held_done, a)} a={a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
+                        <.row_action :if={not held_done?(@held_done, a)} a={a} dom={dom(@project, a)} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
                         <span class="badge badge-secondary badge-sm gap-1 shrink-0 max-sm:hidden">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
                         </span>
@@ -9927,7 +9943,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                      sub-project (its own Discussions switch, its own
                                      floors) and opens from its page. --%>
                                 <div
-                                  id={"task-#{ct.uuid}"}
+                                  id={"task-#{dom(@project, ct)}"}
                                   class="relative flex min-w-0 scroll-mt-24 focus:outline-none"
                                   tabindex={assigns[:focus_nested] == ct.uuid && "-1"}
                                   phx-mounted={assigns[:focus_nested] == ct.uuid && JS.focus()}
@@ -9939,6 +9955,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                   ]}>
                                     <.task_body
                                       a={ct}
+                                      dom={dom(@project, ct)}
                                       scope={@phoenix_kit_current_scope}
                                       draggable={false}
                                       rights={@rights}
@@ -9981,6 +9998,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   <% else %>
                     <.task_body
                       a={a}
+                      dom={dom(@project, a)}
                       ol={
                         %{
                           can: @outline_can,
@@ -10170,7 +10188,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               </p>
               <div
                 :for={a <- column}
-                id={"board-card-#{a.uuid}"}
+                id={"board-card-#{dom(@project, a)}"}
                 class={[
                   "card bg-base-100 border border-base-200 shadow-sm overflow-hidden pkp-board-card",
                   offers_moves?(@floor_moves, @movable, a) and not held_done?(@held_done, a) &&
@@ -10274,7 +10292,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       {gettext("Unassigned")}
                     </span>
 
-                    <.held_done :if={held_done?(@held_done, a)} a={a} id={"board-held-#{a.uuid}"} />
+                    <.held_done :if={held_done?(@held_done, a)} a={a} id={"board-held-#{dom(@project, a)}"} />
                     <div
                       :if={not held_done?(@held_done, a)}
                       class="ml-auto max-w-full flex flex-wrap items-center justify-end gap-1"
@@ -10282,11 +10300,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       <%!-- The statuses as a menu of their own, no popup. --%>
                       <.row_menu
                         :if={offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done)}
-                        id={"board-status-menu-#{a.uuid}"}
+                        id={"board-status-menu-#{dom(@project, a)}"}
                         label={pgettext("task action", "Change status")}
                         trigger_size="xs"
                       >
-                        <.status_menu_items a={a} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
+                        <.status_menu_items a={a} dom={dom(@project, a)} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
                       </.row_menu>
                       <%= cond do %>
                         <% not offers_moves?(@floor_moves, @movable, a) -> %>
@@ -10305,33 +10323,33 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                         <% a.status == "todo" and @fx.in_progress -> %>
                           <% start_hint = gate_row(@gate_hints, a)["in_progress"] %>
                           <button
-                            id={"board-start-#{a.uuid}"}
+                            id={"board-start-#{dom(@project, a)}"}
                             phx-click="start_task"
                             phx-value-uuid={a.uuid}
                             phx-disable-with="…"
                             disabled={start_hint != nil and start_hint.disabled?}
-                            aria-describedby={start_hint && "board-start-hint-#{a.uuid}"}
+                            aria-describedby={start_hint && "board-start-hint-#{dom(@project, a)}"}
                             class="btn btn-warning btn-xs"
                           >
                             {AssignmentStatusBadge.action_label(:start)}
                           </button>
-                          <.step_waits :if={start_hint} id={"board-start-hint-#{a.uuid}"} text={start_hint.text} class="basis-full" />
+                          <.step_waits :if={start_hint} id={"board-start-hint-#{dom(@project, a)}"} text={start_hint.text} class="basis-full" />
                         <% a.status in ["todo", "in_progress"] -> %>
                           <% done_hint = gate_row(@gate_hints, a)["done"] %>
                           <button
-                            id={"board-done-#{a.uuid}"}
+                            id={"board-done-#{dom(@project, a)}"}
                             phx-click="complete"
                             phx-value-uuid={a.uuid}
                             phx-disable-with="…"
                             disabled={done_hint != nil and done_hint.disabled?}
-                            aria-describedby={done_hint && "board-done-hint-#{a.uuid}"}
+                            aria-describedby={done_hint && "board-done-hint-#{dom(@project, a)}"}
                             class="btn btn-success btn-xs"
                             title={AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(a))}
                             aria-label={AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(a))}
                           >
                             <.icon name="hero-check" class="w-3.5 h-3.5" />
                           </button>
-                          <.step_waits :if={done_hint} id={"board-done-hint-#{a.uuid}"} text={done_hint.text} class="basis-full" />
+                          <.step_waits :if={done_hint} id={"board-done-hint-#{dom(@project, a)}"} text={done_hint.text} class="basis-full" />
                         <% a.status == "done" -> %>
                           <button phx-click="ask_reopen" phx-value-uuid={a.uuid} class="btn btn-ghost btn-xs">
                             {AssignmentStatusBadge.action_label(:reopen)}
@@ -10341,7 +10359,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       <.skip_button
                         :if={offers_moves?(@floor_moves, @movable, a)}
                         a={a}
-                        id={"board-skip-#{a.uuid}"}
+                        id={"board-skip-#{dom(@project, a)}"}
                         hints={gate_row(@gate_hints, a)}
                       />
                     </div>
@@ -10893,6 +10911,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # opens it only when it is the keyboard's (`:focus-visible`). The ‹ sits
   # on the side the list opens to.
   attr(:a, :map, required: true)
+  attr(:dom, :string, required: true)
   attr(:choices, :list, required: true)
   attr(:hints, :map, default: %{})
   attr(:shown, :string, default: nil)
@@ -10920,13 +10939,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           "group-hover/pkpsub:block group-has-[:focus-visible]/pkpsub:block group-data-[open]/pkpsub:block"
         ]}
       >
-        <.status_menu_items a={@a} choices={@choices} hints={@hints} shown={@shown} />
+        <.status_menu_items a={@a} dom={@dom} choices={@choices} hints={@hints} shown={@shown} />
       </ul>
     </li>
     """
   end
 
   attr(:a, :map, required: true)
+  attr(:dom, :string, required: true)
   attr(:choices, :list, required: true)
   attr(:id_prefix, :string, default: "status-menu")
   # `%{status => hint}` (`Web.GateHints`): a step held back says why, and is
@@ -10951,10 +10971,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <% hint = Map.get(@hints, status) %>
       <button
         type="button"
-        id={"#{@id_prefix}-#{@a.uuid}-#{status}"}
+        id={"#{@id_prefix}-#{@dom}-#{status}"}
         role="menuitem"
         aria-checked={to_string(status == @shown)}
-        aria-describedby={hint && "#{@id_prefix}-hint-#{@a.uuid}-#{status}"}
+        aria-describedby={hint && "#{@id_prefix}-hint-#{@dom}-#{status}"}
         disabled={status in [@a.status, @shown] or (hint != nil and hint.disabled?)}
         phx-click="set_status"
         phx-value-uuid={@a.uuid}
@@ -10965,7 +10985,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
         <span class="flex-1 min-w-0">
           {AssignmentStatusBadge.label(status, Assignment.subproject?(@a))}
-          <.step_waits :if={hint} id={"#{@id_prefix}-hint-#{@a.uuid}-#{status}"} text={hint.text} />
+          <.step_waits :if={hint} id={"#{@id_prefix}-hint-#{@dom}-#{status}"} text={hint.text} />
         </span>
         <.icon :if={status == @shown} name="hero-check" class="w-4 h-4 text-primary" />
       </button>

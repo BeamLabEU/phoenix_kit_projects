@@ -149,10 +149,10 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       held = next!(ctx, "held", [], %{"status" => "todo", "optional" => true})
       lv = page(ctx)
 
-      assert has_element?(lv, "#row-skip-#{held.uuid}[disabled][title*='first']")
-      assert has_element?(lv, "#board-skip-#{held.uuid}[disabled]")
+      assert has_element?(lv, "#row-skip-#{dom(lv, held)}[disabled][title*='first']")
+      assert has_element?(lv, "#board-skip-#{dom(lv, held)}[disabled]")
 
-      badge = lv |> element("#row-status-pop-#{held.uuid} [data-pop-trigger]") |> render()
+      badge = lv |> element("#row-status-pop-#{dom(lv, held)} [data-pop-trigger]") |> render()
       assert badge =~ "Waiting"
       refute badge =~ "Can be started"
       assert Projects.get_assignment(held.uuid).status == "todo"
@@ -198,9 +198,9 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       lv = page(ctx)
       render_click(lv, "toggle_subproject", %{"uuid" => link.uuid})
 
-      assert has_element?(lv, "#row-skip-#{two.uuid}[disabled]")
+      assert has_element?(lv, "#row-skip-#{dom(lv, two)}[disabled]")
 
-      assert lv |> element("#row-status-pop-#{two.uuid} [data-pop-trigger]") |> render() =~
+      assert lv |> element("#row-status-pop-#{dom(lv, two)} [data-pop-trigger]") |> render() =~
                "Waiting"
     end
 
@@ -229,9 +229,9 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       assert sub.parent_uuid == parent.uuid
       lv = page(ctx)
 
-      badge = lv |> element("#row-status-pop-#{parent.uuid} [data-pop-trigger]") |> render()
+      badge = lv |> element("#row-status-pop-#{dom(lv, parent)} [data-pop-trigger]") |> render()
       assert badge =~ "Can be started"
-      refute has_element?(lv, "#row-start-#{parent.uuid}[disabled]")
+      refute has_element?(lv, "#row-start-#{dom(lv, parent)}[disabled]")
     end
 
     test "a condition alone does not turn Not needed off", ctx do
@@ -245,8 +245,8 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
 
       lv = page(ctx)
 
-      assert has_element?(lv, "#row-skip-#{free.uuid}")
-      refute has_element?(lv, "#row-skip-#{free.uuid}[disabled]")
+      assert has_element?(lv, "#row-skip-#{dom(lv, free)}")
+      refute has_element?(lv, "#row-skip-#{dom(lv, free)}[disabled]")
     end
   end
 
@@ -301,7 +301,7 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       row = translated!(next!(ctx, "opt", [], %{"optional" => true, "status" => "todo"}))
       lv = estonian(ctx)
 
-      assert lv |> element("#row-skip-#{row.uuid}") |> render() =~ "Esimene samm"
+      assert lv |> element("#row-skip-#{dom(lv, row)}") |> render() =~ "Esimene samm"
     end
   end
 end

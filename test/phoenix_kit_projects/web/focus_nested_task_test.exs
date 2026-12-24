@@ -24,11 +24,11 @@ defmodule PhoenixKitProjects.Web.FocusNestedTaskTest do
 
   test "a task one block down: its row is there, ringed and takes focus", ctx do
     lv = open(ctx, ctx.route, ctx.mine)
-    row = "#task-#{ctx.mine.uuid}"
+    row = "#task-#{dom(lv, ctx.mine)}"
 
     assert has_element?(lv, "#{row}[tabindex='-1'][phx-mounted]")
     assert has_element?(lv, "#{row} .pkp-focus-ring")
-    refute has_element?(lv, "#task-#{ctx.others.uuid} .pkp-focus-ring")
+    refute has_element?(lv, "#task-#{dom(lv, ctx.others)} .pkp-focus-ring")
     # The task window is not opened by it.
     assert focused(lv) == nil
   end
@@ -50,7 +50,7 @@ defmodule PhoenixKitProjects.Web.FocusNestedTaskTest do
   test "the page's own row is as it was", ctx do
     lv = open(ctx, ctx.block, ctx.mine)
 
-    assert has_element?(lv, "#task-#{ctx.mine.uuid} .pkp-focus-ring")
+    assert has_element?(lv, "#task-#{dom(lv, ctx.mine)} .pkp-focus-ring")
     assert focused(lv) == ctx.mine.uuid
   end
 end

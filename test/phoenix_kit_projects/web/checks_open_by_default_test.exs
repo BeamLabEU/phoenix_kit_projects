@@ -35,7 +35,7 @@ defmodule PhoenixKitProjects.Web.ChecksOpenByDefaultTest do
     view
   end
 
-  defp list(row), do: "#checks-#{row.uuid}"
+  defp list(view, row), do: "#checks-#{dom(view, row)}"
   defp fold(view, row), do: render_click(view, "toggle_checks", %{"uuid" => row.uuid})
 
   defp tick(view, row, check),
@@ -54,8 +54,8 @@ defmodule PhoenixKitProjects.Web.ChecksOpenByDefaultTest do
 
     view = page(ctx)
 
-    for row <- [ready, started], do: assert(has_element?(view, list(row)))
-    for row <- [waiting, plain, ticked], do: refute(has_element?(view, list(row)))
+    for row <- [ready, started], do: assert(has_element?(view, list(view, row)))
+    for row <- [waiting, plain, ticked], do: refute(has_element?(view, list(view, row)))
   end
 
   test "folded where the strict order holds the step, open once its turn comes", ctx do
@@ -64,11 +64,11 @@ defmodule PhoenixKitProjects.Web.ChecksOpenByDefaultTest do
     held = step!(ctx.root, "held")
     {:ok, _} = Projects.add_dependency(held.uuid, first.uuid)
     view = page(ctx)
-    refute has_element?(view, list(held))
+    refute has_element?(view, list(view, held))
 
     {:ok, _} = Projects.complete_assignment(first, nil)
     _ = :sys.get_state(view.pid)
-    assert has_element?(view, list(held))
+    assert has_element?(view, list(view, held))
   end
 
   test "neither a tick nor the last one folds it", ctx do
@@ -77,24 +77,24 @@ defmodule PhoenixKitProjects.Web.ChecksOpenByDefaultTest do
     view = page(ctx)
 
     tick(view, row, keys)
-    assert has_element?(view, list(row))
+    assert has_element?(view, list(view, row))
     tick(view, row, paid)
-    assert has_element?(view, list(row))
-    assert has_element?(view, "#check-counter-#{row.uuid}", "2/2")
+    assert has_element?(view, list(view, row))
+    assert has_element?(view, "#check-counter-#{dom(view, row)}", "2/2")
   end
 
   test "folded by hand it stays folded through a reload of the rows", ctx do
     row = step!(ctx.root, "ready")
     view = page(ctx)
     fold(view, row)
-    refute has_element?(view, list(row))
+    refute has_element?(view, list(view, row))
 
     task!(ctx.root, "another")
     _ = :sys.get_state(view.pid)
-    refute has_element?(view, list(row))
+    refute has_element?(view, list(view, row))
 
     fold(view, row)
-    assert has_element?(view, list(row))
+    assert has_element?(view, list(view, row))
   end
 
   test "opened by hand it stays open on a row that waits", ctx do
@@ -103,17 +103,17 @@ defmodule PhoenixKitProjects.Web.ChecksOpenByDefaultTest do
     fold(view, row)
     task!(ctx.root, "another")
     _ = :sys.get_state(view.pid)
-    assert has_element?(view, list(row))
+    assert has_element?(view, list(view, row))
   end
 
   test "a row put back to waiting folds what had opened by itself", ctx do
     row = step!(ctx.root, "ready")
     view = page(ctx)
-    assert has_element?(view, list(row))
+    assert has_element?(view, list(view, row))
 
     {:ok, _} = Projects.update_assignment_status(row, %{status: "waiting"})
     _ = :sys.get_state(view.pid)
-    refute has_element?(view, list(row))
+    refute has_element?(view, list(view, row))
   end
 
   test "folded for someone who may not tick here", ctx do
@@ -124,8 +124,8 @@ defmodule PhoenixKitProjects.Web.ChecksOpenByDefaultTest do
     scope = fake_scope(user_uuid: viewer.uuid, permissions: ["projects"], roles: [])
     view = page(ctx, put_test_scope(ctx.anon, scope))
 
-    assert has_element?(view, "#check-counter-#{row.uuid}")
-    refute has_element?(view, list(row))
+    assert has_element?(view, "#check-counter-#{dom(view, row)}")
+    refute has_element?(view, list(view, row))
   end
 
   test "open on a step of a block unfolded on the page", ctx do
@@ -133,14 +133,14 @@ defmodule PhoenixKitProjects.Web.ChecksOpenByDefaultTest do
     row = step!(block, "inside")
     view = page(ctx)
     render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
-    assert has_element?(view, list(row))
+    assert has_element?(view, list(view, row))
   end
 
   test "a template's rows keep it folded", ctx do
     template = fixture_template()
     row = step!(template, "step")
     {:ok, view, _} = live(ctx.conn, "/en/admin/projects/#{template.uuid}")
-    assert has_element?(view, "#check-counter-#{row.uuid}")
-    refute has_element?(view, list(row))
+    assert has_element?(view, "#check-counter-#{dom(view, row)}")
+    refute has_element?(view, list(view, row))
   end
 end

@@ -86,10 +86,10 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessLiveTest do
         render_click(lv, "start_task", %{"uuid" => ctx.mine.uuid})
         assert status(ctx.mine) == "in_progress"
 
-        assert has_element?(lv, "#check-counter-#{ctx.mine.uuid}")
+        assert has_element?(lv, "#check-counter-#{dom(lv, ctx.mine)}")
 
         lv
-        |> element("#checks-#{ctx.mine.uuid} [phx-click=tick_check]")
+        |> element("#checks-#{dom(lv, ctx.mine)} [phx-click=tick_check]")
         |> render_click()
 
         assert ticked?(ctx.mine)

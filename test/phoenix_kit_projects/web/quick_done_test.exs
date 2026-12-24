@@ -65,7 +65,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
   defp write!(row), do: {:ok, _} = QuickDone.write_now(row.uuid)
   defp fresh(row), do: Projects.get_assignment(row.uuid)
   defp status(row), do: fresh(row).status
-  defp held(row), do: "#row-held-#{row.uuid}"
+  defp held(view, row), do: "#row-held-#{dom(view, row)}"
   defp dialog(project), do: "#project-next-up-#{project.uuid}"
 
   defp entries(row) do
@@ -88,9 +88,9 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       done(view, row)
 
       refute has_element?(view, dialog(ctx.root))
-      assert has_element?(view, held(row), "Done")
-      assert has_element?(view, "#{held(row)}-undo", "Undo")
-      refute has_element?(view, "#row-start-#{row.uuid}")
+      assert has_element?(view, held(view, row), "Done")
+      assert has_element?(view, "#{held(view, row)}-undo", "Undo")
+      refute has_element?(view, "#row-start-#{dom(view, row)}")
       assert status(row) == "todo"
       assert entries(row) == before
     end
@@ -101,10 +101,10 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       before = {entries(row), entries(next)}
       view = page(ctx)
       done(view, row)
-      view |> element("#{held(row)}-undo") |> render_click()
+      view |> element("#{held(view, row)}-undo") |> render_click()
 
-      refute has_element?(view, held(row))
-      assert has_element?(view, "#row-start-#{row.uuid}")
+      refute has_element?(view, held(view, row))
+      assert has_element?(view, "#row-start-#{dom(view, row)}")
       assert QuickDone.write_now(row.uuid) == :not_held
       assert status(row) == "todo"
       assert status(next) == "waiting"
@@ -141,11 +141,12 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       row = step!(ctx.root, "first")
       done(page(ctx), row)
 
-      assert has_element?(page(ctx), held(row))
+      view = page(ctx)
+      assert has_element?(view, held(view, row))
 
       other = put_test_scope(ctx.anon, fake_scope(user_uuid: ctx.olga.user_uuid))
       {:ok, view, _} = live(other, "/en/admin/projects/#{ctx.root.uuid}")
-      refute has_element?(view, held(row))
+      refute has_element?(view, held(view, row))
 
       # And it is not theirs to take back.
       render_click(view, "undo_done", %{"uuid" => row.uuid})
@@ -180,8 +181,8 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       done(view, d)
 
       for row <- [a, b, c, d] do
-        assert has_element?(view, held(row))
-        assert has_element?(view, "#board-held-#{row.uuid}-undo")
+        assert has_element?(view, held(view, row))
+        assert has_element?(view, "#board-held-#{dom(view, row)}-undo")
         assert status(row) == "todo"
       end
     end
@@ -191,9 +192,9 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       {:ok, view, _} = live(ctx.conn, "/en/admin/projects/#{ctx.root.uuid}/tasks/calendar")
       done(view, row)
 
-      assert has_element?(view, "#held-elsewhere-#{row.uuid}", "first")
-      view |> element("#strip-held-#{row.uuid}-undo") |> render_click()
-      refute has_element?(view, "#held-elsewhere-#{row.uuid}")
+      assert has_element?(view, "#held-elsewhere-#{dom(view, row)}", "first")
+      view |> element("#strip-held-#{dom(view, row)}-undo") |> render_click()
+      refute has_element?(view, "#held-elsewhere-#{dom(view, row)}")
     end
   end
 
@@ -210,7 +211,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       assert status(next) == "todo"
       html = render(view)
       assert html =~ "Done. Next: second (Olga Other)"
-      refute has_element?(view, held(row))
+      refute has_element?(view, held(view, row))
     end
 
     test "it does not need the page", ctx do
@@ -263,7 +264,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       view = page(ctx)
       render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
       done(view, a1)
-      assert has_element?(view, held(a1))
+      assert has_element?(view, held(view, a1))
       write!(a1)
 
       assert status(a1) == "done"
@@ -296,7 +297,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       host = find_live_child(view, "member-project-host-#{ctx.root.uuid}")
       [show] = live_children(host)
       done(show, row)
-      assert has_element?(show, held(row))
+      assert has_element?(show, held(show, row))
 
       :ok = remove!(ctx.root, worker)
       write!(row)
@@ -328,7 +329,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
 
       assert status(row) == "todo"
       assert render(view) =~ "permission"
-      refute has_element?(view, held(row))
+      refute has_element?(view, held(view, row))
     end
 
     test "a condition unticked meanwhile refuses, and the page says which", ctx do
@@ -343,14 +344,14 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
 
       view = page(ctx)
       done(view, row)
-      assert has_element?(view, held(row))
+      assert has_element?(view, held(view, row))
       {:ok, _} = Checks.untick(check.uuid, opts)
       write!(row)
 
       assert status(row) == "todo"
       # Not just on the page: the list of conditions names it anyway.
       assert has_element?(view, "#flash-error", "Photo taken")
-      refute has_element?(view, held(row))
+      refute has_element?(view, held(view, row))
     end
 
     test "a step put back meanwhile is left alone; one started is closed", ctx do
@@ -389,7 +390,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       view = page(ctx)
       done(view, row)
       assert has_element?(view, "#flash-error", "Photo taken")
-      refute has_element?(view, held(row))
+      refute has_element?(view, held(view, row))
       assert QuickDone.write_now(row.uuid) == :not_held
     end
   end
@@ -449,7 +450,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     other = put_test_scope(ctx.anon, fake_scope(user_uuid: ctx.olga.user_uuid))
     {:ok, view, _} = live(other, "/en/admin/projects/#{ctx.root.uuid}")
     assert done(view, row) =~ "Ada Admin is marking this done."
-    refute has_element?(view, held(row))
+    refute has_element?(view, held(view, row))
 
     write!(row)
     assert fresh(row).completed_by_uuid == ctx.admin.uuid
@@ -464,9 +465,9 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     done(view, row)
 
     assert render(view) =~ "Tick the subtasks too?"
-    refute has_element?(view, held(row))
+    refute has_element?(view, held(view, row))
     render_click(view, "confirm_action_ok", %{})
-    assert has_element?(view, held(row))
+    assert has_element?(view, held(view, row))
     write!(row)
     assert status(row) == "done"
   end
@@ -478,7 +479,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       view = page(ctx)
       done(view, row)
       assert has_element?(view, dialog(ctx.root))
-      refute has_element?(view, "#done-with-comment-#{row.uuid}")
+      refute has_element?(view, "#done-with-comment-#{dom(view, row)}")
     end
 
     test "where the turn does not pass and something would be ready", ctx do
@@ -494,7 +495,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
 
       done(view, alone)
       refute has_element?(view, dialog(ctx.root))
-      assert has_element?(view, held(alone))
+      assert has_element?(view, held(view, alone))
     end
 
     test "where a block's last step would leave that to somebody above", ctx do
@@ -524,17 +525,17 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     test "through Done with a comment…", ctx do
       row = step!(ctx.root, "first")
       view = page(ctx)
-      view |> element("#done-with-comment-#{row.uuid}") |> render_click()
+      view |> element("#done-with-comment-#{dom(view, row)}") |> render_click()
 
       assert has_element?(view, dialog(ctx.root))
-      refute has_element?(view, held(row))
+      refute has_element?(view, held(view, row))
     end
 
     test "through Done with a comment… past the subtasks question", ctx do
       row = step!(ctx.root, "parent")
       subtask!(row, "child", [{"person", ctx.olga.uuid}])
       view = page(ctx)
-      view |> element("#done-with-comment-#{row.uuid}") |> render_click()
+      view |> element("#done-with-comment-#{dom(view, row)}") |> render_click()
       render_click(view, "confirm_action_ok", %{})
 
       assert has_element?(view, dialog(ctx.root))
@@ -559,8 +560,8 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       view = page(ctx)
       done(view, a)
       done(view, b)
-      assert has_element?(view, held(a))
-      assert has_element?(view, held(b))
+      assert has_element?(view, held(view, a))
+      assert has_element?(view, held(view, b))
 
       write!(a)
       refute has_element?(view, dialog(ctx.root))
@@ -661,7 +662,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
         link: link,
         row: row,
         inner: inner,
-        strip: fn a -> "#held-elsewhere-#{a.uuid}" end
+        strip: fn view, a -> "#held-elsewhere-#{dom(view, a)}" end
       }
     end
 
@@ -669,15 +670,15 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       view = page(ctx)
       render_click(view, "toggle_subproject", %{"uuid" => ctx.link.uuid})
       done(view, ctx.row)
-      assert has_element?(view, held(ctx.row))
-      refute has_element?(view, ctx.strip.(ctx.row))
+      assert has_element?(view, held(view, ctx.row))
+      refute has_element?(view, ctx.strip.(view, ctx.row))
 
       render_click(view, "toggle_subproject", %{"uuid" => ctx.link.uuid})
-      refute has_element?(view, held(ctx.row))
-      assert has_element?(view, ctx.strip.(ctx.row), "a1")
+      refute has_element?(view, held(view, ctx.row))
+      assert has_element?(view, ctx.strip.(view, ctx.row), "a1")
 
       write!(ctx.row)
-      refute has_element?(view, ctx.strip.(ctx.row))
+      refute has_element?(view, ctx.strip.(view, ctx.row))
       assert has_element?(view, "#flash-info", "Done.")
     end
 
@@ -687,10 +688,10 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       done(page(ctx, Projects.get_project(link.child_project_uuid)), ctx.inner)
 
       view = page(ctx)
-      for a <- [ctx.row, ctx.inner], do: assert(has_element?(view, ctx.strip.(a)))
+      for a <- [ctx.row, ctx.inner], do: assert(has_element?(view, ctx.strip.(view, a)))
 
-      view |> element("#strip-held-#{ctx.inner.uuid}-undo") |> render_click()
-      refute has_element?(view, ctx.strip.(ctx.inner))
+      view |> element("#strip-held-#{dom(view, ctx.inner)}-undo") |> render_click()
+      refute has_element?(view, ctx.strip.(view, ctx.inner))
       assert QuickDone.write_now(ctx.inner.uuid) == :not_held
       write!(ctx.row)
       assert has_element?(view, "#flash-info", "Done.")
@@ -707,7 +708,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     test "the page of another project neither shows it nor speaks of it", ctx do
       done(page(ctx, ctx.block), ctx.row)
       view = page(ctx, fixture_project(%{"start_mode" => "immediate"}))
-      refute has_element?(view, ctx.strip.(ctx.row))
+      refute has_element?(view, ctx.strip.(view, ctx.row))
       write!(ctx.row)
       refute has_element?(view, "#flash-info")
     end
@@ -819,14 +820,14 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       row = step!(ctx.root, "first")
       view = page(ctx)
       done(view, row)
-      assert has_element?(view, held(row))
+      assert has_element?(view, held(view, row))
       pid = Process.whereis(QuickDone)
       ref = Process.monitor(pid)
       Process.exit(pid, :kill)
       assert_receive {:DOWN, ^ref, _, _, _}
 
-      refute has_element?(view, held(row))
-      assert has_element?(view, "#row-start-#{row.uuid}")
+      refute has_element?(view, held(view, row))
+      assert has_element?(view, "#row-start-#{dom(view, row)}")
       html = render_click(view, "undo_done", %{"uuid" => row.uuid})
       refute html =~ "It is done already"
       assert status(row) == "todo"
@@ -908,7 +909,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       row = step!(ctx.root, "a")
       view = ctx.acting.(ctx.second)
       done(view, row)
-      assert has_element?(view, held(row))
+      assert has_element?(view, held(view, row))
 
       write!(row)
       assert {status(row), fresh(row).completed_by_uuid} == {"done", ctx.user.uuid}
@@ -920,7 +921,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       row = step!(ctx.root, "a", person!(ctx.user))
       view = ctx.acting.(ctx.second)
       done(view, row)
-      assert has_element?(view, held(row))
+      assert has_element?(view, held(view, row))
 
       {:ok, _} =
         Projects.update_assignment_form(fresh(row), %{

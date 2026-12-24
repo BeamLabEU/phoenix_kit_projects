@@ -91,7 +91,7 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
       ctx = tree()
       lv = open(assignee(conn, ctx), ctx.route, ctx.block_link)
 
-      assert has_element?(lv, "#row-start-#{ctx.mine.uuid}")
+      assert has_element?(lv, "#row-start-#{dom(lv, ctx.mine)}")
       assert drawn(lv) == []
     end
 
@@ -100,10 +100,10 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
       lv = open(assignee(conn, ctx), ctx.block)
 
       assert drawn(lv) == []
-      assert has_element?(lv, "#row-start-#{ctx.mine.uuid}")
-      assert has_element?(lv, "#row-status-pop-#{ctx.mine.uuid}")
-      assert has_element?(lv, "#assignment-menu-#{ctx.mine.uuid} [phx-click=open_log_time]")
-      refute has_element?(lv, "#assignment-menu-#{ctx.others.uuid} [phx-click=open_log_time]")
+      assert has_element?(lv, "#row-start-#{dom(lv, ctx.mine)}")
+      assert has_element?(lv, "#row-status-pop-#{dom(lv, ctx.mine)}")
+      assert has_element?(lv, "#assignment-menu-#{dom(lv, ctx.mine)} [phx-click=open_log_time]")
+      refute has_element?(lv, "#assignment-menu-#{dom(lv, ctx.others)} [phx-click=open_log_time]")
     end
 
     test "on the board: only their own cards move", %{conn: conn} do
@@ -111,14 +111,14 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
       lv = conn |> assignee(ctx) |> open(ctx.block) |> tab("board")
 
       assert drawn(lv) == []
-      assert has_element?(lv, "#board-card-#{ctx.mine.uuid}.sortable-item")
-      refute has_element?(lv, "#board-card-#{ctx.others.uuid}.sortable-item")
-      refute has_element?(lv, "#board-card-#{ctx.others.uuid} [phx-click=complete]")
-      refute has_element?(lv, "#board-card-#{ctx.others.uuid} [phx-click=ask_ready]")
+      assert has_element?(lv, "#board-card-#{dom(lv, ctx.mine)}.sortable-item")
+      refute has_element?(lv, "#board-card-#{dom(lv, ctx.others)}.sortable-item")
+      refute has_element?(lv, "#board-card-#{dom(lv, ctx.others)} [phx-click=complete]")
+      refute has_element?(lv, "#board-card-#{dom(lv, ctx.others)} [phx-click=ask_ready]")
 
       # Nor the glyph that says a card can be dragged.
-      assert has_element?(lv, "#board-card-#{ctx.mine.uuid} .hero-bars-2")
-      refute has_element?(lv, "#board-card-#{ctx.others.uuid} .hero-bars-2")
+      assert has_element?(lv, "#board-card-#{dom(lv, ctx.mine)} .hero-bars-2")
+      refute has_element?(lv, "#board-card-#{dom(lv, ctx.others)} .hero-bars-2")
     end
 
     for {view, id} <- [
@@ -184,7 +184,7 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
 
       assert has_element?(
                lv,
-               "#assignment-menu-#{ctx.others.uuid} [phx-value-event=remove_assignment]"
+               "#assignment-menu-#{dom(lv, ctx.others)} [phx-value-event=remove_assignment]"
              )
     end
 
@@ -232,6 +232,6 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
       })
 
     lv = conn |> open(ctx.block) |> tab("board")
-    assert has_element?(lv, "#board-card-#{ctx.others.uuid} .hero-bars-2")
+    assert has_element?(lv, "#board-card-#{dom(lv, ctx.others)} .hero-bars-2")
   end
 end

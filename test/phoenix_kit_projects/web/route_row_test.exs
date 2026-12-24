@@ -47,16 +47,16 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
     view
   end
 
-  defp menu(row), do: "#assignment-menu-#{row.uuid}-content"
-  defp chip(row), do: "#task-#{row.uuid} .badge"
+  defp menu(view, row), do: "#assignment-menu-#{dom(view, row)}-content"
+  defp chip(view, row), do: "#task-#{dom(view, row)} .badge"
 
   test "what a step or a block waits for is in the text colour, with an icon", ctx do
     plan = plan!(true)
     view = page(ctx.conn, plan)
 
     for id <- [
-          "#row-step-hint-#{plan.last.uuid}",
-          "#row-step-hint-#{plan.b.uuid}",
+          "#row-step-hint-#{dom(view, plan.last)}",
+          "#row-step-hint-#{dom(view, plan.b)}",
           "#block-waits-#{plan.two_link.uuid}"
         ] do
       assert has_element?(view, "#{id}.text-base-content", "waiting for")
@@ -65,7 +65,11 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
 
     refute has_element?(view, "[id^='row-step-hint'].text-warning")
     refute has_element?(view, "[id^='status-menu-hint'].text-warning")
-    assert has_element?(view, "#status-menu-hint-#{plan.last.uuid}-in_progress.text-base-content")
+
+    assert has_element?(
+             view,
+             "#status-menu-hint-#{dom(view, plan.last)}-in_progress.text-base-content"
+           )
   end
 
   test "so is it on the board and in the task window", ctx do
@@ -92,11 +96,11 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
     view = page(ctx.conn, plan)
 
     for {row, on} <- [{plan.last, "Two"}, {plan.b, "a"}, {plan.two_link, "One"}] do
-      refute has_element?(view, chip(row), "depends on:")
-      assert has_element?(view, "#{menu(row)} [data-menu-dependency]", "Depends on: #{on}")
+      refute has_element?(view, chip(view, row), "depends on:")
+      assert has_element?(view, "#{menu(view, row)} [data-menu-dependency]", "Depends on: #{on}")
     end
 
-    refute has_element?(view, "#{menu(plan.a)} [data-menu-dependency]")
+    refute has_element?(view, "#{menu(view, plan.a)} [data-menu-dependency]")
   end
 
   test "without the strict order, and in a template, they stay on the row", ctx do
@@ -104,8 +108,8 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
     view = page(ctx.conn, plan)
 
     for row <- [plan.last, plan.b, plan.two_link] do
-      assert has_element?(view, chip(row), "depends on:")
-      refute has_element?(view, "#{menu(row)} [data-menu-dependency]")
+      assert has_element?(view, chip(view, row), "depends on:")
+      refute has_element?(view, "#{menu(view, row)} [data-menu-dependency]")
     end
 
     template = fixture_template(%{})
@@ -113,7 +117,7 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
     [a, b] = [task!(template, "a"), task!(template, "b")]
     {:ok, _} = Projects.add_dependency(b.uuid, a.uuid)
     {:ok, view, _} = live(ctx.conn, "/en/admin/projects/templates/#{template.uuid}")
-    assert has_element?(view, chip(b), "depends on:")
+    assert has_element?(view, chip(view, b), "depends on:")
   end
 
   test "removed from the menu: the same question, then it is gone", ctx do
@@ -121,7 +125,7 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
     view = page(ctx.conn, plan)
 
     # The arrow keys go from × to ×: each names its step.
-    remove = "#{menu(plan.b)} [data-menu-dependency] button[role=menuitem]"
+    remove = "#{menu(view, plan.b)} [data-menu-dependency] button[role=menuitem]"
     assert has_element?(view, "#{remove}[aria-label='Remove the dependency on “a”']")
 
     html =
@@ -135,7 +139,7 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
 
     assert render_click(view, "confirm_action_ok", %{}) =~ "Dependency removed."
     assert Projects.list_dependencies(plan.b.uuid) == []
-    refute has_element?(view, "#{menu(plan.b)} [data-menu-dependency]")
+    refute has_element?(view, "#{menu(view, plan.b)} [data-menu-dependency]")
   end
 
   test "an id the page does not show removes nothing", ctx do
@@ -162,11 +166,11 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
     {:ok, _} = Projects.update_assignment_form(plan.a, %{"assignees" => [ctx.worker.key]})
     view = ctx.conn |> put_test_scope(worker_scope(ctx.worker.user)) |> page(plan)
 
-    refute has_element?(view, "#row-start-#{plan.b.uuid}")
-    assert has_element?(view, "#row-step-hint-#{plan.b.uuid}", "waiting for: a")
+    refute has_element?(view, "#row-start-#{dom(view, plan.b)}")
+    assert has_element?(view, "#row-step-hint-#{dom(view, plan.b)}", "waiting for: a")
     # Nothing to press, but the keys reach it (core skips only `disabled`).
-    line = "#{menu(plan.b)} [data-menu-dependency] button[role=menuitem]"
+    line = "#{menu(view, plan.b)} [data-menu-dependency] button[role=menuitem]"
     assert has_element?(view, "#{line}[aria-disabled=true]:not([disabled])", "Depends on: a")
-    refute has_element?(view, "#{menu(plan.b)} [data-menu-dependency] button[phx-click]")
+    refute has_element?(view, "#{menu(view, plan.b)} [data-menu-dependency] button[phx-click]")
   end
 end

@@ -167,8 +167,8 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
       {:ok, view, _} = page(ctx, conn, "?open=#{ctx.route.uuid}&task=#{ctx.mine.uuid}")
       [show] = opened(view)
 
-      assert has_element?(show, "#task-#{ctx.mine.uuid} .pkp-focus-ring")
-      refute has_element?(show, "#task-#{ctx.others.uuid} .pkp-focus-ring")
+      assert has_element?(show, "#task-#{dom(show, ctx.mine)} .pkp-focus-ring")
+      refute has_element?(show, "#task-#{dom(show, ctx.others)} .pkp-focus-ring")
     end
 
     test "with a task named, its row is the focused one", %{conn: conn} do
@@ -179,8 +179,8 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
 
       [show] = opened(view)
 
-      assert has_element?(show, "#task-#{ctx.sub_inherits.uuid} .pkp-focus-ring") or
-               has_element?(show, "#task-#{ctx.sub_inherits.uuid}.pkp-focus-ring") or
+      assert has_element?(show, "#task-#{dom(show, ctx.sub_inherits)} .pkp-focus-ring") or
+               has_element?(show, "#task-#{dom(show, ctx.sub_inherits)}.pkp-focus-ring") or
                has_element?(show, ".pkp-focus-ring", "Sub inherits")
 
       refute has_element?(show, ".pkp-focus-ring", "Others")
