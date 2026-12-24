@@ -1684,7 +1684,8 @@
             function (n) { return n.dataset.boardStatus === payload.column; }
           );
           if (now) {
-            now.appendChild(item);
+            // Where the page has put it there already, it has its place.
+            if (item.parentNode !== now) now.appendChild(item);
             return;
           }
         }

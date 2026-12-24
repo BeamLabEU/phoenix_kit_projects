@@ -87,3 +87,11 @@ test("into the column it stands in by now", () => {
   dropped(page, "todo", "b", "in_progress")({ uuid: "b", column: "done" });
   assert.deepEqual(page.ids(), { todo: ["a"], in_progress: [], done: ["x", "b"] });
 });
+
+test("the page has put it in that column already: its place there is kept", () => {
+  const page = board({ todo: ["a", "b"], in_progress: [], done: ["x", "y"] });
+  const revert = dropped(page, "todo", "b", "in_progress");
+  page.put(page.lists.in_progress.cards[0], page.lists.done, 1);
+  revert({ uuid: "b", column: "done" });
+  assert.deepEqual(page.ids(), { todo: ["a"], in_progress: [], done: ["x", "b", "y"] });
+});
