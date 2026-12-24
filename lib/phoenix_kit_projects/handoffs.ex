@@ -253,6 +253,8 @@ defmodule PhoenixKitProjects.Handoffs do
     with %{status: status} = row when status in ["todo", "in_progress"] <- shape.rows[uuid],
          true <- clear?(uuid, shape, 0),
          [_] <- in_turn(project_uuid, [row]),
+         true <- under_way?(project_uuid),
+         [_ | _] = met <- news(met, status),
          next = next_move(project_uuid, status),
          [] <- Gate.transition_refusals(project_uuid, Map.put(row, :uuid, uuid), next),
          %Assignment{} = a <- Projects.get_assignment(uuid) do
@@ -271,6 +273,23 @@ defmodule PhoenixKitProjects.Handoffs do
   catch
     :exit, _ -> :ok
   end
+
+  # Neither archived nor waiting for its start. A block is never started
+  # itself: the start is the top project's.
+  defp under_way?(project_uuid) do
+    with %Project{} = project <- Projects.get_project(project_uuid),
+         [top | _] = chain = Projects.parent_chain(project_uuid) ++ [project] do
+      Enum.all?(chain, &is_nil(&1.archived_at)) and
+        (Project.derived_status(top) not in [:setup, :scheduled, :overdue] or
+           not PhoenixKitProjects.Features.on?(top, "lifecycle"))
+    else
+      _ -> false
+    end
+  end
+
+  # A condition of starting is no news to a step already in progress.
+  defp news(met, "in_progress"), do: Enum.reject(met, &(&1["phase"] == "start"))
+  defp news(met, _status), do: met
 
   defp next_move(project_uuid, "todo") do
     if PhoenixKitProjects.Features.on?(project_uuid, "in_progress"),

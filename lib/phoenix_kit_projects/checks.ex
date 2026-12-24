@@ -1539,14 +1539,15 @@ defmodule PhoenixKitProjects.Checks do
     end)
   end
 
-  # The check as it was before the tick: its last answer.
-  defp said_no?(%{system_hint: hint}),
-    do: hint not in [nil, AssignmentCheck.host_unavailable()]
+  # The check as it was before the tick: asked, and not met. A question that
+  # failed since the "no" counts too; only one never asked does not.
+  defp said_no?(%{system_hint: hint}), do: hint != nil
 
   # What the notice's line needs to title the condition for its reader.
   defp met_map(check),
     do: %{
       "title" => check.title,
+      "phase" => check.phase,
       "mode" => check.mode,
       "check_key" => check.check_key,
       "params" => check.params

@@ -10,7 +10,7 @@ defmodule PhoenixKitProjects.Integration.ConditionMetNoticeTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias PhoenixKitProjects.{Checks, Features, History, Projects}
-  alias PhoenixKitProjects.Schemas.AssignmentCheck
+  alias PhoenixKitProjects.Schemas.{Assignment, AssignmentCheck}
   alias PhoenixKitProjects.Test.FakeCheckCatalog
 
   setup do
@@ -90,6 +90,97 @@ defmodule PhoenixKitProjects.Integration.ConditionMetNoticeTest do
     assert [_] = told(ctx)
   end
 
+  test "a question that failed does not lose the notice", ctx do
+    a = step!(ctx, "Buy boards", [paid()])
+    answer(a, no())
+    answer(a, :no_answer)
+    answer(a, yes())
+
+    assert [_] = told(ctx)
+  end
+
+  # Put in progress as if the condition had been met when it was started.
+  defp started!(a) do
+    from(x in Assignment, where: x.uuid == ^a.uuid)
+    |> Repo.update_all(set: [status: "in_progress"])
+
+    Projects.get_assignment(a.uuid)
+  end
+
+  describe "a step in progress" do
+    test "is not told of a condition of starting", ctx do
+      a = started!(step!(ctx, "Buy boards", [paid()]))
+      answer(a, no())
+      answer(a, yes())
+
+      assert told(ctx) == []
+    end
+
+    test "hears of the condition of closing alone", ctx do
+      a = started!(step!(ctx, "Buy boards", [paid(10), paid(20, "finish")]))
+
+      answer(a, no())
+      answer(a, yes())
+
+      assert [line] = told(ctx)
+      assert line =~ "Paid at least 20 %"
+      refute line =~ "Paid at least 10 %"
+    end
+  end
+
+  test "a step to start hears of both phases", ctx do
+    a = step!(ctx, "Buy boards", [paid(10), paid(20, "finish")])
+    answer(a, no())
+    answer(a, yes())
+
+    assert [line] = told(ctx)
+    assert line =~ "Paid at least 10 %, Paid at least 20 %"
+  end
+
+  describe "a project that is not under way" do
+    defp told_in(ctx, project) do
+      a = step!(%{ctx | project: project}, "Buy boards", [paid()])
+      answer(a, no())
+      answer(a, yes())
+      assert Enum.all?(Checks.list(a.uuid), & &1.checked_by_system)
+      told(ctx)
+    end
+
+    test "archived", ctx do
+      {:ok, project} = Projects.archive_project(ctx.project)
+      assert told_in(ctx, project) == []
+    end
+
+    test "not started", ctx do
+      assert told_in(ctx, fixture_project(%{"start_mode" => "immediate"})) == []
+    end
+
+    test "a block under an archived project", ctx do
+      {block, _} = subproject!(ctx.project, "Closed")
+      {:ok, _} = Projects.archive_project(ctx.project)
+      assert told_in(ctx, block) == []
+    end
+
+    test "a block of a project not started", ctx do
+      {block, _} = subproject!(fixture_project(%{"start_mode" => "immediate"}), "Later")
+      assert told_in(ctx, block) == []
+    end
+
+    test "but a block of a started one is", ctx do
+      {block, _} = subproject!(ctx.project, "Now")
+      assert [_] = told_in(ctx, block)
+    end
+
+    test "and so is a project with no start to wait for", ctx do
+      {:ok, project} =
+        Features.set_flags(fixture_project(%{"start_mode" => "immediate"}), %{
+          "lifecycle" => false
+        })
+
+      assert [_] = told_in(ctx, project)
+    end
+  end
+
   test "several conditions met by one answer are one notice", ctx do
     a = step!(ctx, "Buy boards", [paid(10), paid(20)])
     answer(a, no())
@@ -102,10 +193,6 @@ defmodule PhoenixKitProjects.Integration.ConditionMetNoticeTest do
   test "nothing when the application had not said no", ctx do
     never = step!(ctx, "never asked", [paid()])
     answer(never, yes())
-
-    unheard = step!(ctx, "unheard", [paid()])
-    answer(unheard, :no_answer)
-    answer(unheard, yes())
 
     assert told(ctx) == []
   end
