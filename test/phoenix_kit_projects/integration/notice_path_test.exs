@@ -97,17 +97,54 @@ defmodule PhoenixKitProjects.Integration.NoticePathTest do
     assert recipient == ctx.user.uuid
   end
 
-  test "a task in a block is named with the whole project first", ctx do
-    line = fn uuid ->
-      Notices.line("projects.assignment_created", Projects.get_assignment(uuid), "Max", %{}, "en")
-    end
+  defp line(uuid, reader) do
+    a = Projects.get_assignment(uuid)
+    Notices.line("projects.assignment_created", a, "Max", %{}, "en", reader)
+  end
 
-    assert line.(ctx.mine.uuid) =~
+  test "a task in a block is named with the whole project first", ctx do
+    flag!(ctx.top)
+
+    assert line(ctx.mine.uuid, ctx.user.uuid) =~
              ~r/\A#{ctx.top.name} · #{ctx.block.name}: Max gave you a task/
 
     flat = fixture_project()
     task = task!(flat, "Alone")
-    assert line.(task.uuid) == "Max gave you a task: “Alone” · #{flat.name}"
+    assert line(task.uuid, ctx.user.uuid) == "Max gave you a task: “Alone” · #{flat.name}"
+  end
+
+  test "the whole project is not named to someone who may not open it", ctx do
+    # The tree of the setup is flagged from "Route" down: the top is closed.
+    for reader <- [ctx.user.uuid, nil] do
+      text = line(ctx.mine.uuid, reader)
+
+      refute text =~ ctx.top.name
+      assert text =~ ~r/\AMax gave you a task: .* · #{ctx.block.name}\z/
+    end
+  end
+
+  test "a member of the block alone is not told the name above it" do
+    top = fixture_project()
+    {block, _} = subproject!(top, "Closed")
+    task = task!(block, "Sand")
+    member = user!("member")
+    {:ok, _} = PhoenixKitProjects.Members.add_member(block, member.uuid, role: "member")
+
+    Notices.notify("projects.assignment_ready", Projects.get_assignment(task.uuid),
+      actor_uuid: nil,
+      recipients: [member.uuid]
+    )
+
+    [text] =
+      Repo.all(
+        from(e in PhoenixKit.Activity.Entry,
+          where: e.action == "projects.assignment_ready" and e.target_uuid == ^member.uuid,
+          select: e.metadata["notification_text"]
+        )
+      )
+
+    assert text =~ block.name
+    refute text =~ top.name
   end
 
   test "no provider leaves the module's link", ctx do

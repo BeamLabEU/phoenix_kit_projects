@@ -120,20 +120,30 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
       assert Projects.get_assignment(ctx.sub_inherits.uuid).status == "done"
     end
 
-    test "a block says which project it belongs to", %{conn: conn} do
+    test "a block does not name what is above it and closed to the viewer", %{conn: conn} do
+      top = fixture_project(%{"start_mode" => "immediate"})
+      {block, _} = subproject!(top, "Closed")
+      member = user!("member")
+      {:ok, _} = Members.add_member(block, member.uuid, role: "member")
+
+      {:ok, view, _} =
+        live(plain(conn, member), "/en/dashboard/projects?open=#{block.uuid}")
+
+      assert [_] = opened(view)
+      refute has_element?(view, "#member-project-above")
+      refute render(view) =~ top.name
+    end
+
+    test "nor the ones between it and a closed top", %{conn: conn} do
       ctx = tree!(:person)
       {:ok, view, _} = page(ctx, conn, "?open=#{ctx.block.uuid}")
 
-      assert has_element?(view, "#member-project-above", ctx.top.name)
       assert has_element?(view, "#member-project-above", ctx.route.name)
-      # The top is not theirs to open.
+      refute has_element?(view, "#member-project-above", ctx.top.name)
       refute has_element?(view, "#member-project-above a")
-
-      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.route.uuid}")
-      assert has_element?(view, "#member-project-above", ctx.top.name)
     end
 
-    test "and links the top one when it is theirs to open", %{conn: conn} do
+    test "names and links the top one when it is theirs to open", %{conn: conn} do
       ctx = tree!(:person, flag: :top)
       {:ok, view, _} = page(ctx, conn, "?open=#{ctx.block.uuid}")
 
@@ -143,6 +153,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
                ctx.top.name
              )
 
+      assert has_element?(view, "#member-project-above", ctx.route.name)
       refute has_element?(view, "#member-project-above a[href$='#{ctx.route.uuid}']")
 
       {:ok, view, _} = page(ctx, conn, "?open=#{ctx.top.uuid}")

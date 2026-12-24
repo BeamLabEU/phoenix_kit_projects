@@ -316,7 +316,7 @@ defmodule PhoenixKitProjects.Notices do
               # The names in the READER's language too: `in_locale/2` sets
               # the Gettext locales only, and the content language would
               # otherwise be the sender's (the dialect of their page).
-              "notification_text" => line(action, subject, actor, meta, lang),
+              "notification_text" => line(action, subject, actor, meta, lang, target),
               "notification_icon" => icon(action),
               "notification_link" =>
                 host_link(
@@ -481,10 +481,19 @@ defmodule PhoenixKitProjects.Notices do
 
   @doc false
   # The one line, in the current Gettext locale, the names in `lang` (the
-  # current content language when nil). Public for the tests.
-  @spec line(String.t(), Assignment.t() | Project.t(), String.t(), map(), String.t() | nil) ::
+  # current content language when nil). `reader` (a user uuid) is who it is
+  # for: the whole project is named only to someone who may open it. Public
+  # for the tests.
+  @spec line(
+          String.t(),
+          Assignment.t() | Project.t(),
+          String.t(),
+          map(),
+          String.t() | nil,
+          binary() | nil
+        ) ::
           String.t()
-  def line(action, subject, actor, meta, lang \\ nil) do
+  def line(action, subject, actor, meta, lang \\ nil, reader \\ nil) do
     lang = lang || L10n.current_content_lang()
 
     ctx = %{
@@ -496,16 +505,22 @@ defmodule PhoenixKitProjects.Notices do
     }
 
     case subject do
-      %Assignment{} -> placed(with_note(text(action, ctx), action, meta), subject, ctx, lang)
-      %Project{} -> text(action, ctx)
+      %Assignment{} ->
+        placed(with_note(text(action, ctx), action, meta), subject, ctx, lang, reader)
+
+      %Project{} ->
+        text(action, ctx)
     end
   end
 
-  # A task of a block is named under the whole project it is part of.
-  defp placed(line, %Assignment{project_uuid: uuid}, ctx, lang) do
-    case Projects.parent_chain(uuid) do
-      [top | _] -> "#{project_name(top, lang)} · #{ctx.project}: #{line}"
-      [] -> line <> " · " <> ctx.project
+  # A task of a block is named under the whole project it is part of, to a
+  # reader who may open that project.
+  defp placed(line, %Assignment{project_uuid: uuid}, ctx, lang, reader) do
+    with [top | _] <- Projects.parent_chain(uuid),
+         true <- is_binary(reader) and may_view?(reader, top) do
+      "#{project_name(top, lang)} · #{ctx.project}: #{line}"
+    else
+      _ -> line <> " · " <> ctx.project
     end
   end
 

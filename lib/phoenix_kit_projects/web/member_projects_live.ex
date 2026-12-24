@@ -40,7 +40,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitProjects.{Authz, L10n, Members, Projects}
   alias PhoenixKitProjects.Schemas.Project
-  alias PhoenixKitProjects.Web.PopupHostLive
+  alias PhoenixKitProjects.Web.{Crumbs, PopupHostLive}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -103,24 +103,23 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     end
   end
 
-  # The projects the open block is part of, the top one first, each
-  # `{name, uuid to link to or nil}`: only the top is a link, and only when
-  # the viewer may open it.
+  # The projects the open block is part of that the viewer may view, the top
+  # one first, each `{name, uuid to link to or nil}`: only the top of the tree
+  # is a link, and only when the viewer may open it.
   defp above(_socket, _listed, nil), do: []
 
   defp above(socket, listed, {project, _role}) do
     lang = L10n.current_content_lang()
 
-    case Projects.parent_chain(project.uuid) do
-      [] ->
-        []
+    top =
+      case Projects.parent_chain(project.uuid) do
+        [%{uuid: uuid} | _] -> open_entry(socket, listed, uuid) && uuid
+        [] -> nil
+      end
 
-      [top | between] ->
-        link = if open_entry(socket, listed, top.uuid), do: top.uuid
-
-        [{top, link} | Enum.map(between, &{&1, nil})]
-        |> Enum.map(fn {p, uuid} -> {Project.localized_name(p, lang) || p.name, uuid} end)
-    end
+    project
+    |> Crumbs.viewable_chain(socket.assigns[:phoenix_kit_current_scope])
+    |> Enum.map(&{Project.localized_name(&1, lang) || &1.name, if(&1.uuid == top, do: top)})
   end
 
   @impl true
