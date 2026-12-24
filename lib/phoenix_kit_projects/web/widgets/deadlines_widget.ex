@@ -1,8 +1,9 @@
 defmodule PhoenixKitProjects.Web.Widgets.DeadlinesWidget do
   @moduledoc """
-  Dashboard widget: the running projects with the NEAREST planned ends —
-  soonest first, overdue flagged — so slipping work surfaces on the dashboard
-  before someone opens the projects page. Data comes from
+  Dashboard widget: the running projects that are late, then those with the
+  NEAREST planned ends, soonest first, so slipping work surfaces on the
+  dashboard before someone opens the projects page. A route can be late with
+  its end weeks ahead. Data comes from
   `Projects.project_summaries/1` (the same batched math as the overview:
   weekend-aware `planned_end`, progress %), a route's from its plan
   (`Schedule.with_routes/2`). Views: `detailed` (date, progress,
@@ -91,7 +92,8 @@ defmodule PhoenixKitProjects.Web.Widgets.DeadlinesWidget do
       nil
   end
 
-  # Started, unfinished projects with a computable planned end, soonest first.
+  # Started, unfinished projects with a computable planned end: the late ones,
+  # then the others, each soonest first.
   #
   # Scoped to the viewer at the QUERY, not by scope_and_limit/4: that only
   # narrows when the "only my projects" setting is on, which is a display
@@ -99,11 +101,14 @@ defmodule PhoenixKitProjects.Web.Widgets.DeadlinesWidget do
   # the widget named every private project on the site — deadline, status
   # and progress included — to anyone who could open the dashboard.
   defp deadline_candidates(scope) do
+    now = DateTime.utc_now()
+
     Projects.list_active_projects(viewer: Helpers.viewer_for(scope))
     |> Projects.project_summaries()
-    |> Schedule.with_routes(DateTime.utc_now())
+    |> Schedule.with_routes(now)
     |> Enum.filter(&(&1.planned_end && &1.progress_pct < 100))
     |> Enum.sort_by(& &1.planned_end, DateTime)
+    |> Enum.sort_by(&if(late?(&1, now), do: 0, else: 1))
   rescue
     e ->
       Logger.warning("[DeadlinesWidget] deadline_candidates failed: #{Exception.message(e)}")

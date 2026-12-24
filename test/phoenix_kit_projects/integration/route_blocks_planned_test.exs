@@ -1,8 +1,9 @@
 defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
   @moduledoc """
   A route and its sub-projects in the projects list ("Planned end"), in the
-  schedule, running, deadlines and calendar widgets and on the overview: judged by the top project's plan, as on their own pages,
-  though a sub-project was started together with the project.
+  schedule, running, deadlines and calendar widgets and on the overview: judged
+  by the top project's plan, as on their own pages, though a sub-project was
+  started together with the project.
 
       root (strict order), started `ago(n)` days before now, weekends count
         A:  a1 (10 days)
@@ -242,6 +243,47 @@ defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
     for {place, names} <- late_in(ctx.conn, [late, agreed, plain]) do
       assert {place, Enum.sort(names)} == {place, Enum.sort([late.name, plain.name])}
     end
+  end
+
+  defp deadlines do
+    PhoenixKit.Settings.update_setting("projects_enabled", "true")
+
+    render_component(DeadlinesWidget,
+      id: "w-deadlines",
+      view: "detailed",
+      settings: %{},
+      scope: fake_scope()
+    )
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("li:has(a)")
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
+  end
+
+  test "deadlines: what is late comes first, then the nearest end, before the cut to the limit" do
+    # Behind by two days, to end in 18; the others end sooner.
+    {late, _} = steps!(ago(4), [2, 20])
+    [soon | _] = for n <- 1..7, do: elem(steps!(ago(0), [n]), 0)
+    {past, _} = steps!(ago(3), [1])
+
+    assert [first, second, third | _] = rows = deadlines()
+    assert length(rows) == 6
+    assert first =~ past.name
+    assert second =~ late.name
+    assert third =~ soon.name
+  end
+
+  test "the planned end of a route in these places is its plan's" do
+    # Two days of work begun today, agreed for the ninth day from now.
+    {root, [step]} = steps!(ago(0), [2])
+    {:ok, _} = Projects.update_assignment_form(step, %{"deadline" => ago(-9)})
+
+    [%{planned_end: planned_end}] =
+      [root] |> Projects.project_tree_summaries() |> RunningTiers.tag_all(DateTime.utc_now())
+
+    assert same_second?(planned_end, listed(root).planned_end)
+    assert same_second?(planned_end, ago(-9))
+    assert [row] = deadlines()
+    assert row =~ L10n.format_date(ago(-9))
   end
 
   test "a route with no estimates is never late, as on its page; another project is after 14 days",

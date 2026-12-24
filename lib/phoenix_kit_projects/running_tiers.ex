@@ -12,7 +12,8 @@ defmodule PhoenixKitProjects.RunningTiers do
     with progress < 100; with no durations at all, started ≥ 14 days ago.
     A route is late when its own page says so (`Schedule.with_routes/2`),
     so never without durations.
-    Most overdue first.
+    Longest past its planned end first; a route late with its end still
+    ahead comes after those, the nearest end first.
   - `:near_done` — progress ≥ 75 %. Highest progress first.
   - `:on_track` — the rest with tasks. Most recently started first.
   - `:empty` — no tasks. Sinks to the bottom regardless of age: nothing to
