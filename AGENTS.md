@@ -799,7 +799,7 @@ browsing the public portal is a visitor.
 
 Owns a versioned chain: `PhoenixKitProjects.Migrations.Schema` via
 `migration_module/0`, marker `pkp_schema:<N>` as a `COMMENT ON TABLE` on
-`phoenix_kit_projects`, currently **V30** (V27: `phoenix_kit_project_assignment_files`,
+`phoenix_kit_projects`, currently **V33** (V27: `phoenix_kit_project_assignment_files`,
 a task's own files — `assignment_uuid` / `file_uuid` both `ON DELETE CASCADE`,
 `inline` for an image placed in the description; V28: `repeat_rule JSONB` on
 assignments; V29: `phoenix_kit_project_assignment_assignees`, several

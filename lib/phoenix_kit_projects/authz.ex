@@ -666,8 +666,12 @@ defmodule PhoenixKitProjects.Authz do
   @spec can_role?(map() | nil, atom() | String.t(), atom()) :: boolean()
   def can_role?(project, role, action) when is_atom(action) do
     case to_role_atom(role) do
-      nil -> false
-      role_atom -> not is_nil(project) and meets_floor?(role_atom, floor_for(project, action))
+      nil ->
+        false
+
+      role_atom ->
+        not is_nil(project) and not archived_read_only?(project, action) and
+          meets_floor?(role_atom, floor_for(project, action))
     end
   rescue
     _ -> false

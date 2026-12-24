@@ -67,6 +67,19 @@ defmodule PhoenixKitProjects.Web.ArchivedReadOnlyTest do
       assert Authz.assignee_may?(worker, block, :log_time, ctx.mine)
     end
 
+    test "answers an API key's role the same way", ctx do
+      route = archive!(ctx.route)
+
+      for action <- @work do
+        refute Authz.can_role?(route, "manager", action), "#{action}"
+        refute Authz.can_role?(route, "owner", action), "#{action}"
+      end
+
+      assert Authz.can_role?(route, "manager", :view)
+      assert Authz.can_role?(route, "owner", :archive_project)
+      assert Authz.can_role?(Projects.get_project(ctx.block.uuid), "manager", :update_status)
+    end
+
     test "only the project's own mark counts, not a parent's", ctx do
       admin = fake_scope(user_uuid: user!("admin").uuid)
       archive!(ctx.route)
@@ -148,5 +161,34 @@ defmodule PhoenixKitProjects.Web.ArchivedReadOnlyTest do
 
     assert render_click(lv, "complete", %{"uuid" => ctx.mine.uuid}) =~ @refusal
     assert status(ctx.mine) == "todo"
+  end
+
+  describe "the task form's address" do
+    setup do: tree!(:person)
+
+    test "of an archived project says why, not that there is none", ctx do
+      route = archive!(ctx.block)
+      admin = fake_scope(user_uuid: user!("admin").uuid)
+      conn = put_test_scope(ctx.conn, admin)
+
+      for path <- ["assignments/new", "assignments/#{ctx.mine.uuid}/edit"] do
+        assert {:error, {:live_redirect, %{flash: flash}}} =
+                 live(conn, "/en/admin/projects/#{route.uuid}/#{path}")
+
+        assert flash["error"] == @refusal, path
+      end
+    end
+
+    test "says Project not found. to someone who may not see it", ctx do
+      route = archive!(ctx.block)
+      user!("first")
+      stranger = user!("stranger")
+      conn = put_test_scope(ctx.conn, worker_scope(stranger))
+
+      assert {:error, {:live_redirect, %{flash: flash}}} =
+               live(conn, "/en/admin/projects/#{route.uuid}/assignments/new")
+
+      assert flash["error"] == "Project not found."
+    end
   end
 end

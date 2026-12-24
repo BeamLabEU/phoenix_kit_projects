@@ -1433,17 +1433,33 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         # only its whiteboards, 2026-09-05): with it off, the project has
         # no tasks to add to or edit, however the page was reached — the
         # show page hides every way in; this closes the URL.
-        if PhoenixKitProjects.Authz.can?(scope, project, action) and
-             PhoenixKitProjects.Extensions.enabled?(project, "tasks"),
-           do: project
+        cond do
+          not PhoenixKitProjects.Extensions.enabled?(project, "tasks") -> nil
+          PhoenixKitProjects.Authz.can?(scope, project, action) -> project
+          # Only the archive refuses: the page says that, not "not found".
+          PhoenixKitProjects.Authz.can?(scope, %{project | archived_at: nil}, action) -> :archived
+          true -> nil
+        end
 
       other ->
         other
     end
   end
 
+  defp refuse_archived(socket, project_id) do
+    socket
+    |> assign_not_found_placeholders()
+    |> WebHelpers.close_refused(
+      gettext("This project is archived. Restore it to change its tasks."),
+      Paths.project(project_id)
+    )
+  end
+
   defp apply_action(socket, :new, %{"project_id" => project_id} = params) do
     case permitted_project(socket, project_id, :create_tasks) do
+      :archived ->
+        refuse_archived(socket, project_id)
+
       nil ->
         # In navigate mode, `close_or_navigate` push-navigates and the LV is
         # replaced before render. In emit mode it broadcasts `:closed` but
@@ -1549,11 +1565,14 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     # edit form — the project gate said yes about one project while the
     # form edited another's row.
     assignment =
-      if assignment && project && assignment.project_uuid == project.uuid,
+      if assignment && match?(%Project{}, project) && assignment.project_uuid == project.uuid,
         do: assignment,
         else: nil
 
     case {project, assignment} do
+      {:archived, _} ->
+        refuse_archived(socket, project_id)
+
       {nil, _} ->
         socket
         |> assign_not_found_placeholders()

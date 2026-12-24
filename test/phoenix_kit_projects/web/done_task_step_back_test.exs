@@ -84,6 +84,15 @@ defmodule PhoenixKitProjects.Web.DoneTaskStepBackTest do
     assert status(a) == "todo"
   end
 
+  test "in progress is not taken with that step off", %{view: view, a: a, project: p} do
+    {:ok, _} = PhoenixKitProjects.Features.set_flags(p, %{"in_progress" => false})
+
+    pick(view, a, "todo")
+    render_submit(view, "reopen", %{"uuid" => a.uuid, "to" => "in_progress"})
+
+    assert status(a) == "todo"
+  end
+
   test "a board drag asks nothing", %{view: view, a: a} do
     render_click(view, "board_move", %{"moved_id" => a.uuid, "status" => "waiting"})
 
