@@ -46,7 +46,14 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
   defp show(ctx, project \\ nil),
     do: live(ctx.conn, "/en/admin/projects/#{(project || ctx.project).uuid}")
 
-  defp open(view, a), do: render_click(view, "toggle_checks", %{"uuid" => a.uuid})
+  # Open already where the row can be worked and has something to tick.
+  defp open(view, a) do
+    if has_element?(view, "#checks-#{a.uuid}"),
+      do: render(view),
+      else: toggle(view, a)
+  end
+
+  defp toggle(view, a), do: render_click(view, "toggle_checks", %{"uuid" => a.uuid})
 
   defp tick(view, a, check),
     do: render_click(view, "tick_check", %{"uuid" => a.uuid, "check_uuid" => check.uuid})
@@ -94,7 +101,7 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
   end
 
   test "the counter says how many are ticked; the lists open and close with it", ctx do
-    a = task!(ctx.project, "Measure", [c("start", "Keys"), c("finish", "Paid")])
+    a = task!(ctx.project, "Measure", [c("start", "Keys"), c("finish", "Paid")], "waiting")
     [keys, _] = Checks.list(a.uuid)
     {:ok, _} = Checks.tick(keys.uuid, assignment_uuid: a.uuid, actor_uuid: ctx.user.uuid)
     {:ok, view, _} = show(ctx)
@@ -108,7 +115,7 @@ defmodule PhoenixKitProjects.Web.CheckTicksLiveTest do
     assert has_element?(view, "#checks-#{a.uuid}-tick-#{keys.uuid}[aria-checked=true]")
     assert has_element?(view, "#checks-#{a.uuid}-who-#{keys.uuid}", "Tina Ticker")
 
-    open(view, a)
+    toggle(view, a)
     refute has_element?(view, "#checks-#{a.uuid}")
   end
 

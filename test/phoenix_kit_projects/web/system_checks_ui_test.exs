@@ -80,7 +80,9 @@ defmodule PhoenixKitProjects.Web.SystemChecksUiTest do
   end
 
   defp open_list(view, a) do
-    render_click(view, "toggle_checks", %{"uuid" => a.uuid})
+    # Open already where the row has something for a person to tick.
+    unless has_element?(view, "#checks-#{a.uuid}"),
+      do: render_click(view, "toggle_checks", %{"uuid" => a.uuid})
   end
 
   defp save(view), do: view |> form("#assignment-form", assignment: %{}) |> render_submit()

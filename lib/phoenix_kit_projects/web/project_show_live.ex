@@ -461,6 +461,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               assignee_only: false,
               check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
               checks_open: MapSet.new(),
+              checks_toggled: %{},
               # Whether a block may be inserted here (the button), and the
               # window while it is open (`Web.InsertBlock`).
               block_allowed?: false,
@@ -595,6 +596,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> load_movable()
     |> load_checks()
     |> load_gate_hints()
+    |> load_open_checks()
     |> load_floor_moves()
     |> load_locked_blocks()
     |> load_quick_done()
@@ -762,6 +764,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       floor_moves: true,
       check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
       checks_open: MapSet.new(),
+      checks_toggled: %{},
       block_allowed?: false,
       insert_block: nil,
       gate_hints: GateHints.empty(),
@@ -1245,6 +1248,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> load_movable()
     |> load_checks()
     |> load_gate_hints()
+    |> load_open_checks()
     |> load_floor_moves()
     |> load_block_right()
     |> load_locked_blocks()
@@ -4837,6 +4841,40 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     )
   end
 
+  # Whose list of conditions stands open. Where the viewer folded or opened
+  # it, as they left it. Else on a row that can be worked now, from the moment
+  # it has a condition the viewer may tick here: it stays open when the last
+  # one is ticked, and folds when the row is no longer to be worked.
+  defp load_open_checks(%{assigns: %{is_template: true}} = socket), do: socket
+
+  defp load_open_checks(socket) do
+    %{check_view: ck, checks_open: open, checks_toggled: toggled, gate_hints: hints} =
+      socket.assigns
+
+    rows =
+      socket.assigns.assignments ++
+        Enum.flat_map(Map.values(socket.assigns.subproject_child_tasks), & &1)
+
+    now =
+      for %{uuid: uuid} = a <- rows,
+          Map.has_key?(ck.rows, uuid),
+          Map.get_lazy(toggled, uuid, fn ->
+            worked_now?(a, hints) and (MapSet.member?(open, uuid) or to_tick?(ck, uuid))
+          end),
+          into: MapSet.new(),
+          do: uuid
+
+    assign(socket, checks_open: now)
+  end
+
+  defp worked_now?(a, hints),
+    do: GateHints.shown_status(gate_row(hints, a), a.status) in ["todo", "in_progress"]
+
+  defp to_tick?(ck, uuid) do
+    MapSet.member?(ck.tickable, uuid) and not MapSet.member?(ck.closed, uuid) and
+      Enum.any?(ck.rows[uuid], &(is_nil(&1.checked_at) and Checks.person_may?(:tick, &1)))
+  end
+
   # What the event interceptor will answer, asked in advance: a row of this
   # project by the page project's floor and the row's own assignee; a task of
   # an expanded sub-project by BOTH this project's floor (no record) and the
@@ -6499,16 +6537,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     do: {:noreply, assign(socket, insert_block: nil)}
 
   defp gated_handle_event("toggle_checks", %{"uuid" => uuid}, socket) do
-    open = socket.assigns.checks_open
+    %{checks_open: open, checks_toggled: toggled, check_view: ck} = socket.assigns
 
-    open =
-      cond do
-        MapSet.member?(open, uuid) -> MapSet.delete(open, uuid)
-        Map.has_key?(socket.assigns.check_view.rows, uuid) -> MapSet.put(open, uuid)
-        true -> open
-      end
+    if Map.has_key?(ck.rows, uuid) do
+      open? = not MapSet.member?(open, uuid)
+      open = if open?, do: MapSet.put(open, uuid), else: MapSet.delete(open, uuid)
 
-    {:noreply, assign(socket, checks_open: open)}
+      {:noreply, assign(socket, checks_open: open, checks_toggled: Map.put(toggled, uuid, open?))}
+    else
+      {:noreply, socket}
+    end
   end
 
   defp gated_handle_event("toggle_tracking", %{"uuid" => uuid}, socket) do

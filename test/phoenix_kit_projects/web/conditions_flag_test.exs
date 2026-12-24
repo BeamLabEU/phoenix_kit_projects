@@ -124,7 +124,6 @@ defmodule PhoenixKitProjects.Web.ConditionsFlagTest do
       a = task!(ctx.project, start!("Keys"))
       {:ok, view, _} = live(ctx.conn, "/en/admin/projects/#{ctx.project.uuid}")
 
-      render_click(view, "toggle_checks", %{"uuid" => a.uuid})
       assert has_element?(view, "#checks-#{a.uuid} [role=checkbox]:not([disabled])")
     end
   end
