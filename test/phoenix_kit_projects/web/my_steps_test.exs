@@ -10,6 +10,7 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias PhoenixKitProjects.{Features, Members, MySteps, Projects, QueryCounter}
+  alias PhoenixKitProjects.Test.Repo
 
   defp plain(conn, user),
     do: put_test_scope(conn, fake_scope(user_uuid: user.uuid, permissions: [], roles: []))
@@ -113,7 +114,7 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
       over.uuid
       |> Projects.get_project()
       |> Ecto.Changeset.change(completed_at: DateTime.utc_now(:second))
-      |> PhoenixKitProjects.Test.Repo.update!()
+      |> Repo.update!()
 
       assert steps(ctx.user).steps == []
 
@@ -141,7 +142,7 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
 
       out
       |> Ecto.Changeset.change(review_status: "removed")
-      |> PhoenixKitProjects.Test.Repo.update!()
+      |> Repo.update!()
 
       assert uuids(steps(ctx.user).steps) == [left.uuid]
     end

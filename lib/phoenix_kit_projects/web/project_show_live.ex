@@ -306,10 +306,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             # the visible assignment rows don't go stale.
             ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(project.uuid))
             ProjectsPubSub.subscribe(ProjectsPubSub.topic_tasks())
-
-            # The viewer's own held Dones (`QuickDone`).
-            with actor when is_binary(actor) <- Activity.actor_uuid(socket),
-                 do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_done(actor))
+            subscribe_held_done(Activity.actor_uuid(socket))
           end
 
           is_template = project.is_template
@@ -4840,6 +4837,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       }
     )
   end
+
+  # The viewer's own held Dones (`QuickDone`).
+  defp subscribe_held_done(actor) when is_binary(actor),
+    do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_done(actor))
+
+  defp subscribe_held_done(_nobody), do: :ok
 
   # Whose list of conditions stands open. Where the viewer folded or opened
   # it, as they left it. Else on a row that can be worked now, from the moment
