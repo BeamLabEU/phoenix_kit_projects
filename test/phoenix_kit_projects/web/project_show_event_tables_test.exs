@@ -56,6 +56,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowEventTablesTest do
     "open_review" => "opens a queue the page already holds",
     "select_review" => "which submission of that queue is open",
     "next_up_close" => "closes a dialog",
+    "undo_done" => "drops the viewer's own Done before it is written (`QuickDone.undo/2`)",
     "next_up_toggle_idle" => "a choice inside the dialog; `next_up_confirm` is in the role table",
     "edit_duration" => "opens the editor; `save_duration` is in the role table",
     "cancel_edit_duration" => "closes the editor",

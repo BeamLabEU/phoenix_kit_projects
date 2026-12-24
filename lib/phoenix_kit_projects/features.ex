@@ -317,6 +317,9 @@ defmodule PhoenixKitProjects.Features do
     # A Done releases what waited and enters the next block (`Handoffs`);
     # acts on the projects below, too.
     :turn_passing,
+    # Done without the dialog, held for a few seconds (`QuickDone`); acts on
+    # the projects below, too.
+    :quick_done,
     # The Discussions extension's two tabs: the project's own thread and
     # every comment on its tasks.
     :project_comments,
@@ -334,7 +337,8 @@ defmodule PhoenixKitProjects.Features do
     :strict_order,
     :conditions,
     :assignee_access,
-    :turn_passing
+    :turn_passing,
+    :quick_done
   ]
 
   @doc """
@@ -544,7 +548,8 @@ defmodule PhoenixKitProjects.Features do
           "strict_order" => false,
           "conditions" => false,
           "assignee_access" => false,
-          "turn_passing" => false
+          "turn_passing" => false,
+          "quick_done" => false
         }
       },
       %{
@@ -594,6 +599,7 @@ defmodule PhoenixKitProjects.Features do
           "strict_order" => false,
           "assignee_access" => false,
           "turn_passing" => false,
+          "quick_done" => false,
           "project_comments" => false,
           "all_comments" => true,
           "portal_submit" => false,

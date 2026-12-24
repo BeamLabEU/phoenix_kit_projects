@@ -11881,3 +11881,38 @@ msgstr "Già completata da %{name}, %{time}"
 #, elixir-autogen, elixir-format
 msgid "Already done."
 msgstr "Già completata."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Done without questions, with Undo"
+msgstr "Completa senza domande, con Annulla"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} is marking this done."
+msgstr "%{name} la sta segnando come fatta."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "This task is being marked done."
+msgstr "Questa attività viene segnata come fatta."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done."
+msgstr "Fatta."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done. Next: %{steps}"
+msgstr "Fatta. Poi: %{steps}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "It is done already. Reopen it if that was a mistake."
+msgstr "È già fatta. Riaprila se è stato un errore."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done with a comment…"
+msgstr "Fatta con un commento…"

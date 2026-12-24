@@ -57,12 +57,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias Phoenix.LiveView.JS
   alias PhoenixKit.Mentions.Token
   alias PhoenixKit.Users.Auth
+  alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitComments.Web.CommentsComponent
 
   alias PhoenixKitProjects.{
     Activity,
+    AssigneeAccess,
     Assignees,
     Authz,
     Checks,
@@ -84,6 +86,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     People,
     Portal,
     Projects,
+    QuickDone,
     Statuses,
     SystemChecks
   }
@@ -303,6 +306,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             # the visible assignment rows don't go stale.
             ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(project.uuid))
             ProjectsPubSub.subscribe(ProjectsPubSub.topic_tasks())
+
+            # The viewer's own held Dones (`QuickDone`).
+            with actor when is_binary(actor) <- Activity.actor_uuid(socket),
+                 do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_done(actor))
           end
 
           is_template = project.is_template
@@ -448,6 +455,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               # The rows' conditions (`load_checks/4`) and the rows whose list is open.
               floor_moves: true,
               locked_blocks: %{},
+              held_done: MapSet.new(),
+              quick_projects: MapSet.new(),
               rights: :all,
               assignee_only: false,
               check_view: %{rows: %{}, names: %{}, closed: MapSet.new(), tickable: MapSet.new()},
@@ -588,6 +597,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> load_gate_hints()
     |> load_floor_moves()
     |> load_locked_blocks()
+    |> load_quick_done()
     |> load_ledger()
   end
 
@@ -702,6 +712,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       rights: :all,
       assignee_only: false,
       locked_blocks: %{},
+      held_done: MapSet.new(),
+      quick_projects: MapSet.new(),
       outline_fx: nil,
       outline_dom_id: "pkp-outline",
       is_template: false,
@@ -949,6 +961,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   def handle_info({:projects, :assignment_status_changed, _payload}, socket),
     do: {:noreply, socket}
 
+  # What became of a Done of this viewer's (`QuickDone`), pressed here or on
+  # another page of theirs: said wherever the task is shown.
+  def handle_info({:projects, :quick_done, %{uuid: uuid} = payload}, socket) do
+    case payload do
+      %{event: :written, outcome: outcome} ->
+        shown? = shows_row?(socket, uuid)
+        drain_list_changes()
+        socket = load_assignments(socket)
+        {:noreply, if(shown?, do: held_outcome(socket, uuid, outcome), else: socket)}
+
+      _ ->
+        {:noreply, load_quick_done(socket)}
+    end
+  end
+
   # A step asked for by the task view in the drawer: run as this page's own
   # event, through the same feature gate and permission check as a click.
   # Only this page's viewer's own click (`WebHelpers.emit_intent/3`): a
@@ -1080,6 +1107,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
     Enum.any?(rows, &(&1.task_uuid == task_uuid))
   end
+
+  defp shows_row?(socket, uuid),
+    do:
+      Enum.any?(socket.assigns[:assignments] || [], &(&1.uuid == uuid)) or
+        displayed_child_task?(socket, uuid)
 
   # The project's "who may comment" floor (`:comment`, overridable) for the
   # web comment boxes on this page — the Comments tab and the task drawer.
@@ -1216,6 +1248,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> load_floor_moves()
     |> load_block_right()
     |> load_locked_blocks()
+    |> load_quick_done()
     |> assign_pending_reviews(project_uuid)
     |> apply_list_lens()
     |> OutlineList.assign_outline()
@@ -1746,6 +1779,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            "event" => "complete",
            "uuid" => a.uuid,
            "force" => "1",
+           "ask" => params["ask"],
            "title" => gettext("Tick the subtasks too?"),
            "message" =>
              ngettext(
@@ -1759,15 +1793,277 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          ["complete"]
        )}
     else
-      # Done always asks (the boss, 2026-11-18): a comment for the people
-      # told, who to tell, and what it lets start. Nothing is written — and
-      # nobody told — until it is confirmed.
-      case a.status != "done" and next_up_for(socket, a, params) do
-        %{} = next_up -> {:noreply, assign(socket, next_up: next_up)}
-        _ -> socket |> complete_assignment(a, below) |> maybe_sync_and_reload()
-      end
+      if params["ask"] != "1" and holds_done?(socket, a),
+        do: hold_done(socket, a, params),
+        else: ask_next_up(socket, a, params)
     end
   end
+
+  # Done always asks (the boss, 2026-11-18): a comment for the people told,
+  # who to tell, and what it lets start. Nothing is written — and nobody
+  # told — until it is confirmed.
+  defp ask_next_up(socket, a, params),
+    do: {:noreply, assign(socket, next_up: next_up_for(socket, a, params))}
+
+  # ── Done without the dialog (`quick_done`) ──────────────────────────
+  #
+  # Where the flag acts a Done is held for a few seconds (`QuickDone`), the
+  # row saying "Done · Undo", and then written by `write_held_done/1` as the
+  # dialog confirmed untouched would. The dialog stays for what only a person
+  # can answer (`Handoffs.asks_someone?/2`) and for "Done with a comment…".
+  defp holds_done?(socket, a),
+    do:
+      QuickDone.running?() and is_binary(Activity.actor_uuid(socket)) and
+        AssigneeAccess.acting(a.project_uuid, "quick_done") == :on and
+        not Handoffs.asks_someone?(a.project_uuid, a.uuid)
+
+  defp hold_done(socket, a, params) do
+    actor = Activity.actor_uuid(socket)
+
+    held = %{
+      uuid: a.uuid,
+      project_uuid: a.project_uuid,
+      page_uuid: socket.assigns.project.uuid,
+      user_uuid: actor,
+      status: a.status,
+      force: params["force"],
+      locale: L10n.current_content_lang()
+    }
+
+    case QuickDone.hold(a.uuid, actor, {__MODULE__, :write_held_done, [held]}) do
+      :unavailable ->
+        ask_next_up(socket, a, params)
+
+      {:held_by, other} when other != actor ->
+        {:noreply, put_flash(socket, :info, held_by_text(other))}
+
+      _ ->
+        {:noreply, load_quick_done(socket)}
+    end
+  end
+
+  defp held_by_text(user_uuid) do
+    case People.user_display_names([user_uuid]) do
+      %{^user_uuid => name} -> gettext("%{name} is marking this done.", name: name)
+      _ -> gettext("This task is being marked done.")
+    end
+  end
+
+  # The viewer's held Dones, and the projects on the page where the flag acts
+  # (for "Done with a comment…"; a press asks again).
+  defp load_quick_done(%{assigns: %{project: %{is_template: true}}} = socket), do: socket
+
+  defp load_quick_done(socket) do
+    %{project: project} = socket.assigns
+    shown = shown_projects(socket)
+
+    # Below a project it acts on everywhere; else on a block that turns it on.
+    quick =
+      if AssigneeAccess.acting(project, "quick_done") == :on,
+        do: Map.keys(shown),
+        else:
+          for(
+            {uuid, true} <-
+              shown |> Map.delete(project.uuid) |> Map.values() |> Features.on_many("quick_done"),
+            do: uuid
+          )
+
+    assign(socket,
+      quick_projects: MapSet.new(quick),
+      held_done: QuickDone.held_for(Activity.actor_uuid(socket))
+    )
+  end
+
+  # Said on the page that asked, when the held Done is over.
+  defp held_outcome(socket, uuid, {:done, result}) do
+    text = Enum.join([done_line(socket, uuid, result.next) | List.wrap(result.said)], " ")
+
+    socket
+    |> put_flash(:info, text)
+    |> offer_subproject_next_up(result.finished)
+  end
+
+  defp held_outcome(socket, uuid, :already) do
+    case Projects.get_assignment(uuid) do
+      %Assignment{} = a -> put_flash(socket, :info, already_done_text(a))
+      _ -> put_stale_flash(socket)
+    end
+  end
+
+  defp held_outcome(socket, _uuid, {:refused, message}), do: put_flash(socket, :error, message)
+  defp held_outcome(socket, _uuid, :changed), do: put_stale_flash(socket)
+
+  defp held_outcome(socket, _uuid, _failed),
+    do: put_flash(socket, :error, gettext("Could not update task."))
+
+  @named_next 3
+
+  # Who is next, among the steps of projects this viewer may open.
+  defp done_line(socket, _uuid, next) do
+    scope = socket.assigns[:phoenix_kit_current_scope]
+    steps = next |> Enum.map(&Projects.get_assignment/1) |> Enum.reject(&is_nil/1)
+
+    open =
+      for project_uuid <- steps |> Enum.map(& &1.project_uuid) |> Enum.uniq(),
+          Authz.can?(scope, next_up_project(socket, project_uuid), :view),
+          do: project_uuid
+
+    case Enum.filter(steps, &(&1.project_uuid in open)) do
+      [] ->
+        gettext("Done.")
+
+      named ->
+        {first, more} = Enum.split(named, @named_next)
+        more = if more == [], do: [], else: ["+#{length(more)}"]
+
+        gettext("Done. Next: %{steps}",
+          steps: Enum.join(Enum.map(first, &next_name/1) ++ more, ", ")
+        )
+    end
+  end
+
+  defp next_name(a) do
+    title = Assignment.label(a, L10n.current_content_lang())
+
+    case a |> assignee_holder() |> People.assignee_name() do
+      name when is_binary(name) and name != "" -> "#{title} (#{name})"
+      _ -> title
+    end
+  end
+
+  @doc false
+  # Run by `QuickDone` when a held Done's time is up, in a process of its own
+  # with no page: the Done dialog confirmed with what it offers, judged again
+  # first. The socket is only what this page's own code reads the project, the
+  # person and the rows from; it is never rendered. The person's rights are
+  # read afresh, not taken from the page that was open.
+  def write_held_done(held) do
+    WebHelpers.maybe_put_locale(%{"locale" => held.locale})
+
+    with %Project{} = project <- Projects.get_project(held.page_uuid),
+         %Assignment{} = a <- Projects.get_assignment(held.uuid),
+         :ok <- same_step(a, held),
+         socket = held_socket(held, project, a),
+         :ok <- may_close_now(socket, a) do
+      close_held(socket, a, held)
+    else
+      nil -> :changed
+      outcome -> outcome
+    end
+  end
+
+  @step_order %{"waiting" => 0, "todo" => 1, "in_progress" => 2}
+
+  # A step that moved on (started meanwhile) is closed all the same; one put
+  # back, or moved to another project, is not what was pressed.
+  defp same_step(%Assignment{status: "done"}, _held), do: :already
+
+  defp same_step(a, held) do
+    if a.project_uuid == held.project_uuid and
+         Map.get(@step_order, a.status, -1) >= Map.get(@step_order, held.status, 0),
+       do: :ok,
+       else: :changed
+  end
+
+  defp held_socket(held, project, a) do
+    user = held.user_uuid |> Auth.get_user() |> Auth.ensure_active_user()
+    own? = a.project_uuid == project.uuid
+
+    %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, flash: %{}}}
+    |> assign(
+      phoenix_kit_current_user: user,
+      phoenix_kit_current_scope: Scope.for_user(user),
+      project: project,
+      fx: Features.gates(project),
+      comments_enabled: false,
+      assignments: if(own?, do: Projects.list_assignments(project.uuid), else: []),
+      subproject_child_tasks: if(own?, do: %{}, else: %{a.project_uuid => [a]})
+    )
+    |> WebHelpers.assign_embed_user(%{})
+  end
+
+  defp may_close_now(socket, a) do
+    params = %{"uuid" => a.uuid}
+
+    cond do
+      socket.assigns.fx[:tasks] == false ->
+        {:refused, gettext("This feature is turned off for this project.")}
+
+      not may_run?("complete", :update_status, params, socket) ->
+        {:refused, refusal_for(:update_status, "complete", params, socket)}
+
+      closes_others?(socket, a) ->
+        {:refused, gettext("You don't have permission to do that here.")}
+
+      true ->
+        :ok
+    end
+  end
+
+  # As `run_step/3` runs the confirm, except that no dialog is left to hold
+  # anything: whatever the Done lets go goes on at once.
+  defp close_held(socket, a, held) do
+    opens = Handoffs.opens(a.project_uuid, a.uuid)
+
+    {{result, finished}, let_go} =
+      Handoffs.holding_blocks(fn ->
+        Projects.collect_finished_subprojects(fn -> confirm_held(socket, a, held) end)
+      end)
+
+    Handoffs.enter(let_go)
+
+    case result do
+      {:ok, said} ->
+        {:done,
+         %{
+           next: now_open(opens),
+           said: said,
+           # Only where a person has to answer; the page asks, if it is there.
+           finished: Enum.reject(finished, &Handoffs.passes?(&1.project_uuid))
+         }}
+
+      {:error, _socket, :stale} ->
+        if match?(%{status: "done"}, Projects.get_assignment(a.uuid)),
+          do: :already,
+          else: :changed
+
+      {:error, _socket, message} ->
+        {:refused, message}
+    end
+  end
+
+  defp confirm_held(socket, a, held) do
+    next_up = next_up_for(socket, a, %{"uuid" => a.uuid, "force" => held.force})
+
+    with {:ok, socket, _released} <- confirm_next_up(socket, a, next_up, nil) do
+      {socket, _} = after_done(socket, a, next_up)
+      socket = sync_project_completion(socket)
+      {:ok, Phoenix.Flash.get(socket.assigns.flash, :info)}
+    end
+  end
+
+  # Of what this Done was to open, the steps a person can start now: a block's
+  # are its own first ones.
+  defp now_open(opens) do
+    for %{closes: closes, rows: [_ | _] = rows} <- opens,
+        match?(%{status: "done"}, Projects.get_assignment(closes)),
+        row <- rows,
+        step <- first_inside(row),
+        %Assignment{status: status} = a <- [Projects.get_assignment(step.uuid)],
+        status in ["todo", "in_progress"],
+        Order.clear?(a, %{project_uuid: a.project_uuid, order: Order.load(a.project_uuid)}),
+        uniq: true,
+        do: a.uuid
+  end
+
+  defp first_inside(%{child_project_uuid: child} = row) when is_binary(child) do
+    case Handoffs.first_steps(child) do
+      [] -> [row]
+      steps -> steps
+    end
+  end
+
+  defp first_inside(row), do: [row]
 
   defp complete_assignment(socket, a, below) do
     attrs = %{
@@ -3151,10 +3447,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:floor_moves, :boolean, default: true)
   # What may be drawn for this viewer (`load_rights/1`).
   attr(:rights, :any, default: :all)
+  # The viewer's held Dones and the projects `quick_done` acts on (`load_quick_done/1`).
+  attr(:held_done, :any, default: MapSet.new())
+  attr(:quick, :any, default: MapSet.new())
 
   defp task_body(assigns) do
     assigns =
       assign(assigns,
+        held?: held_done?(assigns.held_done, assigns.a),
         may_log?:
           MapSet.member?(assigns.movable, assigns.a.uuid) or
             offer?(assigns.rights, assigns.a.project_uuid, :log_time),
@@ -3306,8 +3606,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                      2026-10-30 — a menu item naming the next step read
                      unlike the status it led to). Done still asks "next
                      up", a release still asks who to tell. --%>
-                <%= if not @is_template and offers_moves?(@floor_moves, @movable, @a) and @a.status in ~w(waiting todo in_progress done) do %>
+                <%= if not @is_template and not @held? and offers_moves?(@floor_moves, @movable, @a) and @a.status in ~w(waiting todo in_progress done) do %>
                   <.status_submenu a={@a} choices={AssignmentStatusBadge.choices(@a, @fx)} hints={gate_row(@gate, @a)} />
+                  <.commented_done_item a={@a} quick={@quick} fx={@fx} hints={gate_row(@gate, @a)} />
                   <.table_row_menu_divider />
                 <% end %>
                 <.smart_menu_link
@@ -3422,8 +3723,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <%!-- Meta row: duration, assignee, completed by. Each chip is
                feature-gated via @fx (Step 4 enforcement threading). --%>
           <div class="flex flex-wrap items-center gap-2 text-xs">
+              <%= if @held? do %>
+                <.held_done a={@a} id={"row-held-#{@a.uuid}"} />
+              <% else %>
               <.row_status a={@a} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate, @a)} />
             <.row_action a={@a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate, @a)} />
+              <% end %>
               <.check_counter
                 :if={@ck}
                 id={"check-counter-#{@a.uuid}"}
@@ -3832,6 +4137,80 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {@hint.text}
       </span>
     <% end %>
+    """
+  end
+
+  attr(:a, :map, required: true)
+  attr(:id, :string, required: true)
+
+  # A Done that is not written yet, in the place of the row's status and step.
+  defp held_done(assigns) do
+    ~H"""
+    <span id={@id} class="inline-flex flex-wrap items-center gap-2" role="status">
+      <.assignment_status_badge status="done" subproject={Assignment.subproject?(@a)} />
+      <button
+        type="button"
+        id={"#{@id}-undo"}
+        phx-click="undo_done"
+        phx-value-uuid={@a.uuid}
+        class="btn btn-outline btn-xs max-sm:min-h-11 max-sm:px-4 shrink-0"
+      >
+        {gettext("Undo")}
+      </button>
+    </span>
+    """
+  end
+
+  defp held_done?(held, %{uuid: uuid, status: status}),
+    do: status != "done" and MapSet.member?(held, uuid)
+
+  # The held Dones of rows the view on screen does not draw: pressed in the
+  # task window over the typed list, the timeline or the calendar, or on
+  # another view of this page.
+  defp held_elsewhere(%{held_done: held} = assigns) do
+    if MapSet.size(held) == 0 do
+      []
+    else
+      inside = Enum.flat_map(Map.values(assigns.subproject_child_tasks), & &1)
+
+      drawn =
+        case assigns do
+          %{active_tab: :list, outline_style: :text} -> []
+          %{active_tab: :list} -> assigns.visible_assignments ++ inside
+          %{active_tab: :board} -> Outline.roots(assigns.assignments)
+          _ -> []
+        end
+        |> MapSet.new(& &1.uuid)
+
+      Enum.filter(
+        assigns.assignments ++ inside,
+        &(held_done?(held, &1) and not MapSet.member?(drawn, &1.uuid))
+      )
+    end
+  end
+
+  attr(:a, :map, required: true)
+  attr(:quick, :any, required: true)
+  attr(:fx, :map, required: true)
+  attr(:hints, :map, default: %{})
+
+  # Where Done does not ask, the way to the dialog: a comment, who to tell,
+  # what to keep waiting.
+  defp commented_done_item(assigns) do
+    ~H"""
+    <.table_row_menu_button
+      :if={
+        MapSet.member?(@quick, @a.project_uuid) and @a.status != "done" and
+          "done" in AssignmentStatusBadge.choices(@a, @fx)
+      }
+      id={"done-with-comment-#{@a.uuid}"}
+      phx-click="complete"
+      phx-value-uuid={@a.uuid}
+      phx-value-ask="1"
+      disabled={@hints["done"] != nil and @hints["done"].disabled?}
+      icon="hero-chat-bubble-left-ellipsis"
+      label={gettext("Done with a comment…")}
+    />
     """
   end
 
@@ -4814,8 +5193,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   def handle_event("outline_tick", %{"id" => uuid} = params, socket) when is_binary(uuid) do
     event = if params["done"] == true, do: "complete", else: "reopen"
 
-    params =
-      if params["force"] == true, do: %{"uuid" => uuid, "force" => "1"}, else: %{"uuid" => uuid}
+    # The list has no place for "Undo" beside a ticked line: it asks in the
+    # dialog, `quick_done` or not.
+    asks = %{"uuid" => uuid, "ask" => "1"}
+    params = if params["force"] == true, do: Map.put(asks, "force", "1"), else: asks
 
     # A question left open by an earlier tick is not this one's, nor is a
     # refusal.
@@ -4868,20 +5249,22 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         run_step(event, params, socket)
 
       action ->
-        scope = socket.assigns[:phoenix_kit_current_scope]
-
-        if (Authz.can?(
-              scope,
-              socket.assigns.project,
-              action,
-              authz_record(event, params, socket)
-            ) and child_task_allowed?(scope, action, event, params, socket)) or
-             assignee_event?(scope, action, event, params, socket) do
-          run_step(event, params, socket)
-        else
-          deny(socket, refusal_for(action, event, params, socket))
-        end
+        if may_run?(event, action, params, socket),
+          do: run_step(event, params, socket),
+          else: deny(socket, refusal_for(action, event, params, socket))
     end
+  end
+
+  defp may_run?(event, action, params, socket) do
+    scope = socket.assigns[:phoenix_kit_current_scope]
+
+    (Authz.can?(
+       scope,
+       socket.assigns.project,
+       action,
+       authz_record(event, params, socket)
+     ) and child_task_allowed?(scope, action, event, params, socket)) or
+      assignee_event?(scope, action, event, params, socket)
   end
 
   # Why, where there is more to say than "no": the project is archived, or
@@ -5268,6 +5651,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp board_outcome(socket, uuid, to, held?) do
     cond do
       board_pending_uuid(socket.assigns) == uuid -> :pending
+      # Held, not written yet: the card stays where it was, with its "Undo".
+      to == "done" and MapSet.member?(socket.assigns.held_done, uuid) -> :pending
       landed?(socket, scoped_assignment(socket, uuid), to, held?) -> :ok
       true -> :error
     end
@@ -5489,6 +5874,24 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       a ->
         complete_or_ask(socket, a, params)
     end
+  end
+
+  # Whose Done it is, `QuickDone` asks.
+  defp gated_handle_event("undo_done", %{"uuid" => uuid}, socket) when is_binary(uuid) do
+    socket =
+      case QuickDone.undo(uuid, Activity.actor_uuid(socket)) do
+        :ok ->
+          socket
+
+        :too_late ->
+          put_flash(
+            socket,
+            :info,
+            gettext("It is done already. Reopen it if that was a mistake.")
+          )
+      end
+
+    {:noreply, load_quick_done(socket)}
   end
 
   # "Not needed" on an optional step, confirmed. The write refuses what may
@@ -8634,6 +9037,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       ></div>
       </div>
 
+      <%!-- A Done held where this view draws no row for it. --%>
+      <div
+        :for={a <- held_elsewhere(assigns)}
+        id={"held-elsewhere-#{a.uuid}"}
+        class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200 px-3 py-2 mb-2 text-sm min-w-0"
+      >
+        <span class="min-w-0 [overflow-wrap:anywhere]">{Assignment.label(a, L10n.current_content_lang())}</span>
+        <.held_done a={a} id={"strip-held-#{a.uuid}"} />
+      </div>
+
       <%!-- Tabs never jump (the panel, 2026-10-31): the views are ONE
            scroll area under their strip, filling the window from where it
            starts, so the strip stays put whatever height a view has; it
@@ -9018,8 +9431,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             <.icon name="hero-arrow-right-circle" class="w-3.5 h-3.5" /> {gettext("Open")}
                           </.smart_link>
                           <.table_row_menu id={"assignment-menu-#{a.uuid}"}>
-                            <%= if not @is_template and offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done) do %>
+                            <%= if not @is_template and not held_done?(@held_done, a) and offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done) do %>
                               <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
+                              <.commented_done_item a={a} quick={@quick_projects} fx={@fx} hints={gate_row(@gate_hints, a)} />
                               <.table_row_menu_divider />
                             <% end %>
                             <.smart_menu_link
@@ -9116,11 +9530,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
                       <%!-- Rolled-up meta (read-only — driven by the child) --%>
                       <div class="flex flex-wrap items-center gap-2 text-xs">
-                        <span class="contents" data-row-status>
+                        <.held_done :if={held_done?(@held_done, a)} a={a} id={"row-held-#{a.uuid}"} />
+                        <span :if={not held_done?(@held_done, a)} class="contents" data-row-status>
                           <.row_status a={a} shown={read_status(@locked_blocks, a)} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
                         </span>
                         <.block_waits uuid={a.uuid} held={@locked_blocks[a.uuid]} />
-                        <.row_action a={a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
+                        <.row_action :if={not held_done?(@held_done, a)} a={a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
                         <span class="badge badge-secondary badge-sm gap-1 shrink-0">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
                         </span>
@@ -9254,6 +9669,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                       linked={@linked_uuids}
                                       ck={@check_view}
                                       ck_open={@checks_open}
+                                      held_done={@held_done}
+                                      quick={@quick_projects}
                                     />
                                   </div>
                                 </div>
@@ -9303,6 +9720,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       gate={@gate_hints}
                       movable={@movable}
                       floor_moves={@floor_moves}
+                      held_done={@held_done}
+                      quick={@quick_projects}
                     />
                   <% end %>
                 </div>
@@ -9533,7 +9952,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       {gettext("Unassigned")}
                     </span>
 
-                    <div class="ml-auto max-w-full flex flex-wrap items-center justify-end gap-1">
+                    <.held_done :if={held_done?(@held_done, a)} a={a} id={"board-held-#{a.uuid}"} />
+                    <div
+                      :if={not held_done?(@held_done, a)}
+                      class="ml-auto max-w-full flex flex-wrap items-center justify-end gap-1"
+                    >
                       <%!-- The statuses as a menu of their own, no popup. --%>
                       <.table_row_menu
                         :if={offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done)}

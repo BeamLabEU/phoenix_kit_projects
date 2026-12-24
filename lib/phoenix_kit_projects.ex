@@ -768,6 +768,16 @@ defmodule PhoenixKitProjects do
             label: gettext_noop("The next step opens by itself"),
             default: false,
             requires: ["dependencies"]
+          },
+          # Done closes a task without the "Next up" dialog, after a few
+          # seconds in which it can be taken back (`QuickDone`). Off by
+          # default and not in "Full"; it acts on everything below a project
+          # that turns it on.
+          %{
+            key: "quick_done",
+            label: gettext_noop("Done without questions, with Undo"),
+            default: false,
+            requires: []
           }
         ],
         # Hours: the work ledger read back — who worked, on what, when —
@@ -1580,11 +1590,13 @@ defmodule PhoenixKitProjects do
     ]
   end
 
-  # The two supervisors of the system's answers (`SystemChecks`): the
+  # First the two supervisors of the system's answers (`SystemChecks`): the
   # questions put to the host (no limit: each is bounded by its own timeout)
   # and the host's signals (`data_changed/1`; at most 50 at a time, so a burst
   # of signals cannot take the places of the questions). The host's core
   # collects them from every module and starts them with the application.
+  # Then what holds a Done that can be taken back (`QuickDone`), after the
+  # supervisor its writes run under.
   @impl PhoenixKit.Module
   def children do
     [
@@ -1594,7 +1606,11 @@ defmodule PhoenixKitProjects do
       Supervisor.child_spec(
         {Task.Supervisor, name: PhoenixKitProjects.SignalSupervisor, max_children: 50},
         id: PhoenixKitProjects.SignalSupervisor
-      )
+      ),
+      Supervisor.child_spec({Task.Supervisor, name: PhoenixKitProjects.DoneSupervisor},
+        id: PhoenixKitProjects.DoneSupervisor
+      ),
+      PhoenixKitProjects.QuickDone
     ]
   end
 

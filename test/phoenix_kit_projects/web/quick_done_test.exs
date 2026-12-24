@@ -1,0 +1,523 @@
+defmodule PhoenixKitProjects.Web.QuickDoneTest do
+  @moduledoc """
+  Done without the dialog (`quick_done`): the row says "Done · Undo", nothing
+  is written until the time is up, and then the step is closed by one process
+  of the application whether or not the page is still there — as the dialog
+  confirmed with what it offers would have closed it.
+
+      route (turn_passing, quick_done)
+        first → second
+        block A: a1 → a2        → block B: b1
+
+  `write_now/1` stands for the time being up; one test lets the timer run.
+  """
+
+  use PhoenixKitProjects.LiveCase, async: false
+
+  import Ecto.Query, only: [from: 2]
+  import PhoenixKitProjects.AssigneeFixtures
+
+  alias PhoenixKitProjects.{Checks, Members, Projects, PubSub, QuickDone}
+  alias PhoenixKitProjects.Test.Repo
+  alias PhoenixKitProjects.Web.{AssignmentViewLive, ProjectShowLive}
+
+  setup %{conn: conn} do
+    PhoenixKitProjects.Extensions.Registry.refresh()
+    :ok = QuickDone.reset()
+    on_exit(&QuickDone.reset/0)
+
+    # The first account of a site is its Owner: what the write reads it as.
+    admin = user!("admin")
+    person!(admin, %{name: "Ada Admin"})
+    olga = person!(user!("olga"), %{name: "Olga Other"})
+
+    root = %{"start_mode" => "immediate"} |> fixture_project() |> passing!() |> quick!()
+
+    %{
+      admin: admin,
+      olga: olga,
+      root: root,
+      anon: conn,
+      conn: put_test_scope(conn, fake_scope(user_uuid: admin.uuid))
+    }
+  end
+
+  defp step!(project, title, person \\ nil, status \\ "todo") do
+    keys = if person, do: [{"person", person.uuid}], else: []
+    task!(project, title, keys, %{"status" => status})
+  end
+
+  defp after!(row, before) do
+    {:ok, _} = Projects.add_dependency(row.uuid, before.uuid)
+    Projects.get_assignment(row.uuid)
+  end
+
+  defp page(ctx, project \\ nil) do
+    {:ok, view, _} = live(ctx.conn, "/en/admin/projects/#{(project || ctx.root).uuid}")
+    view
+  end
+
+  defp done(view, row, params \\ %{}),
+    do: render_click(view, "complete", Map.put(params, "uuid", row.uuid))
+
+  defp write!(row), do: {:ok, _} = QuickDone.write_now(row.uuid)
+  defp fresh(row), do: Projects.get_assignment(row.uuid)
+  defp status(row), do: fresh(row).status
+  defp held(row), do: "#row-held-#{row.uuid}"
+  defp dialog(project), do: "#project-next-up-#{project.uuid}"
+
+  defp entries(row) do
+    Repo.all(
+      from(e in PhoenixKit.Activity.Entry,
+        where: e.resource_uuid == ^row.uuid,
+        order_by: [asc: e.inserted_at, asc: e.uuid]
+      )
+    )
+  end
+
+  defp completions(row),
+    do: row |> entries() |> Enum.filter(&(&1.action == "projects.assignment_completed"))
+
+  describe "a Done is held" do
+    test "the row says Done with Undo, and nothing is written", ctx do
+      row = step!(ctx.root, "first")
+      before = entries(row)
+      view = page(ctx)
+      done(view, row)
+
+      refute has_element?(view, dialog(ctx.root))
+      assert has_element?(view, held(row), "Done")
+      assert has_element?(view, "#{held(row)}-undo", "Undo")
+      refute has_element?(view, "#row-start-#{row.uuid}")
+      assert status(row) == "todo"
+      assert entries(row) == before
+    end
+
+    test "Undo drops it: nothing written, nobody told", ctx do
+      row = step!(ctx.root, "first")
+      next = ctx.root |> step!("second", ctx.olga, "waiting") |> after!(row)
+      before = {entries(row), entries(next)}
+      view = page(ctx)
+      done(view, row)
+      view |> element("#{held(row)}-undo") |> render_click()
+
+      refute has_element?(view, held(row))
+      assert has_element?(view, "#row-start-#{row.uuid}")
+      assert QuickDone.write_now(row.uuid) == :not_held
+      assert status(row) == "todo"
+      assert status(next) == "waiting"
+      assert {entries(row), entries(next)} == before
+    end
+
+    test "Undo after it was written says so", ctx do
+      row = step!(ctx.root, "first")
+      view = page(ctx)
+      done(view, row)
+      write!(row)
+      html = render_click(view, "undo_done", %{"uuid" => row.uuid})
+
+      assert html =~ "It is done already"
+      assert status(row) == "done"
+    end
+
+    test "a reload shows it again to the person who pressed, and to nobody else", ctx do
+      row = step!(ctx.root, "first")
+      done(page(ctx), row)
+
+      assert has_element?(page(ctx), held(row))
+
+      other = put_test_scope(ctx.anon, fake_scope(user_uuid: ctx.olga.user_uuid))
+      {:ok, view, _} = live(other, "/en/admin/projects/#{ctx.root.uuid}")
+      refute has_element?(view, held(row))
+
+      # And it is not theirs to take back.
+      render_click(view, "undo_done", %{"uuid" => row.uuid})
+      write!(row)
+      assert status(row) == "done"
+    end
+
+    test "from the status menu, the board and the task window alike", ctx do
+      [a, b, c, d] = for n <- ~w(a b c d), do: step!(ctx.root, n)
+      view = page(ctx)
+
+      render_click(view, "set_status", %{
+        "uuid" => a.uuid,
+        "status" => "done",
+        "from" => "todo"
+      })
+
+      render_hook(view, "board_move", %{"moved_id" => b.uuid, "status" => "done"})
+      assert_push_event(view, "pkp-board:revert", %{uuid: _})
+      refute render(view) =~ "This task cannot move there."
+
+      send(
+        view.pid,
+        {:projects, :intent, %{event: "complete", uuid: c.uuid, user_uuid: ctx.admin.uuid}}
+      )
+
+      done(view, d)
+
+      for row <- [a, b, c, d] do
+        assert has_element?(view, held(row))
+        assert has_element?(view, "#board-held-#{row.uuid}-undo")
+        assert status(row) == "todo"
+      end
+    end
+
+    test "where the view draws no row, it is said above it", ctx do
+      row = step!(ctx.root, "first")
+      {:ok, view, _} = live(ctx.conn, "/en/admin/projects/#{ctx.root.uuid}/tasks/calendar")
+      done(view, row)
+
+      assert has_element?(view, "#held-elsewhere-#{row.uuid}", "first")
+      view |> element("#strip-held-#{row.uuid}-undo") |> render_click()
+      refute has_element?(view, "#held-elsewhere-#{row.uuid}")
+    end
+  end
+
+  describe "when the time is up" do
+    test "the step is closed and the page names who is next", ctx do
+      row = step!(ctx.root, "first")
+      next = ctx.root |> step!("second", ctx.olga, "waiting") |> after!(row)
+      view = page(ctx)
+      done(view, row)
+      write!(row)
+
+      assert %{status: "done", completed_by_uuid: by} = fresh(row)
+      assert by == ctx.admin.uuid
+      assert status(next) == "todo"
+      html = render(view)
+      assert html =~ "Done. Next: second (Olga Other)"
+      refute has_element?(view, held(row))
+    end
+
+    test "it does not need the page", ctx do
+      row = step!(ctx.root, "first")
+      next = ctx.root |> step!("second", ctx.olga, "waiting") |> after!(row)
+      Application.put_env(:phoenix_kit_projects, :quick_done_window_ms, 100)
+      on_exit(fn -> Application.delete_env(:phoenix_kit_projects, :quick_done_window_ms) end)
+      PubSub.subscribe(PubSub.topic_done(ctx.admin.uuid))
+
+      view = page(ctx)
+      done(view, row)
+      ref = Process.monitor(view.pid)
+      # The test client is linked to the page and to this test.
+      Process.flag(:trap_exit, true)
+      Process.exit(view.pid, :kill)
+      assert_receive {:DOWN, ^ref, :process, _, :killed}
+      assert status(row) == "todo"
+
+      uuid = row.uuid
+      assert_receive {:projects, :quick_done, %{uuid: ^uuid, event: :written}}, 5_000
+      refute_receive {:projects, :quick_done, %{event: :written}}, 200
+
+      assert status(row) == "done"
+      assert status(next) == "todo"
+      assert [_] = completions(row)
+    end
+
+    test "a block's last step names the first step of the next block", ctx do
+      {block_a, link_a} = subproject!(ctx.root, "A")
+      {block_b, link_b} = subproject!(ctx.root, "B")
+      a1 = step!(block_a, "a1")
+      b1 = step!(block_b, "b1", ctx.olga, "waiting")
+      {:ok, _} = Projects.add_dependency(link_b.uuid, link_a.uuid)
+
+      view = page(ctx, block_a)
+      done(view, a1)
+      write!(a1)
+
+      assert render(view) =~ "Done. Next: b1 (Olga Other)"
+      assert status(link_a) == "done"
+      assert status(b1) == "todo"
+    end
+
+    test "a step of a block open on the page above it is held and closed there", ctx do
+      {block, link} = subproject!(ctx.root, "A")
+      a1 = step!(block, "a1")
+      a2 = block |> step!("a2", ctx.olga, "waiting") |> after!(a1)
+      view = page(ctx)
+      render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
+      done(view, a1)
+      assert has_element?(view, held(a1))
+      write!(a1)
+
+      assert status(a1) == "done"
+      assert status(a2) == "todo"
+      assert render(view) =~ "Done. Next: a2 (Olga Other)"
+    end
+
+    test "the project finished with it is said", ctx do
+      row = step!(ctx.root, "only")
+      view = page(ctx)
+      done(view, row)
+      write!(row)
+
+      assert render(view) =~ "All tasks done"
+      assert Projects.get_project(ctx.root.uuid).completed_at
+    end
+  end
+
+  describe "it is judged again" do
+    test "a right taken away meanwhile refuses", ctx do
+      worker = user!("worker")
+      person!(worker)
+      {:ok, _} = Members.add_member(ctx.root, worker.uuid, role: "member")
+      row = step!(ctx.root, "first")
+
+      conn =
+        put_test_scope(ctx.anon, fake_scope(user_uuid: worker.uuid, roles: [], permissions: []))
+
+      {:ok, view, _} = live(conn, "/en/dashboard/projects?open=#{ctx.root.uuid}")
+      [host] = live_children(view)
+      [show] = live_children(host)
+      done(show, row)
+      assert has_element?(show, held(row))
+
+      :ok = remove!(ctx.root, worker)
+      write!(row)
+
+      assert status(row) == "todo"
+      assert completions(row) == []
+    end
+
+    test "the page says the refusal of a right the project now keeps to its managers", ctx do
+      worker = user!("worker")
+      person!(worker)
+      {:ok, _} = Members.add_member(ctx.root, worker.uuid, role: "member")
+      row = step!(ctx.root, "first")
+
+      conn =
+        put_test_scope(ctx.anon, fake_scope(user_uuid: worker.uuid, roles: [], permissions: []))
+
+      {:ok, view, _} =
+        live_isolated(conn, ProjectShowLive,
+          session: %{"id" => ctx.root.uuid, "current_user_uuid" => worker.uuid}
+        )
+
+      done(view, row)
+
+      {:ok, _} =
+        PhoenixKitProjects.Authz.set_overrides(ctx.root, %{"update_status" => "managers"})
+
+      write!(row)
+
+      assert status(row) == "todo"
+      assert render(view) =~ "permission"
+      refute has_element?(view, held(row))
+    end
+
+    test "a condition unticked meanwhile refuses, and the page says which", ctx do
+      row =
+        task!(ctx.root, "first", [], %{"status" => "todo"},
+          checks: [%{"phase" => "finish", "title" => "Photo taken"}]
+        )
+
+      [check] = Checks.list(row.uuid)
+      opts = [assignment_uuid: row.uuid, actor_uuid: ctx.admin.uuid]
+      {:ok, _} = Checks.tick(check.uuid, opts)
+
+      view = page(ctx)
+      done(view, row)
+      assert has_element?(view, held(row))
+      {:ok, _} = Checks.untick(check.uuid, opts)
+      write!(row)
+
+      assert status(row) == "todo"
+      assert render(view) =~ "Photo taken"
+      refute has_element?(view, held(row))
+    end
+
+    test "a step put back meanwhile is left alone; one started is closed", ctx do
+      back = step!(ctx.root, "back")
+      on = step!(ctx.root, "on")
+      view = page(ctx)
+      done(view, back)
+      done(view, on)
+      {:ok, _} = Projects.update_assignment_status(back, %{status: "waiting"})
+      {:ok, _} = Projects.update_assignment_status(on, %{status: "in_progress"})
+      write!(back)
+      assert render(view) =~ "changed meanwhile"
+      write!(on)
+
+      assert status(back) == "waiting"
+      assert status(on) == "done"
+    end
+
+    test "a step somebody else closed keeps them", ctx do
+      row = step!(ctx.root, "first")
+      view = page(ctx)
+      done(view, row)
+      {:ok, _} = Projects.complete_assignment(row, ctx.olga.user_uuid)
+      write!(row)
+
+      assert fresh(row).completed_by_uuid == ctx.olga.user_uuid
+      assert render(view) =~ "Already done by Olga Other"
+    end
+
+    test "what refuses today refuses at the press", ctx do
+      row =
+        task!(ctx.root, "first", [], %{"status" => "todo"},
+          checks: [%{"phase" => "finish", "title" => "Photo taken"}]
+        )
+
+      view = page(ctx)
+      assert done(view, row) =~ "Photo taken"
+      refute has_element?(view, held(row))
+      assert QuickDone.write_now(row.uuid) == :not_held
+    end
+  end
+
+  test "two people press: one Done, the second hears whose it is", ctx do
+    row = step!(ctx.root, "first")
+    done(page(ctx), row)
+
+    other = put_test_scope(ctx.anon, fake_scope(user_uuid: ctx.olga.user_uuid))
+    {:ok, view, _} = live(other, "/en/admin/projects/#{ctx.root.uuid}")
+    assert done(view, row) =~ "Ada Admin is marking this done."
+    refute has_element?(view, held(row))
+
+    write!(row)
+    assert fresh(row).completed_by_uuid == ctx.admin.uuid
+    assert [_] = completions(row)
+    assert QuickDone.write_now(row.uuid) == :not_held
+  end
+
+  test "the subtasks question stays, and the Done is held after it", ctx do
+    row = step!(ctx.root, "parent")
+    subtask!(row, "child", [{"person", ctx.olga.uuid}])
+    view = page(ctx)
+    done(view, row)
+
+    assert render(view) =~ "Tick the subtasks too?"
+    refute has_element?(view, held(row))
+    render_click(view, "confirm_action_ok", %{})
+    assert has_element?(view, held(row))
+    write!(row)
+    assert status(row) == "done"
+  end
+
+  describe "the dialog is still asked" do
+    test "with the flag off", ctx do
+      quick!(ctx.root, false)
+      row = step!(ctx.root, "first")
+      view = page(ctx)
+      done(view, row)
+      assert has_element?(view, dialog(ctx.root))
+      refute has_element?(view, "#done-with-comment-#{row.uuid}")
+    end
+
+    test "where the turn does not pass and something would be ready", ctx do
+      passing!(ctx.root, false)
+      row = step!(ctx.root, "first")
+      ctx.root |> step!("second", nil, "waiting") |> after!(row)
+      alone = step!(ctx.root, "alone")
+      view = page(ctx)
+
+      done(view, row)
+      assert has_element?(view, dialog(ctx.root))
+      render_click(view, "next_up_close", %{})
+
+      done(view, alone)
+      refute has_element?(view, dialog(ctx.root))
+      assert has_element?(view, held(alone))
+    end
+
+    test "where a block's last step would leave that to somebody above", ctx do
+      plain = fixture_project(%{"start_mode" => "immediate"})
+      {block, link} = subproject!(plain, "A")
+      quick!(block)
+      plain |> step!("after the block", nil, "waiting") |> after!(link)
+      last = step!(block, "last")
+
+      view = page(ctx, block)
+      done(view, last)
+      assert has_element?(view, dialog(block))
+    end
+
+    test "through Done with a comment…", ctx do
+      row = step!(ctx.root, "first")
+      view = page(ctx)
+      view |> element("#done-with-comment-#{row.uuid}") |> render_click()
+
+      assert has_element?(view, dialog(ctx.root))
+      refute has_element?(view, held(row))
+    end
+
+    test "through Done with a comment… past the subtasks question", ctx do
+      row = step!(ctx.root, "parent")
+      subtask!(row, "child", [{"person", ctx.olga.uuid}])
+      view = page(ctx)
+      view |> element("#done-with-comment-#{row.uuid}") |> render_click()
+      render_click(view, "confirm_action_ok", %{})
+
+      assert has_element?(view, dialog(ctx.root))
+    end
+  end
+
+  test "what it writes and whom it tells is what the untouched dialog does", ctx do
+    written = fn quick? ->
+      root = %{"start_mode" => "immediate"} |> fixture_project() |> passing!() |> quick!(quick?)
+      {block, link} = subproject!(root, "A")
+      first = step!(block, "first")
+      Projects.stamp_assignment(first, %{created_by_uuid: ctx.olga.user_uuid})
+      next = block |> step!("second", ctx.olga, "waiting") |> after!(first)
+      {inner, inner_link} = subproject!(block, "Inner")
+      {:ok, _} = Projects.add_dependency(inner_link.uuid, first.uuid)
+      deep = step!(inner, "deep", ctx.olga, "waiting")
+      rows = [first, next, inner_link, deep, link]
+
+      since = Enum.map(rows, &length(entries(&1)))
+      view = page(ctx, block)
+      done(view, first)
+
+      if quick?,
+        do: write!(first),
+        else: render_submit(view, "next_up_confirm", %{"uuid" => first.uuid})
+
+      for {row, n} <- Enum.zip(rows, since) do
+        lines =
+          for e <- row |> entries() |> Enum.drop(n) do
+            told = if e.target_uuid, do: e.metadata["notification_text"]
+            {e.action, e.actor_uuid, e.target_uuid, strip(told), Map.keys(e.metadata)}
+          end
+
+        a = fresh(row)
+        {a.status, a.completed_by_uuid, a.progress_pct, Enum.sort(lines)}
+      end
+    end
+
+    assert [{"done", by, 100, _} | _] = dialog = written.(false)
+    assert by == ctx.admin.uuid
+    assert written.(true) == dialog
+  end
+
+  # The fixtures number their projects.
+  defp strip(nil), do: nil
+  defp strip(text), do: String.replace(text, ~r/\d+/, "N")
+
+  defp remove!(project, user) do
+    {:ok, _} = Members.remove_member(project, user.uuid)
+    :ok
+  end
+
+  test "the task window sends its Done to the page", ctx do
+    row = step!(ctx.root, "first")
+
+    session = %{
+      "project_id" => ctx.root.uuid,
+      "id" => row.uuid,
+      "current_user_uuid" => ctx.admin.uuid,
+      "mode" => "emit",
+      "pubsub_topic" => "quick-#{uniq()}",
+      "frame_ref" => 1,
+      "step_intents" => "1"
+    }
+
+    {:ok, window, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
+    PubSub.subscribe(session["pubsub_topic"])
+    render_click(window, "step", %{"step" => "complete"})
+    uuid = row.uuid
+    assert_receive {:projects, :intent, %{event: "complete", uuid: ^uuid}}
+  end
+end

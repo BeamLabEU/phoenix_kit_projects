@@ -11881,3 +11881,38 @@ msgstr "Bereits erledigt von %{name}, %{time}"
 #, elixir-autogen, elixir-format
 msgid "Already done."
 msgstr "Bereits erledigt."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Done without questions, with Undo"
+msgstr "Erledigt ohne Rückfrage, mit Rückgängig"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} is marking this done."
+msgstr "%{name} markiert das gerade als erledigt."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "This task is being marked done."
+msgstr "Diese Aufgabe wird gerade als erledigt markiert."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done."
+msgstr "Erledigt."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done. Next: %{steps}"
+msgstr "Erledigt. Als Nächstes: %{steps}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "It is done already. Reopen it if that was a mistake."
+msgstr "Sie ist schon erledigt. Öffnen Sie sie wieder, falls das ein Versehen war."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done with a comment…"
+msgstr "Erledigt mit Kommentar…"

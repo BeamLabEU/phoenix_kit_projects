@@ -12,6 +12,8 @@ defmodule PhoenixKitProjects.PubSub do
     * `"projects:popup:<socket id>"` — a router-mounted project page's
       private host topic for the forms it opens as frames over itself
       (`topic_popup/1`); UI-intent verbs only, never content verbs
+    * `"projects:done:<user uuid>"` — one person's own held Dones
+      (`QuickDone`): held, taken back, written
 
   ## Events
 
@@ -56,6 +58,15 @@ defmodule PhoenixKitProjects.PubSub do
   @doc "Topic scoped to a single project."
   @spec topic_project(binary()) :: String.t()
   def topic_project(uuid), do: "projects:project:#{uuid}"
+
+  @doc "Topic of one person's held Dones (`PhoenixKitProjects.QuickDone`)."
+  @spec topic_done(binary()) :: String.t()
+  def topic_done(user_uuid), do: "projects:done:#{user_uuid}"
+
+  @doc "Says on `topic_done/1` what became of the person's Done of a task."
+  @spec broadcast_done(binary(), map()) :: :ok | {:error, term()}
+  def broadcast_done(user_uuid, payload) when is_binary(user_uuid) and is_map(payload),
+    do: send_msg(topic_done(user_uuid), {:projects, :quick_done, payload})
 
   @deferred :projects_pubsub_after_commit
 

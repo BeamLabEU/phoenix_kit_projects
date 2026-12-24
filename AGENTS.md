@@ -573,6 +573,7 @@ Messages are `{:projects, event_atom, payload_map}` tuples.
 | `projects:templates` | template-project mutations |
 | `projects:project:<uuid>` | one project (safe against cross-tenant fan-out — you need the uuid) |
 | `projects:popup:<socket id>` | one router-mounted project page's private frame topic; UI-intent verbs only, never content verbs |
+| `projects:done:<user uuid>` | one person's held Dones (`quick_done`, `QuickDone`): `:held`, `:undone`, `:written` with its outcome |
 
 `{:projects, :assignment_status_changed, %{uuid, project_uuid, from, to}}` goes
 to `projects:all` and the project's topic from every path that changes an
@@ -1942,6 +1943,18 @@ reference:
   nothing is released. Under `turn_passing` the turn passes all the same:
   the blocks behind the finished one are entered at once (no dialog lists
   them), and the waiting steps go on wherever no dialog holds them.
+- **Done without the dialog** (`quick_done`, opt-in, off in every archetype,
+  acts on the projects below): a Done is held for six seconds by `QuickDone`,
+  one supervised process of the application, and then written by
+  `ProjectShowLive.write_held_done/1` — the dialog confirmed untouched, run
+  with no page, everything judged again with the person's rights read afresh.
+  Never write it from the page or from `terminate/2`: the page may be gone or
+  be a nested embed. The dialog stays where only a person can answer
+  (`Handoffs.asks_someone?/2`: the turn does not pass and something would be
+  ready, here or in a project above that this Done finishes), for "Done with a
+  comment…" (`"ask" => "1"`) and in the typed list, which has no place for
+  "Undo". A new thing the dialog does by default belongs in
+  `confirm_next_up/4` / `after_done/3`, which both ways run.
 - **Task ⇄ sub-project in place** (`TaskConversion`): needs `:edit_tasks` +
   `:create_tasks` on the project the row sits in (an expanded sub-project's
   task is converted in ITS project), and, back to a task, `:edit_tasks` in

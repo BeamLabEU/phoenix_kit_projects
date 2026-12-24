@@ -798,6 +798,59 @@ defmodule PhoenixKitProjects.Handoffs do
     :exit, _ -> []
   end
 
+  @doc """
+  What a Done of `uuid` would open, in its own project and on: where it
+  closes the last open row, the project's row above closes with it and what
+  that row holds up is next (`subproject_auto`). One entry per project, the
+  task's own first: the row that closes there and `would_ready/2` of it.
+  """
+  @spec opens(binary(), binary()) :: [
+          %{project_uuid: binary(), closes: binary(), rows: [map()]}
+        ]
+  def opens(project_uuid, uuid), do: opens(project_uuid, uuid, 0)
+
+  defp opens(_project_uuid, _uuid, depth) when depth > @max_depth, do: []
+
+  defp opens(project_uuid, uuid, depth) do
+    here = %{project_uuid: project_uuid, closes: uuid, rows: would_ready(project_uuid, uuid)}
+
+    with true <- finishes?(project_uuid, uuid),
+         %Assignment{uuid: link_uuid, project_uuid: parent} <-
+           Projects.subproject_link(project_uuid),
+         true <- PhoenixKitProjects.Features.on?(parent, "subproject_auto") do
+      [here | opens(parent, link_uuid, depth + 1)]
+    else
+      _ -> [here]
+    end
+  end
+
+  # Whether a Done of `uuid` leaves nothing open in the project; one that is
+  # ongoing never finishes.
+  defp finishes?(project_uuid, uuid) do
+    shape = load(project_uuid)
+    closed = closed_with(project_uuid, uuid, shape)
+
+    all? =
+      Enum.all?(shape.rows, fn {row_uuid, row} -> row.status == "done" or row_uuid in closed end)
+
+    all? and
+      case Projects.get_project(project_uuid) do
+        %Project{} = project -> not Project.ongoing?(project)
+        _ -> false
+      end
+  end
+
+  @doc """
+  Whether a Done of `uuid` leaves something only a person can answer: a row
+  it makes ready in a project where the turn does not pass by itself.
+  """
+  @spec asks_someone?(binary(), binary()) :: boolean()
+  def asks_someone?(project_uuid, uuid) do
+    project_uuid
+    |> opens(uuid)
+    |> Enum.any?(&(&1.rows != [] and not passes?(&1.project_uuid)))
+  end
+
   @doc "The rows a Done of `uuid` closes: it, its subtasks, the parents that close with it."
   @spec closed_by(binary(), binary()) :: [binary()]
   def closed_by(project_uuid, uuid), do: closed_with(project_uuid, uuid, load(project_uuid))

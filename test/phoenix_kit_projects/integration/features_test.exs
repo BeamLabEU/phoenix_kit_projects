@@ -128,6 +128,7 @@ defmodule PhoenixKitProjects.Integration.FeaturesTest do
                  :billable,
                  :conditions,
                  :project_time,
+                 :quick_done,
                  :strict_order,
                  :turn_passing
                ]

@@ -107,6 +107,12 @@ defmodule PhoenixKitProjects.AssigneeFixtures do
     project
   end
 
+  @doc "Turns Done without the dialog (`quick_done`) on or off for `project`."
+  def quick!(project, on? \\ true) do
+    {:ok, project} = Features.set_flags(project, %{"quick_done" => on?})
+    project
+  end
+
   @doc "The whole tree of the moduledoc."
   def tree!(kind, opts \\ []) do
     PhoenixKitProjects.Extensions.Registry.refresh()
