@@ -1666,8 +1666,9 @@
         setTimeout(function () { card.classList.remove(cls); }, 1200);
       });
       // A drop the page refused (or a dialog now asks about): the card goes
-      // back where it was picked up. The server's columns did not change,
-      // so no patch would ever move it back. The column it came from
+      // back where it was picked up, or into the column it stands in by now
+      // (`column`: somebody moved it meanwhile). The server's columns did not
+      // change, so no patch would ever move it back. The column it came from
       // remembers the move and answers; the others ignore it.
       this.handleEvent("pkp-board:revert", function (payload) {
         var last = self.lastMove;
@@ -1676,6 +1677,17 @@
         var from = last.from;
         var item = last.item;
         if (!from || !from.isConnected || !item) return;
+        if (payload.column && payload.column !== from.dataset.boardStatus) {
+          var page = from.parentElement && from.parentElement.parentElement;
+          var now = page && Array.prototype.find.call(
+            page.querySelectorAll("[data-board-status]"),
+            function (n) { return n.dataset.boardStatus === payload.column; }
+          );
+          if (now) {
+            now.appendChild(item);
+            return;
+          }
+        }
         var siblings = Array.prototype.filter.call(
           from.querySelectorAll(".sortable-item"),
           function (n) { return n !== item && n.parentNode === from; }

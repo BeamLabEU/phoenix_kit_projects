@@ -6042,12 +6042,33 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       card_status(socket.assigns, row) == to or
         (not held? and row.status == to)
 
-  # A drop that did not land: the card goes back where it was picked up.
-  # The client moved it already, and the reload alone cannot undo that —
-  # the server's columns did not change, so there is no diff to patch the
-  # DOM with. `PkpBoard` puts the card back on this event.
-  defp revert_board_card(socket, uuid),
-    do: push_event(socket, "pkp-board:revert", %{uuid: uuid})
+  # A drop that did not land: the card goes back where it was picked up, or
+  # to the column it stands in by now. The client moved it already, and the
+  # reload alone cannot undo that — the server's columns did not change, so
+  # there is no diff to patch the DOM with. `PkpBoard` puts the card back on
+  # this event.
+  defp put_card_back(socket, uuid), do: socket |> load_assignments() |> push_card_back(uuid)
+
+  defp push_card_back(%{assigns: assigns} = socket, uuid) do
+    card = Enum.find(board_cards(assigns), &(&1.uuid == uuid))
+
+    push_event(socket, "pkp-board:revert", %{
+      uuid: uuid,
+      column: card && card_status(assigns, card)
+    })
+  end
+
+  # Whether a drag may do anything: the row is this page's, no Done of this
+  # person's is held on it, and it was picked up where it still stands.
+  defp card_drag(_socket, nil, _from), do: :gone
+
+  defp card_drag(%{assigns: assigns}, row, from) do
+    cond do
+      held_done?(assigns.held_done, row) -> :held_done
+      card_status(assigns, row) == from -> :ok
+      true -> :stale
+    end
+  end
 
   # The task a dialog of this page is asking about, if any: its card on
   # the board is marked as waiting for the answer.
@@ -6075,19 +6096,30 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # makes that corruption structurally impossible here rather than
   # something a future filter could re-enable.
   #
-  # `fromStatus` is ignored too — it is the client's account of where the
-  # card came from, and the server already knows.
+  # `fromStatus` is the column the card was picked up in. Where it stands
+  # now is the server's to say (`card_status/2`); the two differ when the row
+  # was moved while the card was in the hand, and then nothing is written.
   defp gated_handle_event(
          "board_move",
          %{"moved_id" => uuid, "status" => status} = params,
          socket
        )
        when status in ["waiting", "todo", "in_progress", "done"] do
-    case scoped_assignment(socket, uuid) do
-      nil ->
-        {:noreply, socket |> revert_board_card(uuid) |> load_assignments()}
+    assignment = scoped_assignment(socket, uuid)
 
-      assignment ->
+    case card_drag(socket, assignment, params["fromStatus"]) do
+      :gone ->
+        {:noreply, put_card_back(socket, uuid)}
+
+      :stale ->
+        {:noreply, socket} = stale_status(socket, uuid, status)
+        {:noreply, push_card_back(socket, uuid)}
+
+      :held_done ->
+        socket = if status == "done", do: socket, else: say_why_not(socket)
+        {:noreply, put_card_back(socket, uuid)}
+
+      :ok ->
         # Status first, through the very handlers the buttons use rather
         # than a naked `status` write: completing also sets progress to
         # 100, the actor and the timestamp; reopening clears all three.
@@ -6119,7 +6151,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
           # A dialog asks first; the card waits in its old column, marked.
           :pending ->
-            {:noreply, socket |> revert_board_card(uuid) |> load_assignments()}
+            {:noreply, put_card_back(socket, uuid)}
 
           # Said, not flashed green: nothing was written.
           :error ->
@@ -6127,9 +6159,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
             {:noreply,
              socket
-             |> revert_board_card(uuid)
              |> push_event("sortable:flash", %{uuid: uuid, status: "error"})
-             |> load_assignments()}
+             |> put_card_back(uuid)}
         end
     end
   end
@@ -6138,13 +6169,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # columns can only emit the three, so this is a forged event: reload so
   # the optimistic DOM move is undone.
   defp gated_handle_event("board_move", params, socket) do
-    socket =
-      case params do
-        %{"moved_id" => uuid} when is_binary(uuid) -> revert_board_card(socket, uuid)
-        _ -> socket
-      end
-
-    {:noreply, load_assignments(socket)}
+    case params do
+      %{"moved_id" => uuid} when is_binary(uuid) -> {:noreply, put_card_back(socket, uuid)}
+      _ -> {:noreply, load_assignments(socket)}
+    end
   end
 
   defp gated_handle_event("open_review", _params, socket) do
@@ -10128,7 +10156,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 id={"board-card-#{a.uuid}"}
                 class={[
                   "card bg-base-100 border border-base-200 shadow-sm overflow-hidden pkp-board-card",
-                  offers_moves?(@floor_moves, @movable, a) && "sortable-item cursor-grab",
+                  offers_moves?(@floor_moves, @movable, a) and not held_done?(@held_done, a) &&
+                    "sortable-item cursor-grab",
                   pending_uuid == a.uuid && "ring-2 ring-info opacity-60"
                 ]}
                 data-id={a.uuid}
@@ -10137,7 +10166,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 <div class="card-body p-3 gap-2" data-pkp-card-open>
                   <div class="flex items-start gap-2">
                     <.icon
-                      :if={offers_moves?(@floor_moves, @movable, a)}
+                      :if={offers_moves?(@floor_moves, @movable, a) and not held_done?(@held_done, a)}
                       name="hero-bars-2"
                       class="w-3.5 h-3.5 shrink-0 mt-0.5 text-base-content/30"
                     />

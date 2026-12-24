@@ -142,6 +142,7 @@ defmodule PhoenixKitProjects.Web.RefusalLiveTest do
       {:ok, view, _} = show(ctx)
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "in_progress",
         "ordered_ids" => [a.uuid]

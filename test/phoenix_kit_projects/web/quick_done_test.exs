@@ -163,7 +163,12 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
         "from" => "todo"
       })
 
-      render_hook(view, "board_move", %{"moved_id" => b.uuid, "status" => "done"})
+      render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
+        "moved_id" => b.uuid,
+        "status" => "done"
+      })
+
       assert_push_event(view, "pkp-board:revert", %{uuid: _})
       refute render(view) =~ "This task cannot move there."
 
@@ -764,7 +769,12 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       {:ok, view, _} = live(other, "/en/admin/projects/#{ctx.root.uuid}")
 
       for _ <- 1..2 do
-        render_hook(view, "board_move", %{"moved_id" => row.uuid, "status" => "done"})
+        render_hook(view, "board_move", %{
+          "fromStatus" => "todo",
+          "moved_id" => row.uuid,
+          "status" => "done"
+        })
+
         assert has_element?(view, "#flash-info", "Ada Admin is marking this done.")
         refute has_element?(view, "#flash-error")
       end

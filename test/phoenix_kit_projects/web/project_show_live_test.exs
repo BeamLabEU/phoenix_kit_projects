@@ -1393,6 +1393,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "in_progress",
         "ordered_ids" => [a.uuid]
@@ -1409,6 +1410,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "done",
         "ordered_ids" => [a.uuid]
@@ -1455,6 +1457,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "in_progress",
         "ordered_ids" => [a.uuid, o2.uuid]
@@ -1482,7 +1485,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
 
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
-      render_hook(view, "board_move", %{"moved_id" => a.uuid, "status" => "in_progress"})
+      render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
+        "moved_id" => a.uuid,
+        "status" => "in_progress"
+      })
 
       assert Projects.list_assignments(project.uuid) |> Enum.map(& &1.uuid) == before
       assert Projects.get_assignment(a.uuid).status == "in_progress"
@@ -1519,6 +1526,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
 
       # Same column, new order: a reorder and nothing else.
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => b.uuid,
         "status" => "todo",
         "ordered_ids" => [b.uuid, a.uuid]
@@ -1528,6 +1536,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
 
       # A real move still changes the status; the drop position is ignored.
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => b.uuid,
         "status" => "in_progress",
         "ordered_ids" => [b.uuid, a.uuid]
@@ -1541,6 +1550,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "archived",
         "ordered_ids" => [a.uuid]
@@ -1563,6 +1573,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => stranger.uuid,
         "status" => "done",
         "ordered_ids" => [stranger.uuid]

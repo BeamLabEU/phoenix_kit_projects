@@ -12,6 +12,7 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias PhoenixKitProjects.{Features, Members, Projects, QuickDone}
+  alias PhoenixKitProjects.Web.HeldDone
 
   setup %{conn: conn} do
     PhoenixKitProjects.Extensions.Registry.refresh()
@@ -67,12 +68,23 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
   defp card?(view, ctx, column, row),
     do: has_element?(view, "#board-column-#{column}-#{ctx.root.uuid} #board-card-#{row.uuid}")
 
-  defp drop(view, row, column, order \\ []) do
+  defp drop(view, row, column, order \\ []),
+    do: drop_from(view, row, column_of(view, row), column, order)
+
+  defp drop_from(view, row, from, column, order \\ []) do
     render_hook(view, "board_move", %{
+      "fromStatus" => from,
       "moved_id" => row.uuid,
       "status" => column,
       "ordered_ids" => Enum.map(order, & &1.uuid)
     })
+  end
+
+  # Dragged from the column the card stands in.
+  defp column_of(view, row) do
+    Enum.find(~w(waiting todo in_progress done), fn column ->
+      has_element?(view, "[data-board-status=#{column}] #board-card-#{row.uuid}")
+    end)
   end
 
   defp stored(row), do: Projects.get_assignment(row.uuid)
@@ -224,6 +236,114 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     assert {:ok, {:done, _}} = QuickDone.write_now(ctx.n1.uuid)
     assert card?(view, ctx, "done", ctx.n1)
     assert card?(view, ctx, "todo", ctx.n2)
+  end
+
+  test "a card with a held Done is not to be dragged", ctx do
+    ctx = plan!(ctx)
+    quick!(passing!(ctx.root))
+
+    for project <- [ctx.root, ctx.now],
+        do: {:ok, _} = Members.add_member(project, ctx.admin.uuid, role: "owner")
+
+    view = board(ctx)
+    drop(view, ctx.n1, "in_progress")
+    assert has_element?(view, "#board-card-#{ctx.n1.uuid}.sortable-item .hero-bars-2")
+    drop(view, ctx.n1, "done")
+    refute has_element?(view, "#board-card-#{ctx.n1.uuid}.sortable-item")
+    refute has_element?(view, "#board-card-#{ctx.n1.uuid} .hero-bars-2")
+
+    for column <- ~w(todo waiting done) do
+      drop(view, ctx.n1, column)
+      assert_push_event(view, "pkp-board:revert", %{column: "in_progress"})
+      assert stored(ctx.n1).status == "in_progress"
+      assert has_element?(view, "#board-held-#{ctx.n1.uuid}")
+    end
+
+    assert {:ok, {:done, _}} = QuickDone.write_now(ctx.n1.uuid)
+  end
+
+  test "a drag begun before the step was done does not undo it", ctx do
+    ctx = plan!(ctx)
+    view = board(ctx)
+    {:ok, _} = Projects.complete_assignment(stored(ctx.n1), ctx.admin.uuid)
+    assert card?(view, ctx, "done", ctx.n1)
+    before = stored(ctx.n1)
+
+    html = drop_from(view, ctx.n1, "todo", "in_progress")
+
+    assert stored(ctx.n1) == before
+    assert html =~ HeldDone.changed_text()
+    # Back to where it stands now, not to where it was picked up.
+    assert_push_event(view, "pkp-board:revert", %{column: "done"})
+    assert card?(view, ctx, "done", ctx.n1)
+
+    # Out of the column it does stand in: reopened, as before.
+    drop_from(view, ctx.n1, "done", "todo")
+    assert stored(ctx.n1).status == "todo"
+  end
+
+  test "a drop that does not say where from, or says nonsense, stores nothing", ctx do
+    ctx = plan!(ctx)
+    view = board(ctx)
+    before = stored(ctx.n1)
+
+    for from <- [nil, "", "archived", "done", ["todo"], %{"a" => "todo"}] do
+      drop_from(view, ctx.n1, from, "in_progress", [ctx.n1])
+      assert_push_event(view, "pkp-board:revert", %{column: "todo"})
+    end
+
+    render_hook(view, "board_move", %{"moved_id" => ctx.n1.uuid, "status" => "in_progress"})
+    assert stored(ctx.n1) == before
+  end
+
+  test "a step held since the page was read goes back to Waiting, where it now stands", ctx do
+    ctx = plan!(ctx)
+    other = step!(ctx.now, "other")
+    view = board(ctx)
+    assert card?(view, ctx, "todo", other)
+    # Written past the page: it still draws the step as one to start.
+    {:ok, _} = Projects.add_dependency(other.uuid, ctx.n1.uuid)
+
+    html = drop_from(view, other, "todo", "in_progress")
+    assert stored(other).status == "todo"
+    assert html =~ "n1"
+    assert_push_event(view, "pkp-board:revert", %{column: "waiting"})
+  end
+
+  test "the count of its subtasks is on a step's card", ctx do
+    ctx = plan!(ctx)
+    sub = subtask!(ctx.n1, "part")
+    subtask!(ctx.n1, "another part")
+    {:ok, _} = Projects.complete_assignment(sub, ctx.admin.uuid)
+    view = board(ctx)
+    assert has_element?(view, "#board-card-#{ctx.n1.uuid} [title='Subtasks done']", "1/2")
+    refute has_element?(view, "#board-card-#{sub.uuid}")
+  end
+
+  test "an owner of the project with no right on the block moves their step, not its order",
+       ctx do
+    ctx = plan!(ctx)
+    flag!(ctx.root)
+    {:ok, _} = Members.add_member(ctx.root, ctx.worker.user.uuid, role: "owner")
+    mine = step!(ctx.now, "mine")
+    {:ok, _} = Projects.update_assignment_form(mine, %{"assignees" => [ctx.worker.key]})
+    ctx = %{ctx | conn: put_test_scope(ctx.conn, worker_scope(ctx.worker.user))}
+    view = board(ctx)
+    order = fn project -> Enum.map(Projects.list_assignments(project.uuid), & &1.uuid) end
+    before = order.(ctx.now)
+
+    drop(view, mine, "todo", [mine, ctx.n1])
+    assert order.(ctx.now) == before
+
+    drop(view, mine, "in_progress", [mine, ctx.n1])
+    assert stored(mine).status == "in_progress"
+    assert order.(ctx.now) == before
+
+    # The project's own rows are theirs to order.
+    drop(view, ctx.last, "waiting", [ctx.last, ctx.later_link])
+
+    assert Enum.find_index(order.(ctx.root), &(&1 == ctx.last.uuid)) <
+             Enum.find_index(order.(ctx.root), &(&1 == ctx.later_link.uuid))
   end
 
   test "whose task it is may drag it, and nobody else's", ctx do

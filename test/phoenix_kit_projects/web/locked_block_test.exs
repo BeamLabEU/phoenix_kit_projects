@@ -89,8 +89,16 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
       render_hook(lv, "board_move", %{
         "moved_id" => link.uuid,
         "status" => column,
+        "fromStatus" => column_of(lv, link),
         "ordered_ids" => Enum.map(order, & &1.uuid)
       })
+
+  # Dragged from the column the card stands in.
+  defp column_of(lv, row) do
+    Enum.find(~w(waiting todo in_progress done), fn column ->
+      has_element?(lv, "[data-board-status=#{column}] #board-card-#{row.uuid}")
+    end)
+  end
 
   defp board(ctx) do
     lv = page(ctx)

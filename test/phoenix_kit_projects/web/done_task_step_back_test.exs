@@ -94,13 +94,21 @@ defmodule PhoenixKitProjects.Web.DoneTaskStepBackTest do
   end
 
   test "a board drag asks nothing", %{view: view, a: a} do
-    render_click(view, "board_move", %{"moved_id" => a.uuid, "status" => "waiting"})
+    render_click(view, "board_move", %{
+      "fromStatus" => "done",
+      "moved_id" => a.uuid,
+      "status" => "waiting"
+    })
 
     assert status(a) == "waiting"
   end
 
   test "a task not done is moved at once", %{view: view, a: a} do
-    render_click(view, "board_move", %{"moved_id" => a.uuid, "status" => "todo"})
+    render_click(view, "board_move", %{
+      "fromStatus" => "done",
+      "moved_id" => a.uuid,
+      "status" => "todo"
+    })
 
     html =
       render_click(view, "set_status", %{
