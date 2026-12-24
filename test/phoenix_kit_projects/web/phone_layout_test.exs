@@ -9,7 +9,7 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias PhoenixKitProjects.{Features, Members, Projects}
-  alias PhoenixKitProjects.Web.{AssignmentViewLive, ProjectShowLive}
+  alias PhoenixKitProjects.Web.{AssignmentViewLive, OverviewLive, ProjectShowLive}
 
   setup %{conn: conn} do
     PhoenixKitProjects.Extensions.Registry.refresh()
@@ -112,6 +112,24 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
     menu = "#project-header-menu-#{root.uuid}-content .sm\\:hidden"
     assert has_element?(view, ~s(#{menu} a[href="https://example.com/order/1"]), "The order")
     assert has_element?(view, "#{menu} [phx-click=open_log_time]", "Log time")
+  end
+
+  # A site may lay the page in a flex item that grows with what is in it.
+  test "a page a member opens gives its place no width of its own on a phone", ctx do
+    shared = %{"current_user_uuid" => ctx.admin.uuid}
+
+    roots = [
+      {ProjectShowLive, %{"id" => ctx.root.uuid}},
+      {AssignmentViewLive, %{"project_id" => ctx.root.uuid, "id" => ctx.a.uuid}},
+      {OverviewLive, %{}}
+    ]
+
+    for {lv, session} <- roots do
+      session = Map.merge(shared, Map.put(session, "wrapper_class", "host-class w-full"))
+      {:ok, view, _} = live_isolated(ctx.conn, lv, session: session)
+      assert [class] = classes(view, ".host-class")
+      assert {lv, "max-sm:w-0" in class, "max-sm:min-w-full" in class} == {lv, true, true}
+    end
   end
 
   test "tabs and views are one line that scrolls sideways", ctx do

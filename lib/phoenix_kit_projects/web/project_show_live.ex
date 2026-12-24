@@ -8702,7 +8702,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     ~H"""
     <div
       id={"project-page-#{@project.uuid}"}
-      class={@wrapper_class}
+      class={[@wrapper_class, WebHelpers.phone_width()]}
       phx-hook="PkpTabStay"
       data-tab={@active_tab}
     >

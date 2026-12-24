@@ -789,7 +789,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     assigns = assign(assigns, :lang, L10n.current_content_lang())
 
     ~H"""
-    <div class={@wrapper_class} id={"task-view-#{@assignment.uuid}"}>
+    <div class={[@wrapper_class, WebHelpers.phone_width()]} id={"task-view-#{@assignment.uuid}"}>
       <%!-- Header: where it sits, what it is, where it stands, what next. --%>
       <header class="flex flex-col gap-1.5">
         <%!-- One row, as every popup's: back, the ref pill, the name and the

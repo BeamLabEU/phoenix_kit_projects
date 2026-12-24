@@ -662,7 +662,7 @@ defmodule PhoenixKitProjects.Web.OverviewLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class={@wrapper_class}>
+    <div class={[@wrapper_class, WebHelpers.phone_width()]}>
       <%!-- No page header: the client screens are short, the sidebar already
            says where you are, and creation lives on the list pages + the
            empty-state CTAs — the dashboard starts with the data. The stat

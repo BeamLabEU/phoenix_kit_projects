@@ -1269,6 +1269,14 @@ defmodule PhoenixKitProjects.Web.Helpers do
     end
   end
 
+  @doc """
+  For the root of a page a host may lay in a flex item: on a phone what is in
+  the page (a strip of tabs that does not wrap) must not widen the item past the
+  screen. The page takes the width it is given and asks for none.
+  """
+  @spec phone_width() :: String.t()
+  def phone_width, do: "max-sm:w-0 max-sm:min-w-full"
+
   @doc "The session of a window opened from this one: the same page runs its steps."
   @spec with_step_intents(map(), Phoenix.LiveView.Socket.t()) :: map()
   def with_step_intents(session, %{assigns: assigns}) do
