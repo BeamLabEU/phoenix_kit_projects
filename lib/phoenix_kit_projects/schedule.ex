@@ -96,6 +96,11 @@ defmodule PhoenixKitProjects.Schedule do
         }
   def in_routes(projects, opts \\ []) do
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+    for {uuid, %{} = plan} <- plans(projects, now), into: %{}, do: {uuid, plan}
+  end
+
+  # `in_routes/2` with nil for one that holds no estimate.
+  defp plans(projects, now) do
     open = for p <- projects, p.started_at, is_nil(p.completed_at), do: p
     routes = open |> Enum.map(& &1.uuid) |> Order.routes()
     in_routes = Enum.filter(open, &routes[&1.uuid])
@@ -107,28 +112,34 @@ defmodule PhoenixKitProjects.Schedule do
 
     for project <- in_routes,
         line = routes[project.uuid],
-        route = ScheduleLayout.route(project, line, trees, now),
-        Enum.any?(route.steps, &(&1.amount.hours > 0)),
         into: %{} do
-      late? = not Enum.any?(line, &ended?/1) and late_by(route.steps, now).hours > 0
+      route = ScheduleLayout.route(project, line, trees, now)
 
-      {project.uuid, %{planned_end: route.planned_end, projected_end: route.ends, late?: late?}}
+      {project.uuid,
+       if(Enum.any?(route.steps, &(&1.amount.hours > 0)), do: plan(route, line, now))}
     end
+  end
+
+  defp plan(route, line, now) do
+    late? = not Enum.any?(line, &ended?/1) and late_by(route.steps, now).hours > 0
+    %{planned_end: route.planned_end, projected_end: route.ends, late?: late?}
   end
 
   @doc """
   Summaries of running projects (`Projects.project_summaries/1`,
   `Projects.project_tree_summaries/1`), those of a route with the `planned_end`
-  its plan gives and `:late?`, as `in_routes/2` has them. The others go by their
+  its plan gives and `:late?`, as `in_routes/2` has them. A route that holds no
+  estimate has no mark on its page, so it is not `:late?`. The others go by their
   own start and hours and come back as they were, without `:late?`.
   """
   @spec with_routes([map()], DateTime.t()) :: [map()]
   def with_routes(summaries, now) do
-    routes = summaries |> Enum.map(& &1.project) |> in_routes(now: now)
+    plans = summaries |> Enum.map(& &1.project) |> plans(now)
 
     for %{project: %{uuid: uuid}} = summary <- summaries do
-      case routes do
-        %{^uuid => route} -> Map.merge(summary, Map.take(route, [:planned_end, :late?]))
+      case plans do
+        %{^uuid => nil} -> Map.put(summary, :late?, false)
+        %{^uuid => plan} -> Map.merge(summary, Map.take(plan, [:planned_end, :late?]))
         _ -> summary
       end
     end

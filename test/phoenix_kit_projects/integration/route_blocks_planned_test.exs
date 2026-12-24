@@ -244,6 +244,29 @@ defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
     end
   end
 
+  test "a route with no estimates is never late, as on its page; another project is after 14 days",
+       ctx do
+    [route, plain] =
+      for strict <- [true, false] do
+        project = fixture_project(%{"start_mode" => "immediate"})
+        {:ok, project} = Features.set_flags(project, %{"strict_order" => strict})
+        {:ok, project} = Projects.start_project(project, ago(20))
+        task!(project, "no estimate")
+        project
+      end
+
+    assert Schedule.of(route, Projects.list_assignments(route.uuid)) == nil
+    places = late_in(ctx.conn, [route, plain])
+
+    # The deadlines widget lists only what has a planned end.
+    assert places.deadlines == []
+
+    for place <- [:running, :overview],
+        do: assert({place, places[place]} == {place, [plain.name]})
+
+    refute route.name in places.calendar
+  end
+
   test "the running projects are judged with the same number of reads, one route or four" do
     routes = for _ <- 1..4, do: route!(ago(5)).root
     now = DateTime.utc_now()
