@@ -12,7 +12,8 @@ defmodule PhoenixKitProjects.Web.LocalizedProjectNamesTest do
   alias PhoenixKit.Modules.Languages
   alias PhoenixKitProjects.{DashboardWidgets, Extensions, Hours, Ledger, Portal, Projects}
   alias PhoenixKitProjects.Hours.Report
-  alias PhoenixKitProjects.Web.PortalHeaders
+  alias PhoenixKitProjects.Schemas.ApiKey
+  alias PhoenixKitProjects.Web.{ApiKeysFilters, PortalHeaders}
 
   setup %{conn: conn} do
     {:ok, _} = Languages.enable_system()
@@ -61,6 +62,15 @@ defmodule PhoenixKitProjects.Web.LocalizedProjectNamesTest do
     path = "/en/admin/projects/#{project.uuid}/assignments/new"
     {:ok, view, _} = conn |> with_request_locale("et") |> live(path)
     assert has_element?(view, ~s|a[title="Köök"][aria-label="Köök"]|)
+  end
+
+  test "the project filter of the API keys", %{project: project} do
+    other = named!("Hall", "Esik")
+    grants = Enum.map([project, other], &%{project_uuid: &1.uuid})
+    projects = Projects.get_projects([project.uuid, other.uuid])
+
+    assert %{project: [{"Esik", _}, {"Köök", _}]} =
+             ApiKeysFilters.options([%{key: %ApiKey{}, grants: grants}], projects: projects)
   end
 
   test "the hours: the summary, the text and the CSV", %{project: project} do

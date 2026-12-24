@@ -448,6 +448,8 @@ defmodule PhoenixKitProjects.Portal do
 
   def comment_attribution(_portal, _project, _viewer), do: nil
 
+  # The stored name, not the writer's language: the label is kept with the
+  # comment and read by everybody.
   defp project_label(%{name: name}) when is_binary(name) and name != "", do: name
   defp project_label(_), do: nil
 
