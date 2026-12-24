@@ -1264,7 +1264,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       # Nothing renders between the page wrapper and the URL mirror that
       # opens the tab area: no empty header box.
       [_, before_tabs] =
-        Regex.run(~r/<div class="flex flex-col w-full[^"]*">(.*?)<div\s+id="project-url-/s, html)
+        Regex.run(~r/<div id="project-page-[^>]*>(.*?)<div\s+id="project-url-/s, html)
 
       assert String.trim(before_tabs) == "", "unexpected header markup: #{before_tabs}"
     end

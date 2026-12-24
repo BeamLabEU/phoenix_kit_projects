@@ -31,6 +31,8 @@
  * PkpTabScroll: the one scroll area under a tab strip, back to its top
  * only when the open tab changes.
  *
+ * PkpTabStay: on a phone, a shorter tab does not move the strip.
+ *
  * PkpDrawerUrl / PkpUrlMirror: the task open in a drawer in the page's
  * address (`?task=`), and the project page's tab address keeping it.
  *
@@ -1263,6 +1265,8 @@
     // While no arrows show, a top-level card reaches over the gutter they
     // use (its contents stay put); `apply` draws it back while they show.
     ".pkp-links-gutter .pkp-row-card{margin-left:-2rem;padding-left:2rem;transition:margin-left .15s ease,padding-left .15s ease}",
+    // A phone has no width for a gutter: it is there only while a chain is traced.
+    "@media (max-width:639.98px){.pkp-links-gutter{padding-left:0}.pkp-links-gutter .pkp-row-card{margin-left:0;padding-left:0}}",
     ".pkp-links-gutter.sortable-dragging .pkp-row-card,.pkp-links-gutter .sortable-ghost .pkp-row-card{transition:none}",
     "@media (prefers-reduced-motion:reduce){[data-pkp-card],.pkp-links-gutter .pkp-row-card{transition:none}}"
   ].join("\n");
@@ -1478,6 +1482,7 @@
       rules.push(scope + "[data-pkp-card]{opacity:.4}");
       // The cards give the gutter back to the arrows.
       rules.push(scope + ".pkp-row-card{margin-left:0;padding-left:0}");
+      rules.push("@media (max-width:639.98px){" + scope.trim() + "{padding-left:2rem}}");
       rules.push(card(src) + "{opacity:1;box-shadow:inset 0 0 0 1px color-mix(in oklab,currentColor 28%,transparent)}");
       Object.keys(b1).forEach(function (id) { mark(id, LK_BEFORE, true, labels.before, LK_BEFORE); });
       Object.keys(a1).forEach(function (id) { if (!b1[id]) mark(id, LK_AFTER, true, labels.after, LK_AFTER_TEXT); });
@@ -1763,9 +1768,13 @@
   //     element itself, sized from where it starts to the window's bottom,
   //     so the page around it has nothing to scroll and the strip above it
   //     stays where it is. Too far down the page to be worth it (an embed
-  //     under a host's own content): left at its own height.
+  //     under a host's own content): left at its own height. On a phone
+  //     too: there the whole page scrolls (`PkpTabStay`).
   var FILL_MIN_PX = 320;
   var FILL_GAP_PX = 16;
+  var PHONE_PX = 640;
+
+  function onPhone() { return window.innerWidth < PHONE_PX; }
 
   var TabScroll = {
     mounted: function () {
@@ -1810,9 +1819,35 @@
       // A tab that is not open has no place to measure from (the project
       // page's other tabs carry this hook too): sized when it shows.
       if (this.el.offsetParent === null) return;
+      if (onPhone()) { this.el.style.height = ""; return; }
       var top = this.el.getBoundingClientRect().top + window.scrollY;
       var height = window.innerHeight - top - FILL_GAP_PX;
       this.el.style.height = height < FILL_MIN_PX ? "" : height + "px";
+    }
+  };
+
+  // PkpTabStay: on a phone the whole page scrolls, so a tab shorter than the
+  // one before it would let the browser pull the page down, and the strip
+  // would jump away from the finger that pressed it. The page's root keeps
+  // the height it needs for the strip to stay, until the next tab
+  // (`data-tab`, the open one).
+  var TabStay = {
+    mounted: function () {
+      this.tab = this.el.dataset.tab;
+      this.hold = 0;
+    },
+    beforeUpdate: function () { this.top = this.el.getBoundingClientRect().top; },
+    updated: function () {
+      var same = this.el.dataset.tab === this.tab;
+      this.tab = this.el.dataset.tab;
+      if (!onPhone() || (same && !this.hold)) { this.hold = 0; return; }
+
+      var now = this.el.getBoundingClientRect();
+      var moved = now.top - this.top;
+      if (!same) this.hold = moved > 0 ? now.height + moved : 0;
+      if (!this.hold) return;
+      this.el.style.minHeight = this.hold + "px";
+      if (moved > 0) window.scrollBy(0, moved);
     }
   };
 
@@ -3234,6 +3269,7 @@
     PkpBoard: Board,
     PkpListDrag: ListDrag,
     PkpTabScroll: TabScroll,
+    PkpTabStay: TabStay,
     PkpDrawerUrl: DrawerUrl,
     PkpUrlMirror: UrlMirror,
     PkpCalendarWorkday: CalendarWorkday,

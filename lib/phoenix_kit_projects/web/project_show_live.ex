@@ -8356,7 +8356,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class={@wrapper_class}>
+    <div
+      id={"project-page-#{@project.uuid}"}
+      class={@wrapper_class}
+      phx-hook="PkpTabStay"
+      data-tab={@active_tab}
+    >
       <%!-- Header. The standalone admin page drops the back-link + h1 row —
            the site breadcrumb carries "Templates|Projects / <name>" (and the
            way back) and, beside it, the status picker + ⋮ (`page_toolbar`).
@@ -8375,7 +8380,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <div
         :if={not @router_mounted? and Phoenix.Flash.get(@flash, :error)}
         id={"project-flash-#{@project.uuid}"}
-        class="alert alert-error text-sm cursor-pointer sticky top-2 z-30"
+        class="alert alert-error text-sm cursor-pointer sticky top-2 max-sm:top-18 z-30"
         phx-click="lv:clear-flash"
         phx-value-key="error"
         role="alert"
@@ -8385,7 +8390,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <div
         :if={not @router_mounted? and @said != nil and Phoenix.Flash.get(@flash, :info) == @said}
         id={"project-said-#{@project.uuid}"}
-        class="alert alert-info text-sm cursor-pointer sticky top-2 z-30 [overflow-wrap:anywhere]"
+        class="alert alert-info text-sm cursor-pointer sticky top-2 max-sm:top-18 z-30 [overflow-wrap:anywhere]"
         phx-click="lv:clear-flash"
         phx-value-key="info"
         role="status"
@@ -8991,15 +8996,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       ></div>
       </div>
 
-      <%!-- A Done held where this view draws no row for it. --%>
+      <%!-- A Done held where this view draws no row for it. In sight wherever
+           a phone's page is scrolled: it is there for a few seconds. --%>
       <div
-        :for={a <- held_elsewhere(assigns)}
-        id={"held-elsewhere-#{a.uuid}"}
-        class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200 px-3 py-2 mb-2 text-sm min-w-0"
-      >
-        <span class="min-w-0 [overflow-wrap:anywhere]">{Assignment.label(a, L10n.current_content_lang())}</span>
-        <.held_done a={a} id={"strip-held-#{a.uuid}"} />
-      </div>
+        id={"held-strips-#{@project.uuid}"}
+        class="empty:hidden flex flex-col gap-2 mb-2 max-sm:sticky max-sm:top-18 max-sm:z-20"
+      ><div
+          :for={a <- held_elsewhere(assigns)}
+          id={"held-elsewhere-#{a.uuid}"}
+          class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200 px-3 py-2 text-sm min-w-0"
+        >
+          <span class="min-w-0 [overflow-wrap:anywhere]">{Assignment.label(a, L10n.current_content_lang())}</span>
+          <.held_done a={a} id={"strip-held-#{a.uuid}"} />
+        </div></div>
 
       <%!-- Tabs never jump (the panel, 2026-10-31): the views are ONE
            scroll area under their strip, filling the window from where it
@@ -9010,7 +9019,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         phx-hook="PkpTabScroll"
         data-pkp-fill
         data-active={@active_tab}
-        class="min-h-0 overflow-y-auto overscroll-contain"
+        class="min-h-0 sm:overflow-y-auto sm:overscroll-contain"
       >
       <%!-- List tab. The list keeps a readable width (the boss, 2026-11-18:
            on a wide screen the title sat at one edge and its buttons at the
@@ -10094,7 +10103,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           :if={MapSet.member?(@ext_mounted, tab.id)}
           id={"project-ext-pane-#{tab.id}-#{@project.uuid}"}
           phx-hook="PkpTabScroll" data-pkp-fill data-active="1"
-          class={["min-h-0 overflow-y-auto overscroll-contain", @active_tab != tab.id && "hidden"]}
+          class={["min-h-0 sm:overflow-y-auto sm:overscroll-contain", @active_tab != tab.id && "hidden"]}
         >
           {live_render(@socket, tab.lv,
             id: "ext-tab-#{tab.id}-#{@project.uuid}",
@@ -10126,7 +10135,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         :if={@project_thread?}
         id={"project-comments-pane-#{@project.uuid}"}
         phx-hook="PkpTabScroll" data-pkp-fill data-active="1"
-        class={["min-h-0 overflow-y-auto overscroll-contain", top_tab != :comments && "hidden"]}
+        class={["min-h-0 sm:overflow-y-auto sm:overscroll-contain", top_tab != :comments && "hidden"]}
       >
         <%= if @project_thread? and top_tab == :comments and comments_available?() do %>
           <.live_component
@@ -10149,7 +10158,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         :if={@all_comments?}
         id={"project-all-comments-#{@project.uuid}"}
         phx-hook="PkpTabScroll" data-pkp-fill data-active="1"
-        class={["min-h-0 overflow-y-auto overscroll-contain", top_tab != :all_comments && "hidden"]}
+        class={["min-h-0 sm:overflow-y-auto sm:overscroll-contain", top_tab != :all_comments && "hidden"]}
       >
         <form
           id={"all-comments-filter-#{@project.uuid}"}
@@ -10217,7 +10226,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         :if={not @is_template and @fx.tasks}
         id={"project-history-pane-#{@project.uuid}"}
         phx-hook="PkpTabScroll" data-pkp-fill data-active="1"
-        class={["min-h-0 overflow-y-auto overscroll-contain", top_tab != :history && "hidden"]}
+        class={["min-h-0 sm:overflow-y-auto sm:overscroll-contain", top_tab != :history && "hidden"]}
       >
         <%= if @history_mounted? do %>
           {live_render(@socket, PhoenixKitProjects.Web.ProjectHistoryLive,
