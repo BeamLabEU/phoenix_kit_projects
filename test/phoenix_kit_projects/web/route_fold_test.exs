@@ -1,8 +1,8 @@
 defmodule PhoenixKitProjects.Web.RouteFoldTest do
   @moduledoc """
   A route project opens with the block in work unfolded. While the page is open
-  it folds nothing by itself, and unfolds a block only when the one in work has
-  ended (or the project starts). A done block is one line: its name, "done", the
+  it folds nothing by itself, and unfolds a block only when one in work above it
+  has ended (or the project starts). A done block is one line: its name, "done", the
   day.
 
       root    done_one: d      now_one: n1, n2      later: l      (one after another)
@@ -186,6 +186,41 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
 
     finish_now!(ctx)
     assert open?(view, ctx.l)
+  end
+
+  # The later block is in work and ends; the one above it has not begun.
+  defp later_goes!(ctx) do
+    start!(ctx.l)
+    Projects.recompute_project_completion(ctx.later.uuid)
+    view = page(ctx)
+    assert open?(view, ctx.l)
+    refute open?(view, ctx.n1)
+    view
+  end
+
+  test "a block above the one that ended stays folded: nothing opens above what is read", ctx do
+    ctx = plan!(ctx, chain: false)
+    view = later_goes!(ctx)
+    {:ok, _} = Projects.complete_assignment(Projects.get_assignment(ctx.l.uuid), nil)
+    Projects.recompute_project_completion(ctx.later.uuid)
+
+    assert has_element?(view, "#task-#{dom(view, ctx.later_link)} [data-block-done]")
+    refute open?(view, ctx.n1)
+    assert open?(page(ctx), ctx.n1)
+  end
+
+  test "nor above one that was taken out of the project; below it the next one unfolds", ctx do
+    above = plan!(ctx, chain: false)
+    view = later_goes!(above)
+    {:ok, _} = Projects.delete_assignment(Projects.get_assignment(above.later_link.uuid))
+    refute has_element?(view, "#task-#{dom(view, above.later_link)}")
+    refute open?(view, above.n1)
+
+    below = plan!(ctx, chain: false)
+    view = page(below)
+    assert open?(view, below.n1)
+    {:ok, _} = Projects.delete_assignment(Projects.get_assignment(below.now_link.uuid))
+    assert open?(view, below.l)
   end
 
   test "a project started while its page is open unfolds like one opened then", ctx do

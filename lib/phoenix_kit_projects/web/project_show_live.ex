@@ -4843,20 +4843,36 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       socket.assigns
 
     open =
-      if turn_came?(before, blocks),
-        do: running |> MapSet.difference(by_hand) |> MapSet.union(open),
-        else: open
+      running
+      |> MapSet.difference(kept_folded(before, blocks, socket.assigns.assignments))
+      |> MapSet.difference(by_hand)
+      |> MapSet.union(open)
 
     assign(socket, page_order: order, running_blocks: running, expanded_subprojects: open)
   end
 
-  # Whether the running blocks are to unfold: as the page opens, as the project
-  # starts, and when one that was running has ended. Not when another begins
-  # beside it: nothing opens above what somebody is reading. A block that has
-  # ended stays as it is.
-  defp turn_came?(before, blocks) do
+  # The blocks that do not unfold now, though running. None as the page opens
+  # and as the project starts; when one that was running has ended or is gone,
+  # those above its place in the rows the page showed (`shown`); else all, so
+  # not when another begins beside it. Nothing opens above what somebody is
+  # reading. A block that has ended stays as it is.
+  defp kept_folded(before, blocks, shown) do
     going = for %{uuid: uuid, status: status} <- blocks, status != "done", do: uuid
-    MapSet.size(before) == 0 or not MapSet.subset?(before, MapSet.new(going))
+    ended = MapSet.difference(before, MapSet.new(going))
+
+    cond do
+      MapSet.size(before) == 0 ->
+        MapSet.new()
+
+      MapSet.size(ended) == 0 ->
+        MapSet.new(going)
+
+      true ->
+        shown
+        |> Enum.reverse()
+        |> Enum.drop_while(&(not MapSet.member?(ended, &1.uuid)))
+        |> MapSet.new(& &1.uuid)
+    end
   end
 
   defp held_blocks(project_uuid, blocks) do
