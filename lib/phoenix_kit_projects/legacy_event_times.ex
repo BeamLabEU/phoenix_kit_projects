@@ -71,6 +71,16 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
   @spec plan(keyword()) :: {:ok, map()} | {:error, String.t()}
   def plan(opts) do
     with {:ok, tz, before, except} <- options(opts) do
+      # A forced run spares what the recorded run moved or spared: so does its preview.
+      except =
+        case {Keyword.get(opts, :force, false), last_run()} do
+          {true, %{} = record} ->
+            except ++ recorded(record, "uuids") ++ recorded(record, "except")
+
+          _ ->
+            except
+        end
+
       candidates = candidates(before, except)
       {:ok, plan_for(candidates, tz, before, except)}
     end
@@ -187,6 +197,10 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
 
       DateTime.compare(before, DateTime.utc_now()) == :gt ->
         {:error, "--before is in the future; it is the moment the fix went live on this site"}
+
+      # A typo, or two uuids glued into one, would spare nothing and move both.
+      (bad = Enum.find(except, &(Ecto.UUID.cast(&1) == :error))) != nil ->
+        {:error, "--except takes event uuids, separated by commas: #{inspect(bad)} is not one"}
 
       true ->
         {:ok, tz, before, except}

@@ -136,5 +136,5 @@ defmodule Mix.Tasks.PhoenixKitProjects.ShiftLegacyEventTimes do
     end
   end
 
-  defp split(csv), do: csv |> String.split(",", trim: true) |> Enum.map(&String.trim/1)
+  defp split(csv), do: String.split(csv, ~r/[\s,]+/, trim: true)
 end

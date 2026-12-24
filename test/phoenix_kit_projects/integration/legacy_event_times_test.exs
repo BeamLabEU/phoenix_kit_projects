@@ -126,7 +126,11 @@ defmodule PhoenixKitProjects.Integration.LegacyEventTimesTest do
 
     assert Repo.get!(ProjectEvent, e.uuid).starts_at == ~U[2026-08-10 14:00:00Z]
 
-    # A forced run later, the exception not repeated: still spared.
+    # A forced run later, the exception not repeated: still spared, and its
+    # preview says so.
+    assert {:ok, %{move: []}} =
+             LegacyEventTimes.plan(tz: "Europe/Tallinn", before: @before, force: true)
+
     assert {:ok, %{moved: 0}} =
              LegacyEventTimes.apply_shift(tz: "Europe/Tallinn", before: @before, force: true)
 
@@ -153,6 +157,13 @@ defmodule PhoenixKitProjects.Integration.LegacyEventTimesTest do
 
   test "refuses options it cannot use" do
     assert {:error, _} = LegacyEventTimes.plan(tz: "Mars/Olympus", before: @before)
+
+    # Two uuids in one value (`--except "A B"`) are no uuid: nothing would be spared.
+    two = Ecto.UUID.generate() <> " " <> Ecto.UUID.generate()
+
+    assert {:error, "--except takes event uuids" <> _} =
+             LegacyEventTimes.plan(tz: "Europe/Tallinn", before: @before, except: [two])
+
     assert {:error, _} = LegacyEventTimes.plan(tz: "Europe/Tallinn", before: nil)
 
     assert {:error, _} =
