@@ -640,11 +640,17 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
+  # The blocks whose steps the page holds: the ones open in the list, and the
+  # running ones, whose steps are the board's cards however the list is folded.
+  defp loaded_blocks(%{expanded_subprojects: open, running_blocks: running, fx: fx}),
+    do: if(fx[:view_board], do: MapSet.union(open, running), else: open)
+
   # While a block is open the page listens on its own topic: a rename, a
   # deadline or an assignee changed there (its own page, the API) reaches
   # only that topic, and the inset stayed stale.
   defp hear_blocks(socket) do
-    %{assignments: rows, expanded_subprojects: open, heard_blocks: heard} = socket.assigns
+    %{assignments: rows, heard_blocks: heard} = socket.assigns
+    open = loaded_blocks(socket.assigns)
 
     if connected?(socket) do
       now =
@@ -1192,7 +1198,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     project_uuid = socket.assigns.project.uuid
     assignments = Projects.list_assignments(project_uuid)
     socket = load_blocks(socket, assignments)
-    expanded = socket.assigns.expanded_subprojects
+    expanded = loaded_blocks(socket.assigns)
 
     expanded_subs =
       Enum.filter(
@@ -1434,6 +1440,27 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # they appeared in NO column and vanished without a word.
   defp board_orphans(assignments),
     do: Enum.count(assignments, &(&1.status not in ["waiting", "todo", "in_progress", "done"]))
+
+  # The board's cards: the top-level rows, and in place of a running block of
+  # a route its own (a block with nothing in it stays a card).
+  defp board_cards(%{assignments: rows, subproject_child_tasks: child_tasks} = assigns) do
+    Enum.flat_map(Outline.roots(rows), fn row ->
+      with true <- MapSet.member?(assigns.running_blocks, row.uuid),
+           [_ | _] = steps <- Map.get(child_tasks, row.uuid) do
+        Outline.roots(steps)
+      else
+        _ -> [row]
+      end
+    end)
+  end
+
+  # The column a card stands in: where the list says the row is.
+  defp card_status(%{locked_blocks: locked, gate_hints: hints}, row) do
+    case read_status(locked, row) do
+      "waiting" -> "waiting"
+      status -> GateHints.shown_status(gate_row(hints, row), status)
+    end
+  end
 
   # The board's columns. With the in-progress step off the middle column
   # goes — unless a row still sits there (legacy or flipped mid-flight),
@@ -4309,7 +4336,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       case assigns do
         %{active_tab: :list, outline_style: :text} -> []
         %{active_tab: :list} -> assigns.visible_assignments ++ inside_open_blocks(assigns)
-        %{active_tab: :board} -> Outline.roots(assigns.assignments)
+        %{active_tab: :board} -> board_cards(assigns)
         _ -> []
       end
       |> MapSet.new(& &1.uuid)
@@ -4740,11 +4767,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     assign(socket, gate_hints: hints)
   end
 
-  # The page's project and the expanded sub-projects, by uuid: the projects
+  # The page's project and the sub-projects whose steps it holds, by uuid: the projects
   # whose rows are on the page.
   defp shown_projects(socket) do
     %{project: project, assignments: assignments} = socket.assigns
-    expanded = socket.assigns[:expanded_subprojects] || MapSet.new()
+    expanded = loaded_blocks(socket.assigns)
 
     Map.new(
       [{project.uuid, project}] ++
@@ -5828,9 +5855,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # ONE thing is taken from it — which card the moved one now sits before —
   # and the new order is then rebuilt from the server's complete list. Every
   # card the client never saw keeps its relative place; exactly one moves.
-  defp reposition_from_drop(socket, uuid, ordered_ids) when is_list(ordered_ids) do
-    project_uuid = socket.assigns.project.uuid
-    all = Enum.map(socket.assigns[:assignments] || [], & &1.uuid)
+  defp reposition_from_drop(socket, %{uuid: uuid} = row, ordered_ids)
+       when is_list(ordered_ids) do
+    rows = rows_beside(socket.assigns, row.project_uuid)
+    all = Enum.map(rows, & &1.uuid)
 
     with idx when is_integer(idx) <- Enum.find_index(ordered_ids, &(&1 == uuid)),
          rest <- Enum.reject(all, &(&1 == uuid)),
@@ -5847,8 +5875,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         end
 
       Projects.reorder_assignments(
-        project_uuid,
-        keep_outline(reordered, socket.assigns.assignments),
+        row.project_uuid,
+        keep_outline(reordered, rows),
         actor_uuid: Activity.actor_uuid(socket),
         broadcast: false
       )
@@ -5857,7 +5885,40 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
-  defp reposition_from_drop(_socket, _uuid, _ordered_ids), do: :ok
+  defp reposition_from_drop(_socket, _row, _ordered_ids), do: :ok
+
+  # The rows of a project on the page: its own, or a block's.
+  defp rows_beside(assigns, project_uuid) do
+    %{project: project, assignments: rows, subproject_child_tasks: child_tasks} = assigns
+
+    if project_uuid == project.uuid,
+      do: rows,
+      else:
+        child_tasks
+        |> Map.values()
+        |> Enum.find([], &match?([%{project_uuid: ^project_uuid} | _], &1))
+  end
+
+  # What holds a card in "Waiting" though it is not stored there. A step is
+  # asked about again: what it waited for may be done since the page was read.
+  defp card_held(socket, %{uuid: uuid} = row) do
+    %{locked_blocks: locked, gate_hints: hints} = socket.assigns
+
+    case locked do
+      %{^uuid => %{reasons: reasons}} ->
+        reasons
+
+      _ ->
+        if GateHints.shown_status(gate_row(hints, row), row.status) != row.status do
+          ctx = %{project_uuid: row.project_uuid, order: Order.load(row.project_uuid)}
+          with %{^uuid => rows} <- Order.blockers([row], ctx), do: Enum.map(rows, &order_reason/1)
+        end
+    end
+    |> case do
+      [_ | _] = reasons -> reasons
+      _ -> nil
+    end
+  end
 
   # Which step a drop into a column is. Into "can be started": a waiting
   # card is released, a started or done one reopened. Into "waiting": put
@@ -5951,7 +6012,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # into `to`, whatever the order now holds it as.
   defp landed?(socket, row, to, held?),
     do:
-      read_status(socket.assigns.locked_blocks, row) == to or
+      card_status(socket.assigns, row) == to or
         (not held? and row.status == to)
 
   # A drop that did not land: the card goes back where it was picked up.
@@ -6006,15 +6067,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         # Only where the status popup would let it go: a sub-project that
         # follows its tasks is released or held back by hand, the rest is
         # its tasks' doing.
-        # A held block stands in the column it reads as, not in its stored
+        # A held row stands in the column it reads as, not in its stored
         # status's: dropped there it is only reordered, and it does not
         # leave that column by being dragged.
-        held = Map.get(socket.assigns.locked_blocks, assignment.uuid)
+        held = card_held(socket, assignment)
+        same? = status == assignment.status and held == nil
 
         socket =
           cond do
-            read_status(socket.assigns.locked_blocks, assignment) == status -> socket
-            held -> put_flash(socket, :error, refusal_text(socket, held.reasons))
+            same? or card_status(socket.assigns, assignment) == status -> socket
+            held -> put_flash(socket, :error, refusal_text(socket, held))
             status not in status_choices(socket, assignment) -> socket
             true -> delegate_board_move(socket, assignment, status)
           end
@@ -6029,10 +6091,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             # its status and nothing else.
             if Authz.can?(
                  socket.assigns[:phoenix_kit_current_scope],
-                 socket.assigns.project,
+                 record_project(socket, assignment),
                  :edit_tasks
                ),
-               do: reposition_from_drop(socket, uuid, params["ordered_ids"])
+               do: reposition_from_drop(socket, assignment, params["ordered_ids"])
 
             {:noreply,
              socket
@@ -9541,7 +9603,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             emit={{PhoenixKitProjects.Web.ProjectShowLive, %{"id" => child.uuid}}}
                             embed_mode={@embed_mode}
                             popup={false}
-                            class="font-medium min-w-0 text-left link link-hover break-words max-sm:line-clamp-2 max-sm:leading-snug sm:truncate"
+                            class={[
+                              "font-medium min-w-0 text-left link link-hover sm:truncate",
+                              if(sp_line?, do: "truncate", else: "break-words max-sm:line-clamp-2 max-sm:leading-snug")
+                            ]}
                           >
                             {Project.localized_name(child, sp_lang)}
                           </.smart_link>
@@ -9961,25 +10026,35 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            step button; every move goes through the same gated dispatcher
            as the list view. --%>
       <div :if={not @is_template and @fx.view_board} class={if(@active_tab != :board, do: "hidden")}>
+        <% cards = board_cards(assigns) %>
+        <%!-- In a route a step's card names its block. --%>
+        <% card_blocks =
+          for %{child_project: %Project{} = b, uuid: link} <- @assignments,
+              MapSet.member?(@running_blocks, link),
+              into: %{},
+              do: {b.uuid, b} %>
         <%!-- A card whose status is outside the vocabulary belongs in no
              column, so the board simply dropped it — silently, which is the
              worst way to lose a task. Named here and left to the list,
              which renders it properly; dragging one in would coerce a value
              we never wrote and cannot get back. --%>
-        <p :if={board_orphans(@assignments) > 0} class="text-xs opacity-60 mb-2">
+        <p :if={board_orphans(cards) > 0} class="text-xs opacity-60 mb-2">
           {ngettext(
             "1 task has a status this board does not show.",
             "%{count} tasks have a status this board does not show.",
-            board_orphans(@assignments)
+            board_orphans(cards)
           )}
           <button type="button" phx-click="switch_tab" phx-value-tab="list" class="link link-hover">
             {gettext("Open the list")}
           </button>
         </p>
 
-        <% board_columns = board_columns(@fx, @assignments) %>
-        <% locked = @locked_blocks %>
+        <% board_columns = board_columns(@fx, cards) %>
         <% pending_uuid = board_pending_uuid(assigns) %>
+        <% card_counts =
+          Enum.reduce(card_blocks, @outline_counts, fn {uuid, _block}, acc ->
+            Map.merge(acc, Outline.counts(rows_beside(assigns, uuid)))
+          end) %>
         <% faces = assigns[:assignee_faces] || %{} %>
         <%!-- Columns stretch to the tallest (no `items-start`), and each
              one's card list fills it: the whole column is where a card
@@ -10001,7 +10076,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             <%!-- Top-level tasks are the cards; a task's subtasks show as
                  its "2/5" and are worked in the task (grok's rule, the
                  panel of 2026-10-14). --%>
-            <% column = @assignments |> Outline.roots() |> Enum.filter(&(read_status(locked, &1) == status)) %>
+            <% column = Enum.filter(cards, &(card_status(assigns, &1) == status)) %>
             <div class="sticky top-0 z-10 flex items-center justify-between px-4 pt-3 pb-2 rounded-t-lg bg-base-200/90 backdrop-blur-sm">
               <span class="text-sm font-semibold">{title}</span>
               <span class="badge badge-ghost badge-sm">{length(column)}</span>
@@ -10066,6 +10141,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                        here wraps to the next line, and one wider than the
                        card truncates rather than being cut off at its
                        right edge (the walk-through, 2026-10-31). --%>
+                  <span
+                    :if={card_blocks[a.project_uuid]}
+                    class="flex items-center gap-1 min-w-0 text-xs text-base-content/70"
+                    data-card-block
+                  >
+                    <.icon name="hero-folder" class="w-3 h-3 shrink-0" />
+                    <span class="truncate">
+                      {Project.localized_name(card_blocks[a.project_uuid], L10n.current_content_lang())}
+                    </span>
+                  </span>
                   <div class="flex flex-wrap items-center gap-1 min-w-0">
                     <.ref_chip :if={Assignment.ref(a)} ref={Assignment.ref(a)} />
                     <.deadline_chip
@@ -10074,7 +10159,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       tone="outline"
                       class="max-w-full"
                     />
-                    <% sub = Map.get(@outline_counts, a.uuid) %>
+                    <% sub = Map.get(card_counts, a.uuid) %>
                     <span :if={sub} class="badge badge-sm badge-outline gap-1" title={gettext("Subtasks done")}>
                       <.icon name="hero-list-bullet" class="w-3 h-3" /> {sub.done}/{sub.total}
                     </span>
@@ -10116,7 +10201,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       class="text-xs opacity-80 max-w-full"
                     />
                     <span
-                      :if={@fx.assignees and is_nil(assignee_type(a))}
+                      :if={
+                        @fx.assignees and is_nil(assignee_type(a)) and
+                          not (Assignment.subproject?(a) and MapSet.member?(@strict_projects, a.project_uuid))
+                      }
                       class="inline-flex items-center gap-1 text-xs text-warning/80"
                     >
                       <.icon name="hero-user-circle" class="w-3.5 h-3.5 shrink-0" />
