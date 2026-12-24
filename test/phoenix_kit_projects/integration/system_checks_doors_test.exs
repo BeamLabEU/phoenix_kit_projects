@@ -518,9 +518,18 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDoorsTest do
   end
 
   describe "the supervisors" do
-    test "children/0 is the two supervisors, named" do
-      ids = PhoenixKitProjects.children() |> Enum.map(& &1.id) |> Enum.sort()
-      assert ids == [PhoenixKitProjects.AskSupervisor, PhoenixKitProjects.SignalSupervisor]
+    test "children/0 is the task supervisors and what holds a Done, named" do
+      ids =
+        PhoenixKitProjects.children()
+        |> Enum.map(&Supervisor.child_spec(&1, []).id)
+        |> Enum.sort()
+
+      assert ids == [
+               PhoenixKitProjects.AskSupervisor,
+               PhoenixKitProjects.DoneSupervisor,
+               PhoenixKitProjects.QuickDone,
+               PhoenixKitProjects.SignalSupervisor
+             ]
     end
   end
 
