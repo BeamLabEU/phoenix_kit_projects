@@ -1869,6 +1869,19 @@
       if (!this.hold) return;
       this.el.style.minHeight = this.hold + "px";
       if (moved > 0) window.scrollBy(0, moved);
+      this.reach();
+    },
+    // The document ended above the window's bottom, or something below the
+    // root shrank: the page could not scroll that far. Given a window more it
+    // can; what it did not need of that is taken off again.
+    reach: function () {
+      var left = this.el.getBoundingClientRect().top - this.top;
+      if (left < 1) return;
+      this.el.style.minHeight = this.hold + left + window.innerHeight + "px";
+      window.scrollBy(0, left);
+      var over = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+      this.hold = Math.ceil(this.hold + left + window.innerHeight - over);
+      this.el.style.minHeight = this.hold + "px";
     }
   };
 

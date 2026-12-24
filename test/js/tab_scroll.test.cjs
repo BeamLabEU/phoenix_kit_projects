@@ -158,6 +158,62 @@ test("the same tab getting shorter is left to the browser", () => {
   assert.equal(box.top, 50);
 });
 
+// A document as a browser scrolls it: `above` px over the root, `below` under
+// it, and no further than its end stands at the window's bottom.
+function paper({ above, below = 0, height, scrolled }) {
+  const loaded = hooks({ width: 390 });
+  const { window } = loaded;
+  const doc = { height, scrolled };
+  const hook = Object.create(loaded.PkpTabStay);
+  const root = () => Math.max(doc.height, parseFloat(hook.el.style.minHeight) || 0);
+  const full = () => Math.max(above + root() + below, window.innerHeight);
+  const settle = () => (doc.scrolled = Math.max(0, Math.min(doc.scrolled, full() - window.innerHeight)));
+  hook.el = {
+    dataset: { tab: "board" },
+    style: { minHeight: "" },
+    getBoundingClientRect: () => ({ top: above - settle(), height: root() })
+  };
+  Object.defineProperty(window, "scrollY", { get: settle });
+  window.document.documentElement = { get scrollHeight() { return full(); } };
+  window.scrollBy = (_x, y) => { doc.scrolled += y; settle(); };
+  hook.mounted();
+  const open = (tab, h) => {
+    hook.beforeUpdate();
+    hook.el.style.minHeight = "";
+    hook.el.dataset.tab = tab;
+    doc.height = h;
+    hook.updated();
+  };
+  return { hook, doc, open, full, top: () => hook.el.getBoundingClientRect().top };
+}
+
+test("a short view in a window taller than the document does not move the strip", () => {
+  for (const below of [0, 60]) {
+    const page = paper({ above: 148, below, height: 3000, scrolled: 280 });
+    page.open("gantt", 302);
+    assert.equal(page.top(), 148 - 280);
+    // No more room than the strip needs.
+    assert.equal(page.full(), 280 + 844);
+
+    // The view fills in a moment later; the strip stays, the room is kept.
+    page.open("gantt", 660);
+    assert.equal(page.top(), 148 - 280);
+    page.open("gantt", 2000);
+    assert.equal(page.top(), 148 - 280);
+
+    // The next view is long enough by itself.
+    page.open("board", 3000);
+    assert.equal(page.top(), 148 - 280);
+    assert.equal(page.hook.el.style.minHeight, "");
+  }
+});
+
+test("a page not scrolled is given no room by a short view", () => {
+  const page = paper({ above: 148, height: 3000, scrolled: 0 });
+  page.open("gantt", 302);
+  assert.equal(page.hook.el.style.minHeight, "");
+});
+
 test("on a wide screen the page is left alone", () => {
   const { hook, box, change } = page({ width: 1280 });
   change(() => { hook.el.dataset.tab = "board"; box.top = 250; box.height = 500; });
