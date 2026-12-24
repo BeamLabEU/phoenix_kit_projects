@@ -194,7 +194,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     test "it does not need the page", ctx do
       row = step!(ctx.root, "first")
       next = ctx.root |> step!("second", ctx.olga, "waiting") |> after!(row)
-      Application.put_env(:phoenix_kit_projects, :quick_done_window_ms, 100)
+      Application.put_env(:phoenix_kit_projects, :quick_done_window_ms, 1_000)
       on_exit(fn -> Application.delete_env(:phoenix_kit_projects, :quick_done_window_ms) end)
       PubSub.subscribe(PubSub.topic_done(ctx.admin.uuid))
 
@@ -324,7 +324,8 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       write!(row)
 
       assert status(row) == "todo"
-      assert render(view) =~ "Photo taken"
+      # Not just on the page: the list of conditions names it anyway.
+      assert has_element?(view, "#flash-error", "Photo taken")
       refute has_element?(view, held(row))
     end
 
@@ -362,10 +363,59 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
         )
 
       view = page(ctx)
-      assert done(view, row) =~ "Photo taken"
+      done(view, row)
+      assert has_element?(view, "#flash-error", "Photo taken")
       refute has_element?(view, held(row))
       assert QuickDone.write_now(row.uuid) == :not_held
     end
+  end
+
+  # No page's process runs the write, so its words are the held page's.
+  test "the outcome and the refusal are in the language of the page that asked", ctx do
+    row = step!(ctx.root, "first")
+    ctx.root |> step!("second", ctx.olga, "waiting") |> after!(row)
+
+    refused =
+      task!(ctx.root, "checked", [], %{"status" => "todo"},
+        checks: [%{"phase" => "finish", "title" => "Photo taken"}]
+      )
+
+    [check] = Checks.list(refused.uuid)
+    opts = [assignment_uuid: refused.uuid, actor_uuid: ctx.admin.uuid]
+    {:ok, _} = Checks.tick(check.uuid, opts)
+
+    # As a host embeds it: the test router serves /en only.
+    {:ok, view, _} =
+      live_isolated(ctx.conn, ProjectShowLive,
+        session: %{
+          "id" => ctx.root.uuid,
+          "current_user_uuid" => ctx.admin.uuid,
+          "locale" => "ru"
+        }
+      )
+
+    done(view, row)
+    write!(row)
+    # An embed has no layout to draw a flash: the page says it itself.
+    said = "#project-said-#{ctx.root.uuid}"
+    assert has_element?(view, said, "Выполнено. Дальше: second (Olga Other)")
+    view |> element(said) |> render_click()
+    refute has_element?(view, said)
+
+    done(view, refused)
+    {:ok, _} = Checks.untick(check.uuid, opts)
+    assert {:ok, {:refused, text}} = QuickDone.write_now(refused.uuid)
+    assert text =~ "Photo taken"
+    assert text =~ ~r/[а-я]{4}/u
+    refused_line = "#project-flash-#{ctx.root.uuid}"
+    assert has_element?(view, refused_line, text)
+
+    # The next answer replaces it.
+    {:ok, _} = Checks.tick(check.uuid, opts)
+    {:ok, _} = Projects.complete_assignment(fresh(refused), ctx.olga.user_uuid)
+    done(view, refused)
+    assert has_element?(view, said, "Olga Other")
+    refute has_element?(view, refused_line)
   end
 
   test "two people press: one Done, the second hears whose it is", ctx do

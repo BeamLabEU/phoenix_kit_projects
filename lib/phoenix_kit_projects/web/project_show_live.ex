@@ -453,6 +453,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               floor_moves: true,
               locked_blocks: %{},
               held_done: MapSet.new(),
+              said: nil,
               quick_projects: MapSet.new(),
               rights: :all,
               assignee_only: false,
@@ -712,6 +713,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       assignee_only: false,
       locked_blocks: %{},
       held_done: MapSet.new(),
+      said: nil,
       quick_projects: MapSet.new(),
       outline_fx: nil,
       outline_dom_id: "pkp-outline",
@@ -1836,12 +1838,18 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         ask_next_up(socket, a, params)
 
       {:held_by, other} when other != actor ->
-        {:noreply, put_flash(socket, :info, held_by_text(other))}
+        {:noreply, say(socket, held_by_text(other))}
 
       _ ->
         {:noreply, load_quick_done(socket)}
     end
   end
+
+  # What became of a Done. An embed draws no `:info` flash, but this one it
+  # does (`said`): it can come long after the press, and is all the answer
+  # there is.
+  defp say(socket, text),
+    do: socket |> clear_flash(:error) |> put_flash(:info, text) |> assign(said: text)
 
   defp held_by_text(user_uuid) do
     case People.user_display_names([user_uuid]) do
@@ -1880,13 +1888,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     text = Enum.join([done_line(socket, uuid, result.next) | List.wrap(result.said)], " ")
 
     socket
-    |> put_flash(:info, text)
+    |> say(text)
     |> offer_subproject_next_up(result.finished)
   end
 
   defp held_outcome(socket, uuid, :already) do
     case Projects.get_assignment(uuid) do
-      %Assignment{} = a -> put_flash(socket, :info, already_done_text(a))
+      %Assignment{} = a -> say(socket, already_done_text(a))
       _ -> put_stale_flash(socket)
     end
   end
@@ -3302,7 +3310,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # A Done on a closed task writes nothing: who closed it, and when, stays.
   defp already_done(socket, a),
-    do: {:noreply, socket |> put_flash(:info, already_done_text(a)) |> load_assignments()}
+    do: {:noreply, socket |> say(already_done_text(a)) |> load_assignments()}
 
   defp already_done_text(%Assignment{completed_by_uuid: by, completed_at: at}) do
     case is_binary(by) && People.user_display_names([by])[by] do
@@ -5925,11 +5933,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           socket
 
         :too_late ->
-          put_flash(
-            socket,
-            :info,
-            gettext("It is done already. Reopen it if that was a mistake.")
-          )
+          say(socket, gettext("It is done already. Reopen it if that was a mistake."))
       end
 
     {:noreply, load_quick_done(socket)}
@@ -8463,17 +8467,28 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            2026-10-30): on the host's page (an order) it was one word on a
            row of its own, and the module's list is not where that page
            leads. --%>
-      <%!-- An embed has no app layout to draw a flash: what was refused is
-           said on the page. --%>
+      <%!-- An embed has no app layout to draw a flash: what was refused, and
+           what became of a Done, is said on the page, in sight wherever the
+           list is scrolled (a held Done answers seconds later). --%>
       <div
         :if={not @router_mounted? and Phoenix.Flash.get(@flash, :error)}
         id={"project-flash-#{@project.uuid}"}
-        class="alert alert-error text-sm cursor-pointer"
+        class="alert alert-error text-sm cursor-pointer sticky top-2 z-30"
         phx-click="lv:clear-flash"
         phx-value-key="error"
         role="alert"
       >
         {Phoenix.Flash.get(@flash, :error)}
+      </div>
+      <div
+        :if={not @router_mounted? and @said != nil and Phoenix.Flash.get(@flash, :info) == @said}
+        id={"project-said-#{@project.uuid}"}
+        class="alert alert-info text-sm cursor-pointer sticky top-2 z-30 [overflow-wrap:anywhere]"
+        phx-click="lv:clear-flash"
+        phx-value-key="info"
+        role="status"
+      >
+        {@said}
       </div>
       <div :if={not @router_mounted? or header_face?(assigns, desc)}>
         <div class="flex flex-col gap-2">
