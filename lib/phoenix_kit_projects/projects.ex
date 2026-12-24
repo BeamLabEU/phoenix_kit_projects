@@ -4095,6 +4095,43 @@ defmodule PhoenixKitProjects.Projects do
         @max_parent_depth
       )
 
+  @doc """
+  Each of `project_uuids` with the projects above it, nearest first:
+  `%{project_uuid => [project | above]}`; one that is not found is absent.
+  The reads grow with the depth of the tree, as `parent_map/1`'s.
+  """
+  @spec lines([uuid()]) :: %{uuid() => [Project.t()]}
+  def lines([]), do: %{}
+
+  def lines(project_uuids) when is_list(project_uuids) do
+    parents = parent_map(project_uuids)
+
+    projects =
+      from(p in Project, where: p.uuid in ^Map.keys(parents))
+      |> repo().all()
+      |> Map.new(&{&1.uuid, &1})
+
+    for uuid <- project_uuids,
+        line = line_of(uuid, parents, projects, []),
+        line != [],
+        into: %{} do
+      {uuid, line}
+    end
+  end
+
+  # `seen` ends a stored loop.
+  defp line_of(uuid, parents, projects, seen) do
+    case projects do
+      %{^uuid => project} ->
+        if uuid in seen,
+          do: [],
+          else: [project | line_of(parents[uuid], parents, projects, [uuid | seen])]
+
+      _ ->
+        []
+    end
+  end
+
   defp do_parent_map([], acc, _hops), do: acc
   defp do_parent_map(level, acc, 0), do: Enum.reduce(level, acc, &Map.put_new(&2, &1, nil))
 

@@ -1946,9 +1946,11 @@ reference:
 - **"My steps"** (`MySteps`, the top of My Projects): the viewer's open steps
   in `Members.listed_projects/1` and the blocks inside, counted as
   `AssigneeAccess.tasks_among/3` counts them, with the SHOWN status (a step
-  the strict order holds waits). Everything is read for all projects at once
-  (`AssigneeAccess.tasks_in/2`, `Order.load_many/1`); keep it so, the page
-  reloads on every burst of changes.
+  the strict order holds waits). Everything is read for all projects at once;
+  keep it so, the page reloads on every burst of changes. What is under way
+  and what a step reads as is one rule, `OpenSteps` (over `Order.blockers/2`
+  and `Handoffs.under_way/1`); a host asks `OpenSteps.by_root/1` for the
+  steps that can be worked now in many projects. It checks no rights.
 - **Done without the dialog** (`quick_done`, opt-in, off in every archetype,
   acts on the projects below): a Done is held for six seconds by `QuickDone`,
   one supervised process of the application, and then written by

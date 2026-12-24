@@ -9,15 +9,15 @@ defmodule PhoenixKitProjects.MySteps do
   under way gives steps: not a project that has not started, is archived or
   completed, nor a block of one, nor a template.
 
-  The status is the shown one: a step the strict order holds waits, whatever
-  is stored. The reads grow with the depth of the trees, never with the
+  Which projects are under way and what status a step reads as is
+  `OpenSteps`' answer, the one the project page draws. The reads grow with the depth of the trees, never with the
   number of steps or projects.
   """
 
   import Ecto.Query
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.{AssigneeAccess, Features, Order, Projects}
+  alias PhoenixKitProjects.{AssigneeAccess, OpenSteps, Projects}
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
 
   require Logger
@@ -57,17 +57,17 @@ defmodule PhoenixKitProjects.MySteps do
   @spec list(binary(), [Project.t()]) :: t()
   def list(user_uuid, projects) when is_binary(user_uuid) and is_list(projects) do
     seen = projects |> Enum.map(& &1.uuid) |> Projects.viewable_subtrees_uuids()
-    place = place(seen)
+    lines = Projects.lines(seen)
 
     tasks =
       user_uuid
-      |> AssigneeAccess.tasks_in(under_way(seen, place))
+      |> AssigneeAccess.tasks_in(OpenSteps.running(lines))
       |> Enum.reject(&(&1.status == "done"))
-      |> shown_status()
+      |> OpenSteps.shown()
       |> Enum.sort_by(&order/1)
 
     {waiting, open} = Enum.split_with(tasks, &(&1.status == "waiting"))
-    [steps, folded] = [open, waiting] |> Enum.map(&Enum.take(&1, @limit)) |> load(seen, place)
+    [steps, folded] = [open, waiting] |> Enum.map(&Enum.take(&1, @limit)) |> load(seen, lines)
 
     %{
       steps: steps,
@@ -83,69 +83,13 @@ defmodule PhoenixKitProjects.MySteps do
     :exit, _ -> @empty
   end
 
-  # The projects and all those above them, and who is whose parent.
-  defp place([]), do: %{parents: %{}, projects: %{}}
-
-  defp place(uuids) do
-    parents = Projects.parent_map(uuids)
-
-    projects =
-      from(p in Project, where: p.uuid in ^Map.keys(parents))
-      |> RepoHelper.repo().all()
-      |> Map.new(&{&1.uuid, &1})
-
-    %{parents: parents, projects: projects}
-  end
-
-  # Nearest first. `parent_map/1` is bounded, so a stored loop is too.
-  defp line(uuid, place, seen \\ []) do
-    case place.projects[uuid] do
-      %Project{} = project ->
-        if uuid in seen,
-          do: [],
-          else: [project | line(place.parents[uuid], place, [uuid | seen])]
-
-      nil ->
-        []
-    end
-  end
-
-  # A block is never started itself: the start is the top project's.
-  defp under_way(uuids, place) do
-    lines = Enum.map(uuids, &{&1, line(&1, place)})
-    tops = for({_, [_ | _] = line} <- lines, do: List.last(line)) |> Enum.uniq_by(& &1.uuid)
-    lifecycle = Features.on_many(tops, "lifecycle")
-
-    for {uuid, [_ | _] = line} <- lines,
-        Enum.all?(line, &(is_nil(&1.archived_at) and is_nil(&1.completed_at))),
-        not Enum.any?(line, & &1.is_template),
-        top = List.last(line),
-        not lifecycle[top.uuid] or
-          Project.derived_status(top) not in [:setup, :scheduled, :overdue],
-        do: uuid
-  end
-
-  defp shown_status(tasks) do
-    ready = tasks |> Enum.filter(&(&1.status == "todo")) |> Enum.group_by(& &1.project_uuid)
-    strict = for {uuid, true} <- Order.enabled_map(Map.keys(ready)), do: uuid
-    order = Order.load_many(strict)
-
-    held =
-      for uuid <- strict,
-          {task, _} <- Order.blockers(ready[uuid], %{project_uuid: uuid, order: order}),
-          into: MapSet.new(),
-          do: task
-
-    Enum.map(tasks, &if(MapSet.member?(held, &1.uuid), do: %{&1 | status: "waiting"}, else: &1))
-  end
-
   # A number sorts before an atom: a step with no deadline comes last.
   defp order(task) do
     {task.status != "in_progress", task.deadline && DateTime.to_unix(task.deadline),
      DateTime.to_unix(task.inserted_at, :microsecond), task.uuid}
   end
 
-  defp load(lists, seen, place) do
+  defp load(lists, seen, lines) do
     seen = MapSet.new(seen)
 
     rows =
@@ -158,7 +102,7 @@ defmodule PhoenixKitProjects.MySteps do
 
     for tasks <- lists do
       for %{uuid: uuid} = task <- tasks, a = rows[uuid] do
-        [project | above] = line(task.project_uuid, place)
+        [project | above] = lines[task.project_uuid]
 
         %{
           assignment: a,

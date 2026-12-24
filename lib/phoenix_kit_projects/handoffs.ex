@@ -274,17 +274,26 @@ defmodule PhoenixKitProjects.Handoffs do
     :exit, _ -> :ok
   end
 
-  # Neither archived nor waiting for its start. A block is never started
-  # itself: the start is the top project's.
-  defp under_way?(project_uuid) do
-    with %Project{} = project <- Projects.get_project(project_uuid),
-         [top | _] = chain = Projects.parent_chain(project_uuid) ++ [project] do
-      Enum.all?(chain, &is_nil(&1.archived_at)) and
-        (Project.derived_status(top) not in [:setup, :scheduled, :overdue] or
-           not PhoenixKitProjects.Features.on?(top, "lifecycle"))
-    else
-      _ -> false
-    end
+  defp under_way?(project_uuid),
+    do: [project_uuid] |> Projects.lines() |> under_way() |> MapSet.member?(project_uuid)
+
+  @doc """
+  Which projects of `lines` (`Projects.lines/1`) are neither archived nor
+  waiting for their start. A block is never started itself: the start is the
+  top project's, and an archived one stops everything under it.
+  """
+  @spec under_way(%{binary() => [Project.t()]}) :: MapSet.t(binary())
+  def under_way(lines) do
+    tops = lines |> Map.values() |> Enum.map(&List.last/1) |> Enum.uniq_by(& &1.uuid)
+    lifecycle = PhoenixKitProjects.Features.on_many(tops, "lifecycle")
+
+    for {uuid, line} <- lines,
+        top = List.last(line),
+        Enum.all?(line, &is_nil(&1.archived_at)),
+        Project.derived_status(top) not in [:setup, :scheduled, :overdue] or
+          not lifecycle[top.uuid],
+        into: MapSet.new(),
+        do: uuid
   end
 
   # A condition of starting is no news to a step already in progress.
