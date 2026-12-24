@@ -222,6 +222,8 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
 
       view = page(ctx)
       done(view, row)
+      # The page has heard its own Done and is not killed in the middle of a read.
+      render(view)
       ref = Process.monitor(view.pid)
       # The test client is linked to the page and to this test.
       Process.flag(:trap_exit, true)
