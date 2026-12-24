@@ -443,9 +443,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               # filled lazily (summaries in load_assignments, child tasks on
               # first expand).
               expanded_subprojects: MapSet.new(),
-              # In a route the page opens with the blocks in work unfolded,
-              # once (`load_blocks/2`); then the person folds.
-              blocks_opened?: false,
+              # In a route the running blocks unfold when their turn comes
+              # (`load_blocks/2`), except those the person has folded or
+              # unfolded.
+              folded_by_hand: MapSet.new(),
               running_blocks: MapSet.new(),
               heard_blocks: MapSet.new(),
               page_order: nil,
@@ -804,7 +805,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       current_status: nil,
       status_options: [],
       expanded_subprojects: MapSet.new(),
-      blocks_opened?: true,
+      folded_by_hand: MapSet.new(),
       running_blocks: MapSet.new(),
       heard_blocks: MapSet.new(),
       page_order: nil,
@@ -4795,8 +4796,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # What the page needs to know of its blocks before it reads their steps:
   # whether the strict order acts here (`page_order`, with the blocks it
-  # holds), which blocks are running, and at the first load which of them
-  # stand open.
+  # holds), which blocks are running, and which of them unfold now.
   defp load_blocks(socket, rows) do
     %{project: project} = socket.assigns
     blocks = Enum.filter(rows, &Assignment.subproject?/1)
@@ -4808,11 +4808,24 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         do: running_blocks(blocks, order.held),
         else: MapSet.new()
 
-    socket = assign(socket, page_order: order, running_blocks: running)
+    %{expanded_subprojects: open, folded_by_hand: by_hand, running_blocks: before} =
+      socket.assigns
 
-    if socket.assigns.blocks_opened?,
-      do: socket,
-      else: assign(socket, blocks_opened?: true, expanded_subprojects: running)
+    open =
+      if turn_came?(before, blocks),
+        do: running |> MapSet.difference(by_hand) |> MapSet.union(open),
+        else: open
+
+    assign(socket, page_order: order, running_blocks: running, expanded_subprojects: open)
+  end
+
+  # Whether the running blocks are to unfold: as the page opens, as the project
+  # starts, and when one that was running has ended. Not when another begins
+  # beside it: nothing opens above what somebody is reading. A block that has
+  # ended stays as it is.
+  defp turn_came?(before, blocks) do
+    going = for %{uuid: uuid, status: status} <- blocks, status != "done", do: uuid
+    MapSet.size(before) == 0 or not MapSet.subset?(before, MapSet.new(going))
   end
 
   defp held_blocks(project_uuid, blocks) do
@@ -6658,6 +6671,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         # upper-case uuid resolves too): two spellings of one row would
         # subscribe twice and leave one behind on collapse.
         expanded = socket.assigns.expanded_subprojects
+        socket = update(socket, :folded_by_hand, &MapSet.put(&1, uuid))
 
         if MapSet.member?(expanded, uuid) do
           {:noreply,

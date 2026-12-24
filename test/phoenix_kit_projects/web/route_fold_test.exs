@@ -1,7 +1,9 @@
 defmodule PhoenixKitProjects.Web.RouteFoldTest do
   @moduledoc """
-  A route project opens with the block in work unfolded; after that the page
-  folds nothing by itself. A done block is one line: its name, "done", the day.
+  A route project opens with the block in work unfolded. While the page is open
+  it folds nothing by itself, and unfolds a block only when the one in work has
+  ended (or the project starts). A done block is one line: its name, "done", the
+  day.
 
       root    done_one: d      now_one: n1, n2      later: l      (one after another)
   """
@@ -133,6 +135,81 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
     changed(view, ctx)
     assert open?(view, ctx.d) and open?(view, ctx.l)
     refute open?(view, ctx.n1)
+  end
+
+  # The block in work is finished by somebody else.
+  defp finish_now!(ctx) do
+    for step <- [ctx.n1, ctx.n2],
+        do: {:ok, _} = Projects.complete_assignment(Projects.get_assignment(step.uuid), nil)
+
+    Projects.recompute_project_completion(ctx.now.uuid)
+  end
+
+  test "when the block in work ends the next one unfolds, the finished one stays", ctx do
+    ctx = plan!(ctx)
+    view = page(ctx)
+    finish_now!(ctx)
+
+    assert has_element?(view, "#task-#{ctx.now_link.uuid} [data-block-done]")
+    assert open?(view, ctx.l)
+    assert open?(view, ctx.n1)
+    refute open?(view, ctx.d)
+  end
+
+  test "but not when the person has folded that one", ctx do
+    ctx = plan!(ctx)
+    view = page(ctx)
+    fold(view, ctx.later_link)
+    fold(view, ctx.later_link)
+    finish_now!(ctx)
+
+    assert has_element?(view, "#task-#{ctx.now_link.uuid} [data-block-done]")
+    refute open?(view, ctx.l)
+  end
+
+  test "a block begun beside the one in work waits folded until that ends", ctx do
+    ctx = plan!(ctx, chain: false)
+    start!(ctx.n1)
+    Projects.recompute_project_completion(ctx.now.uuid)
+    view = page(ctx)
+
+    start!(ctx.l)
+    Projects.recompute_project_completion(ctx.later.uuid)
+    assert has_element?(view, "#task-#{ctx.later_link.uuid} [data-row-status]", "In progress")
+    refute open?(view, ctx.l)
+
+    finish_now!(ctx)
+    assert open?(view, ctx.l)
+  end
+
+  test "a project started while its page is open unfolds like one opened then", ctx do
+    ctx = plan!(ctx, started: false)
+    view = page(ctx)
+    refute open?(view, ctx.n1)
+
+    {:ok, _} = Projects.start_project(Projects.get_project(ctx.root.uuid))
+    assert open?(view, ctx.n1)
+    refute open?(view, ctx.l)
+  end
+
+  # Whose page hears a block's own topic.
+  defp heard?(view, project) do
+    topic = PhoenixKitProjects.PubSub.topic_project(project.uuid)
+
+    :phoenix_kit_internal_pubsub
+    |> Registry.lookup(topic)
+    |> Enum.any?(fn {pid, _} -> pid == view.pid end)
+  end
+
+  test "the page listens to a block while it is open, and no longer", ctx do
+    ctx = plan!(ctx)
+    view = page(ctx)
+    refute heard?(view, ctx.later)
+
+    fold(view, ctx.later_link)
+    assert heard?(view, ctx.later)
+    fold(view, ctx.later_link)
+    refute heard?(view, ctx.later)
   end
 
   test "what changes on the opened block itself reaches the page", ctx do
