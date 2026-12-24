@@ -4691,15 +4691,17 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   # The projects on the page whose steps go one after another: the strict
-  # order acts on them, set there or above. A template has no order to follow.
-  defp load_strict(%{assigns: %{project: %{is_template: true}}} = socket),
-    do: assign(socket, strict_projects: MapSet.new())
-
+  # order acts on them, set there or above. A template has no order to follow,
+  # and neither have rows that depend on nothing: then it is not asked.
   defp load_strict(socket) do
-    on =
-      for {uuid, true} <- socket |> shown_projects() |> Map.keys() |> Order.enabled_map(),
-          do: uuid
+    %{project: project, assignments: rows, deps_by_assignment: deps} = socket.assigns
 
+    asked =
+      if project.is_template or (deps == %{} and not Enum.any?(rows, &Assignment.subproject?/1)),
+        do: [],
+        else: socket |> shown_projects() |> Map.keys()
+
+    on = for {uuid, true} <- Order.enabled_map(asked), do: uuid
     assign(socket, strict_projects: MapSet.new(on))
   end
 
@@ -5211,6 +5213,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:depends_on, :map, default: nil)
   attr(:depends_on_uuid, :string, required: true)
   attr(:class, :string, default: "hover:text-error")
+  attr(:role, :string, default: nil)
 
   defp dependency_remove_button(assigns) do
     lang = L10n.current_content_lang()
@@ -5238,6 +5241,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         confirm: gettext("Remove dependency")
       )}
       class={@class}
+      role={@role}
       title={gettext("Remove this dependency")}
       aria-label={gettext("Remove this dependency")}
     >
@@ -5272,6 +5276,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         task={@task}
         depends_on={dep.depends_on}
         depends_on_uuid={dep.depends_on_uuid}
+        role="menuitem"
         class="btn btn-ghost btn-xs btn-square shrink-0 hover:text-error max-sm:min-h-11 max-sm:min-w-11"
       />
     </li>

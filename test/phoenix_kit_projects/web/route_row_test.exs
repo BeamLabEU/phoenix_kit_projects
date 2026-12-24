@@ -120,7 +120,11 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
     plan = plan!(true)
     view = page(ctx.conn, plan)
 
-    html = view |> element("#{menu(plan.b)} [data-menu-dependency] button") |> render_click()
+    html =
+      view
+      |> element("#{menu(plan.b)} [data-menu-dependency] button[role=menuitem]")
+      |> render_click()
+
     assert html =~ "Remove the dependency?"
     assert html =~ "It can then be started without “a” being done."
     assert [_] = Projects.list_dependencies(plan.b.uuid)
