@@ -51,6 +51,11 @@ defmodule PhoenixKitProjects.Schemas.Task do
   def to_hours(n, unit, _counts_weekends),
     do: n * Map.get(@hours_per_weekdays, unit, 1)
 
+  @doc "Turns hours made by `to_hours/3` back into days, with the same calendar mode."
+  @spec to_days(number(), boolean()) :: float()
+  def to_days(hours, true = _counts_weekends), do: hours / @hours_per_calendar["days"]
+  def to_days(hours, _counts_weekends), do: hours / @hours_per_weekdays["days"]
+
   @typedoc """
   JSONB map of secondary-language overrides for translatable fields.
   Same shape as `Project.translations_map` — primary stays in the

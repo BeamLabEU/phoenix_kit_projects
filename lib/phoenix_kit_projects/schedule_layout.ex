@@ -15,7 +15,7 @@ defmodule PhoenixKitProjects.ScheduleLayout do
   how to render the spans (bars on a date axis, all-day calendar chips, …).
   """
 
-  alias PhoenixKitProjects.Projects
+  alias PhoenixKitProjects.{Projects, WorkAmount}
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Schemas.Task, as: TaskSchema
 
@@ -226,6 +226,22 @@ defmodule PhoenixKitProjects.ScheduleLayout do
         weekends?
       )
     end
+  end
+
+  @doc """
+  `assignment_hours/2` with its days, by the measure the hours were made with:
+  the row's own rule, or for a sub-project's row that project's (its hours are
+  that project's total).
+  """
+  @spec assignment_amount(Assignment.t(), Project.t()) :: WorkAmount.t()
+  def assignment_amount(a, project) do
+    counts_weekends =
+      case a.child_project do
+        %Project{counts_weekends: own} -> own
+        _ -> task_counts_weekends?(a, project)
+      end
+
+    a |> assignment_hours(project) |> WorkAmount.of(counts_weekends)
   end
 
   # Flattens the project tree into layout items, each carrying its owning

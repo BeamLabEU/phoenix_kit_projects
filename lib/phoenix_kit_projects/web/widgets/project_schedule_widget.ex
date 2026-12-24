@@ -40,21 +40,13 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget do
     now = DateTime.utc_now()
     summary = safe_project_summary(project)
 
-    remaining =
-      if summary,
-        do: max(summary.total_hours - summary.total_hours * summary.progress_pct / 100, 0.0),
-        else: 0.0
-
     late? =
       summary && summary.planned_end && summary.progress_pct < 100 &&
         DateTime.compare(now, summary.planned_end) == :gt
 
     socket
     |> assign(:summary, summary)
-    |> assign(
-      :eta,
-      if(project.started_at, do: Project.eta_from(project, now, remaining), else: nil)
-    )
+    |> assign(:eta, eta(project, summary, now))
     |> assign(:late?, late? == true)
   end
 
@@ -104,7 +96,7 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget do
         </div>
 
         <div :if={@view == "detailed"} class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-          <.line label={gettext("Estimate")} value={hours(@summary.total_hours)} />
+          <.line label={gettext("Estimate")} value={estimate(@project, @summary)} />
           <.line label={gettext("Planned end")} value={date(@summary.planned_end)} />
           <.line label={gettext("Tasks")} value={"#{@summary.done}/#{@summary.total}"} />
           <.line label={gettext("Sub-projects")} value={@summary.subproject_count} />

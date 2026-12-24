@@ -657,6 +657,32 @@ defmodule PhoenixKitProjects.Schemas.Project do
     end
   end
 
+  @doc """
+  The hours of work between two moments, by the project's weekend rule: what
+  `eta_from/3` would have to be given to get from `from` to `to`. Zero when
+  `to` is not later.
+  """
+  @spec work_hours_between(t(), DateTime.t(), DateTime.t()) :: number()
+  def work_hours_between(%__MODULE__{} = project, %DateTime{} = from, %DateTime{} = to) do
+    cond do
+      DateTime.compare(from, to) != :lt -> 0
+      project.counts_weekends -> DateTime.diff(to, from, :second) / 3600
+      true -> weekday_seconds(from, to, 0) / 3600 / 3.0
+    end
+  end
+
+  defp weekday_seconds(from, to, sum) do
+    next = next_calendar_day_start(from)
+    until = if DateTime.compare(next, to) == :lt, do: next, else: to
+
+    sum =
+      if weekday?(DateTime.to_date(from)),
+        do: sum + DateTime.diff(until, from, :second),
+        else: sum
+
+    if until == to, do: sum, else: weekday_seconds(next, to, sum)
+  end
+
   defp weekday?(%Date{} = d), do: Date.day_of_week(d) <= 5
 
   defp seconds_until_end_of_day(%DateTime{} = dt) do

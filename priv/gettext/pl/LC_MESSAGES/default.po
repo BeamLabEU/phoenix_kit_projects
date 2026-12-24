@@ -12000,3 +12000,17 @@ msgstr "Jest gotowe, więc te zadania mogą się zacząć: osoby poniżej zostan
 #, elixir-autogen, elixir-format
 msgid "What comes next waits for a person: open the project."
 msgstr "Dalszy ciąg czeka na decyzję osoby: otwórz projekt."
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} working day"
+msgid_plural "%{count} working days"
+msgstr[0] "%{count} dzień roboczy"
+msgstr[1] "%{count} dni robocze"
+msgstr[2] "%{count} dni roboczych"
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgctxt "fractional amount"
+msgid "%{value} working days"
+msgstr "%{value} dnia roboczego"

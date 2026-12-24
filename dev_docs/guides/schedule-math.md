@@ -10,13 +10,16 @@ Rules for this live in [AGENTS.md](../../AGENTS.md) → Feature notes.
 - Durations normalized to hours via `Task.to_hours/3`. Weekdays-only mode uses
   8h/day, 40h/week; calendar mode uses 24h/day, 168h/week.
 - Per-task `counts_weekends` overrides the project-level setting.
-- `calculate_schedule/2` in `ProjectShowLive` computes planned vs projected end
-  dates:
-  - **Planned** = `started_at + sum_of_task_hours` (fixed)
-  - **Projected** = `now + remaining_hours / velocity` where velocity =
-    `done_hours / max(elapsed, 1h)`
-- Weekend work counts toward velocity even in weekdays-only projects
-  (calendar_hours used when progress > plan).
+- Hours turn back into days with the measure they were made with
+  (`Task.to_days/2`). A total can hold hours of two measures, so work is added
+  up as `WorkAmount`s (hours beside days, counted step by step); a sub-project's
+  row uses that project's measure. `WorkAmount.text/2` is the one wording for
+  every page and widget: working days where weekends do not count, days / weeks /
+  months where they do, hours under a day.
+- `Schedule.of/3` says how a started project stands:
+  - **planned end** = `started_at` + the sum of the task hours;
+  - **forecast** = now + the days left, at the planned pace;
+  - ahead / behind = the share done against the share of the plan's time gone.
 - `progress_pct` on an assignment contributes proportionally to "done hours"
   only when `track_progress` is enabled.
 

@@ -11936,3 +11936,16 @@ msgstr "Elle est terminée, ces tâches peuvent donc commencer : les personnes c
 #, elixir-autogen, elixir-format
 msgid "What comes next waits for a person: open the project."
 msgstr "La suite attend une personne : ouvrez le projet."
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} working day"
+msgid_plural "%{count} working days"
+msgstr[0] "%{count} jour ouvré"
+msgstr[1] "%{count} jours ouvrés"
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgctxt "fractional amount"
+msgid "%{value} working days"
+msgstr "%{value} jours ouvrés"

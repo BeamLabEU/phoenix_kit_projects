@@ -165,7 +165,7 @@ msgstr "1 день"
 #: lib/phoenix_kit_projects/web/project_show_live.ex:6342
 #, elixir-autogen, elixir-format
 msgid "< 1 hour"
-msgstr "Менее часа"
+msgstr "менее часа"
 
 #: lib/phoenix_kit_projects/web/list_ui.ex:112
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1980
@@ -12000,3 +12000,17 @@ msgstr "Она выполнена, значит, эти задачи можно 
 #, elixir-autogen, elixir-format
 msgid "What comes next waits for a person: open the project."
 msgstr "Дальше нужно решение человека: откройте проект."
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} working day"
+msgid_plural "%{count} working days"
+msgstr[0] "%{count} рабочий день"
+msgstr[1] "%{count} рабочих дня"
+msgstr[2] "%{count} рабочих дней"
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgctxt "fractional amount"
+msgid "%{value} working days"
+msgstr "%{value} рабочего дня"

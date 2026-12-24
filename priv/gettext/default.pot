@@ -11933,3 +11933,16 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "What comes next waits for a person: open the project."
 msgstr ""
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} working day"
+msgid_plural "%{count} working days"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgctxt "fractional amount"
+msgid "%{value} working days"
+msgstr ""

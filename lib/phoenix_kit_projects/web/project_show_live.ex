@@ -115,6 +115,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Refs
   alias PhoenixKitProjects.Repeats
+  alias PhoenixKitProjects.Schedule
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Schemas.Task, as: TaskSchema
   alias PhoenixKitProjects.TaskConversion
@@ -126,11 +127,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias PhoenixKitProjects.Web.ListUi
   alias PhoenixKitProjects.Web.OutlineList
   alias PhoenixKitProjects.Web.ViewGuard
+  alias PhoenixKitProjects.WorkAmount
 
   # Schedule/assignee helpers shared with ProjectGanttLive — imported so the
   # template's bare calls resolve. See PhoenixKitProjects.Web.Helpers.
   import PhoenixKitProjects.Web.Helpers,
-    only: [task_counts_weekends?: 2, assignment_hours: 2]
+    only: [task_counts_weekends?: 2]
 
   import PhoenixKitWeb.Components.Core.TimeDisplay, only: [time_ago: 1]
   import PhoenixKitProjects.Web.Components.TaskTimes, only: [deadline_chip: 1, planned_chip: 1]
@@ -1182,13 +1184,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # auto-flags as completed when every assignment is `status: "done"`,
     # not when the rollup happens to hit 100% by other means.
     progress_sum = Enum.reduce(leaves, 0, &(&1.progress_pct + &2))
-    schedule = calculate_schedule(socket.assigns.project, assignments)
-
     # Sub-project rollup display data (V127): one batched summary query over
     # all embedded child projects, keyed by the linking-assignment uuid so the
     # row can show the child's task count + progress. Expanded rows also get a
     # refreshed child task list so a change in the child reflects immediately.
     subproject_summaries = load_subproject_summaries(assignments)
+    schedule = Schedule.of(socket.assigns.project, assignments, blocks: subproject_summaries)
 
     # One read for every expanded child's own rows (it was one per child,
     # on every refresh); what is nested under them is not shown here.
@@ -1649,6 +1650,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
     Map.new(subs, fn a -> {a.uuid, Map.get(summaries_by_child, a.child_project_uuid)} end)
   end
+
+  defp block_work(%{total_hours: hours, total_days: days}, child),
+    do: WorkAmount.text(%{hours: hours, days: days}, child.counts_weekends)
 
   # A sub-project whose child has no assignments of its own — `total == 0` in
   # the child's summary (matches `project_summaries/1`'s "empty" definition). A
@@ -7978,216 +7982,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       (assigns.statuses_available and not workflow_select?(assigns))
   end
 
-  # ── Schedule calculation ─────────────────────────────────────────
-
-  defp calculate_schedule(%{started_at: nil}, _), do: nil
-  defp calculate_schedule(_project, []), do: nil
-
-  defp calculate_schedule(project, assignments) do
-    {total_hours, effective_done} = sum_hours(project, assignments)
-
-    if total_hours == 0 do
-      nil
-    else
-      build_schedule(project, total_hours, effective_done)
-    end
-  end
-
-  defp sum_hours(project, assignments) do
-    {total, done, progress} =
-      Enum.reduce(assignments, {0, 0, 0}, fn a, {total, done, progress} ->
-        accumulate_hours(a, project, total, done, progress)
-      end)
-
-    {total, done + progress}
-  end
-
-  defp accumulate_hours(%{status: "done"} = a, project, total, done, progress) do
-    hours = assignment_hours(a, project)
-    {total + hours, done + hours, progress}
-  end
-
-  defp accumulate_hours(
-         %{track_progress: true, progress_pct: pct} = a,
-         project,
-         total,
-         done,
-         progress
-       )
-       when pct > 0 do
-    hours = assignment_hours(a, project)
-    {total + hours, done, progress + hours * pct / 100}
-  end
-
-  defp accumulate_hours(a, project, total, done, progress) do
-    {total + assignment_hours(a, project), done, progress}
-  end
-
-  defp build_schedule(project, total_hours, effective_done) do
-    now = DateTime.utc_now()
-    calendar_hours = DateTime.diff(now, project.started_at, :second) / 3600
-    # `planned_end_for/2` honors `counts_weekends`: for weekday-only
-    # projects weekend days don't consume the work budget. We keep it
-    # internal (drives the overdue/expected math) — it isn't displayed
-    # to the user; the started-at date + the per-row durations + the
-    # ETA below already tell the same story.
-    planned_end = Project.planned_end_for(project, total_hours)
-    remaining_hours = max(total_hours - effective_done, 0)
-    past_planned_end? = DateTime.compare(now, planned_end) == :gt
-    done? = remaining_hours <= 0
-
-    # Planned-elapsed = work hours under the project's schedule rules.
-    planned_elapsed_hours =
-      if project.counts_weekends,
-        do: calendar_hours,
-        else: work_hours_elapsed(project.started_at, now)
-
-    # Cap expected at 100% once calendar time has blown past the
-    # planned end. Otherwise a project with all weekends elapsed and a
-    # short total can report "0% expected" — which then makes a 0%-done
-    # project look "on time" instead of overdue.
-    raw_expected_pct = planned_elapsed_hours / total_hours * 100
-
-    expected_pct =
-      if past_planned_end? and not done? do
-        100.0
-      else
-        min(raw_expected_pct, 100)
-      end
-
-    # Cap defensively: nothing rendered should exceed 100% even if
-    # `effective_done` somehow drifts past `total_hours` (e.g. task
-    # durations edited downward after work was logged).
-    actual_pct = min(effective_done / total_hours * 100, 100)
-    delta_pct = actual_pct - expected_pct
-    overdue? = past_planned_end? and not done?
-
-    # When overdue, report calendar lateness ("1 day overdue") rather
-    # than work-hours-equivalent — for a 52-minute task that's 2 days
-    # late, "< 1 hour behind" reads as nearly-on-time, which is wrong.
-    delta_label =
-      if overdue? do
-        delta_days(now, planned_end)
-      else
-        humanize_hours(abs(delta_pct / 100 * total_hours))
-      end
-
-    %{
-      total_hours: total_hours,
-      done_hours: effective_done,
-      remaining_hours: remaining_hours,
-      elapsed_hours: planned_elapsed_hours,
-      expected_pct: round(expected_pct),
-      actual_pct: round(actual_pct),
-      delta_pct: round(delta_pct),
-      ahead?: delta_pct >= 0 and not overdue?,
-      overdue?: overdue?,
-      delta_label: delta_label,
-      projected_end: projected_end(project, now, remaining_hours)
-    }
-  end
-
-  # ETA = "if work continues at the original pace from now, this is
-  # when you'll finish". For completed projects, return the actual
-  # completion time. For unfinished projects, anchor on `now` and walk
-  # `remaining_hours` forward through the project's weekday/weekend
-  # rules — same machinery `planned_end_for/2` uses, just with a
-  # different start anchor (see `Project.eta_from/3`).
-  defp projected_end(%{completed_at: %DateTime{} = at}, _now, _remaining), do: at
-  defp projected_end(_project, now, remaining) when remaining <= 0, do: now
-  defp projected_end(project, now, remaining), do: Project.eta_from(project, now, remaining)
-
-  # Mirrors `Project.planned_end_for/2`'s weekday-only model: each
-  # weekday's calendar time contributes work hours at the 3:1 ratio
-  # (24 calendar hours = 8 work hours); weekend days contribute zero.
-  # Walks the calendar day-by-day clipping the start/end days.
-  defp work_hours_elapsed(%DateTime{} = from, %DateTime{} = to) do
-    if DateTime.compare(from, to) != :lt do
-      0
-    else
-      sum_weekday_calendar_hours(from, to) / 3.0
-    end
-  end
-
-  defp sum_weekday_calendar_hours(from, to) do
-    from_date = DateTime.to_date(from)
-    to_date = DateTime.to_date(to)
-
-    Date.range(from_date, to_date)
-    |> Enum.reduce(0.0, fn date, acc ->
-      if Date.day_of_week(date) <= 5 do
-        acc + weekday_calendar_hours_on(date, from, to)
-      else
-        acc
-      end
-    end)
-  end
-
-  defp weekday_calendar_hours_on(date, from, to) do
-    sod = DateTime.new!(date, ~T[00:00:00.000], from.time_zone)
-    eod = DateTime.new!(date, ~T[23:59:59.999], from.time_zone)
-
-    window_start = if DateTime.compare(from, sod) == :gt, do: from, else: sod
-    window_end = if DateTime.compare(to, eod) == :lt, do: to, else: eod
-
-    if DateTime.compare(window_start, window_end) == :lt do
-      DateTime.diff(window_end, window_start, :second) / 3600
-    else
-      0
-    end
-  end
-
-  defp delta_days(later, earlier) do
-    seconds = DateTime.diff(later, earlier, :second)
-    hours = seconds / 3600
-    days = hours / 24
-
-    cond do
-      hours < 1 -> gettext("< 1 hour")
-      days < 1 -> ngettext("%{count} hour", "%{count} hours", round(hours))
-      days < 2 -> gettext("1 day")
-      days < 14 -> ngettext("%{count} day", "%{count} days", round(days))
-      days < 60 -> amount(days / 7, :weeks)
-      true -> amount(days / 30, :months)
-    end
-  end
-
-  # Calendar-scale boundaries (1h, 24h, 7d, 30d) so unit transitions
-  # land at intuitive points. Previously transitioned at 8h/40h which
-  # came from "1 workday = 8h" and produced jarring jumps like
-  # 7.9h → "8 hours", 8h → "1.0 days".
-  # One whole phrase, plural-correct ("2 дня", "5 дней"): a number glued to
-  # a bare "hours" read "5 часы" in Russian. A fractional amount ("1.5")
-  # takes its own msgid — ru/pl/et put it in a different form than any
-  # whole count does.
-  defp humanize_hours(h) when h < 1, do: gettext("< 1 hour")
-  defp humanize_hours(h) when h < 24, do: ngettext("%{count} hour", "%{count} hours", round(h))
-  defp humanize_hours(h) when h < 24 * 7, do: amount(h / 24, :days)
-  defp humanize_hours(h) when h < 24 * 30, do: amount(h / (24 * 7), :weeks)
-  defp humanize_hours(h), do: amount(h / (24 * 30), :months)
-
-  defp amount(value, unit) do
-    rounded = Float.round(value * 1.0, 1)
-
-    if rounded == trunc(rounded),
-      do: whole_amount(trunc(rounded), unit),
-      else: fractional_amount(rounded, unit)
-  end
-
-  defp whole_amount(n, :days), do: ngettext("%{count} day", "%{count} days", n)
-  defp whole_amount(n, :weeks), do: ngettext("%{count} week", "%{count} weeks", n)
-  defp whole_amount(n, :months), do: ngettext("%{count} month", "%{count} months", n)
-
-  # "4,6 kuud", not "4.6 kuud": the page's decimal separator.
-  defp fractional_amount(v, :days),
-    do: pgettext("fractional amount", "%{value} days", value: L10n.format_decimal(v))
-
-  defp fractional_amount(v, :weeks),
-    do: pgettext("fractional amount", "%{value} weeks", value: L10n.format_decimal(v))
-
-  defp fractional_amount(v, :months),
-    do: pgettext("fractional amount", "%{value} months", value: L10n.format_decimal(v))
-
   # ── Priority display (Phase C) ───────────────────────────────────
 
   defp priority_class("urgent"), do: "badge-error"
@@ -8986,7 +8780,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 <div class="flex items-center gap-2">
                   <.icon name="hero-clock" class="w-4 h-4 text-base-content/60" />
                   <span class="text-base-content/60">{gettext("Remaining:")}</span>
-                  <span class="font-medium">{humanize_hours(@schedule.remaining_hours)}</span>
+                  <span class="font-medium">{WorkAmount.text(@schedule.remaining, @project.counts_weekends)}</span>
                 </div>
                 <span class="text-base-content/40">·</span>
                 <div class="flex items-center gap-2">
@@ -9644,8 +9438,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           a={child}
                           faces={(assigns[:child_faces] || %{})[child.uuid]}
                         />
-                        <span :if={sp_summary && sp_summary.total_hours > 0} class="ml-auto badge badge-ghost badge-sm gap-1">
-                          <.icon name="hero-clock" class="w-3 h-3" /> {humanize_hours(sp_summary.total_hours)}
+                        <span :if={sp_summary && sp_summary.total_hours > 0} class="ml-auto badge badge-ghost badge-sm gap-1" data-block-work>
+                          <.icon name="hero-clock" class="w-3 h-3" /> {block_work(sp_summary, child)}
                         </span>
                       </div>
 

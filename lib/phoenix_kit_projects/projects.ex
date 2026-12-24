@@ -26,6 +26,8 @@ defmodule PhoenixKitProjects.Projects do
     TaskDependency
   }
 
+  alias PhoenixKitProjects.WorkAmount
+
   # Dialyzer loses opacity on `MapSet.t()` whenever an empty MapSet
   # (`MapSet.new()` — `%MapSet{map: %{}}`) seeds a recursive helper
   # whose spec is `MapSet.t()` (`%MapSet{map: internal(value)}`).
@@ -2323,7 +2325,7 @@ defmodule PhoenixKitProjects.Projects do
       |> repo().all()
       |> Map.new()
 
-    hours_by_project = batched_planned_hours(projects_by_uuid, uuids)
+    work_by_project = batched_planned_work(projects_by_uuid, uuids)
 
     # Per-project sub-project linking rows (V127), split into "has content" vs
     # "empty" (the child project has no assignments of its own yet). An EMPTY
@@ -2343,7 +2345,8 @@ defmodule PhoenixKitProjects.Projects do
 
       progress_sum = progress_sum_by_project |> Map.get(p.uuid, 0) |> Kernel.||(0)
 
-      total_hours = Map.get(hours_by_project, p.uuid, 0.0)
+      %{hours: total_hours, days: total_days} =
+        Map.get(work_by_project, p.uuid, %{hours: 0.0, days: 0.0})
 
       # `Project.planned_end_for/2` skips weekend days for weekday-only
       # projects so the dashboard's `late` flag aligns with the project
@@ -2362,6 +2365,8 @@ defmodule PhoenixKitProjects.Projects do
         in_progress: in_progress,
         progress_pct: if(progress_total > 0, do: round(progress_sum / progress_total), else: 0),
         total_hours: total_hours,
+        # The same work in days, each step by its own measure (`WorkAmount`).
+        total_days: total_days,
         planned_end: planned_end,
         subproject_count: Map.get(subproject_counts_by_project, p.uuid, 0)
       }
@@ -2547,20 +2552,22 @@ defmodule PhoenixKitProjects.Projects do
     end)
   end
 
-  # Batched sum of estimated hours per project. Joins each assignment
+  # Batched sum of estimated work per project. Joins each assignment
   # to its task for the duration fallback (assignment.estimated_duration
   # takes precedence; otherwise task.estimated_duration). Returns
-  # %{project_uuid => float_hours}; projects without durations are absent.
-  defp batched_planned_hours(_projects_by_uuid, []), do: %{}
+  # %{project_uuid => WorkAmount.t()}; projects without durations are absent.
+  defp batched_planned_work(_projects_by_uuid, []), do: %{}
 
-  defp batched_planned_hours(projects_by_uuid, uuids) do
+  defp batched_planned_work(projects_by_uuid, uuids) do
     # LEFT join (not inner) so sub-project linking rows — which have no task
     # template (V127) — aren't dropped. Their hours come from the denormalized
     # `estimated_duration` (the child project's rolled-up total, stored in
     # minutes), so the `a_dur && a_unit` branch below uses the assignment value
-    # and never dereferences the nil task.
+    # and never dereferences the nil task. Such hours are in the child
+    # project's measure, so it is the child's that turns them into days.
     from(a in Assignment,
       left_join: t in assoc(a, :task),
+      left_join: cp in assoc(a, :child_project),
       where: a.project_uuid in ^uuids,
       select: {
         a.project_uuid,
@@ -2568,21 +2575,23 @@ defmodule PhoenixKitProjects.Projects do
         a.estimated_duration_unit,
         a.counts_weekends,
         t.estimated_duration,
-        t.estimated_duration_unit
+        t.estimated_duration_unit,
+        cp.counts_weekends
       }
     )
     |> accepted_only()
     |> leaves_only()
     |> repo().all()
-    |> Enum.reduce(%{}, fn {puuid, a_dur, a_unit, a_cw, t_dur, t_unit}, acc ->
+    |> Enum.reduce(%{}, fn {puuid, a_dur, a_unit, a_cw, t_dur, t_unit, child_cw}, acc ->
       project = Map.get(projects_by_uuid, puuid)
       cw? = if is_nil(a_cw), do: project && project.counts_weekends, else: a_cw
 
       {dur, unit} =
         if a_dur && a_unit, do: {a_dur, a_unit}, else: {t_dur, t_unit}
 
-      hours = Task.to_hours(dur, unit, cw?)
-      Map.update(acc, puuid, hours, &(&1 + hours))
+      measure = if is_nil(child_cw), do: cw? == true, else: child_cw
+      work = dur |> Task.to_hours(unit, cw?) |> WorkAmount.of(measure)
+      Map.update(acc, puuid, work, &WorkAmount.add(&1, work))
     end)
   end
 

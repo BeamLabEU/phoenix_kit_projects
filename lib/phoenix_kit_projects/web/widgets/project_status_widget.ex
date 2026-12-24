@@ -43,22 +43,11 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectStatusWidget do
   defp assign_project_data(socket, %Project{} = project) do
     summary = safe_project_summary(project)
 
-    remaining =
-      if summary,
-        do: max(summary.total_hours - summary.total_hours * summary.progress_pct / 100, 0.0),
-        else: 0.0
-
     socket
     |> assign(:summary, summary)
     |> assign(:lifecycle, Project.derived_status(project))
     |> assign(:wf_status, workflow_status(project))
-    |> assign(
-      :eta,
-      if(project.started_at,
-        do: Project.eta_from(project, DateTime.utc_now(), remaining),
-        else: nil
-      )
-    )
+    |> assign(:eta, eta(project, summary, DateTime.utc_now()))
   end
 
   defp workflow_status(project) do
@@ -109,7 +98,7 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectStatusWidget do
         <div :if={@view == "detailed" and @summary} class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
           <.stat label={gettext("Tasks")} value={"#{@summary.done}/#{@summary.total}"} />
           <.stat label={gettext("In progress")} value={@summary.in_progress} />
-          <.stat label={gettext("Estimate")} value={hours(@summary.total_hours)} />
+          <.stat label={gettext("Estimate")} value={estimate(@project, @summary)} />
           <.stat label={gettext("ETA")} value={date(@eta)} />
         </div>
       </div>

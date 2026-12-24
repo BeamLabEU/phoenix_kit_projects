@@ -82,14 +82,6 @@ defmodule PhoenixKitProjects.Web.Helpers do
   """
   defdelegate task_counts_weekends?(a, project), to: PhoenixKitProjects.ScheduleLayout
 
-  @doc """
-  The estimated hours for an assignment: its own duration override if set,
-  otherwise the underlying task's duration (nil-safe). Weekends are honored
-  per `task_counts_weekends?/2`. Delegates to
-  `PhoenixKitProjects.ScheduleLayout`.
-  """
-  defdelegate assignment_hours(a, project), to: PhoenixKitProjects.ScheduleLayout
-
   # ─────────────────────────────────────────────────────────────────
   # Embeddable LV whitelist
   # ─────────────────────────────────────────────────────────────────
