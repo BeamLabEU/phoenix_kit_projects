@@ -1828,6 +1828,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       project_uuid: a.project_uuid,
       page_uuid: socket.assigns.project.uuid,
       user_uuid: actor,
+      acting: acting_as(socket.assigns[:phoenix_kit_current_scope]),
       status: a.status,
       force: params["force"],
       locale: L10n.current_content_lang()
@@ -1844,6 +1845,15 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {:noreply, load_quick_done(socket)}
     end
   end
+
+  # What the session says of the account (the role it acts as, the link it acts
+  # for an organization through), and the role in effect: never the rights.
+  defp acting_as(%Scope{user: %User{} = user} = scope) do
+    role = Scope.active_role(scope)
+    %{session: User.put_session_fields(%User{}, user), role_uuid: role && role.uuid}
+  end
+
+  defp acting_as(_no_scope), do: %{session: nil, role_uuid: nil}
 
   # What became of a Done. An embed draws no `:info` flash, but this one it
   # does (`said`): it can come long after the press, and is all the answer
@@ -1953,6 +1963,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          %Assignment{} = a <- Projects.get_assignment(held.uuid),
          :ok <- same_step(a, held),
          socket = held_socket(held, project, a),
+         :ok <- still_acting(socket, held),
          :ok <- may_close_now(socket, a) do
       close_held(socket, a, held)
     else
@@ -1975,7 +1986,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   defp held_socket(held, project, a) do
-    user = held.user_uuid |> Auth.get_user() |> Auth.ensure_active_user()
+    user = held.user_uuid |> Auth.get_user() |> Auth.ensure_active_user() |> same_session(held)
     own? = a.project_uuid == project.uuid
 
     %Phoenix.LiveView.Socket{assigns: %{__changed__: %{}, flash: %{}}}
@@ -1989,6 +2000,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       subproject_child_tasks: if(own?, do: %{}, else: %{a.project_uuid => [a]})
     )
     |> WebHelpers.assign_embed_user(%{})
+  end
+
+  defp same_session(%User{} = user, %{acting: %{session: %User{} = session}}),
+    do: User.put_session_fields(user, session)
+
+  defp same_session(user, _held), do: user
+
+  # Core takes the account's default role where the one the session names is
+  # gone: the person did not press as that one.
+  defp still_acting(_socket, %{acting: %{role_uuid: nil}}), do: :ok
+
+  defp still_acting(socket, %{acting: %{role_uuid: uuid}}) do
+    if Enum.any?(socket.assigns.phoenix_kit_current_scope.role_records, &(&1.uuid == uuid)),
+      do: :ok,
+      else: {:refused, gettext("You don't have permission to do that here.")}
   end
 
   defp may_close_now(socket, a) do

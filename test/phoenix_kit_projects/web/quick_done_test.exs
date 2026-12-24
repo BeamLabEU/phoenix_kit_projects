@@ -17,6 +17,8 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
+  alias PhoenixKit.Users.{Auth, RolePermission, Roles}
+  alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKitProjects.{Checks, Members, Projects, PubSub, QuickDone}
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web.{AssignmentViewLive, ProjectShowLive}
@@ -607,6 +609,92 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       assert status(c) == "todo"
       assert [_] = ctx.told.(c)
       refute has_element?(view, dialog(ctx.root))
+    end
+  end
+
+  # An account with two roles a session switches between; `first` is the one a
+  # session that never switched acts as.
+  describe "the role the person was acting in" do
+    setup ctx do
+      {:ok, _} = PhoenixKit.Settings.update_boolean_setting("role_switcher_enabled", true)
+      user = user!("two-roles")
+
+      [first, second] =
+        for name <- ["First", "Second"] do
+          {:ok, role} = Roles.create_role(%{"name" => "#{name}-#{uniq()}"})
+          {:ok, _} = Roles.assign_role(user, role.name)
+          role
+        end
+
+      allow = fn role ->
+        for key <- ["projects", "projects.admin_all"],
+            do: Repo.insert!(%RolePermission{role_uuid: role.uuid, module_key: key})
+      end
+
+      acting = fn role ->
+        scope = Scope.for_user(%{Auth.get_user(user.uuid) | active_role_uuid: role.uuid})
+        assert Scope.active_role(scope).uuid == role.uuid
+        # The test session is a cookie: a whole account does not fit.
+        slim = %Auth.User{uuid: user.uuid, email: user.email, active_role_uuid: role.uuid}
+        scope = %{scope | user: slim, role_records: []}
+
+        {:ok, view, _} =
+          live(put_test_scope(ctx.anon, scope), "/en/admin/projects/#{ctx.root.uuid}")
+
+        view
+      end
+
+      %{user: user, first: first, second: second, allow: allow, acting: acting}
+    end
+
+    test "its rights are the ones the write asks", ctx do
+      ctx.allow.(ctx.second)
+      row = step!(ctx.root, "a")
+      view = ctx.acting.(ctx.second)
+      done(view, row)
+      assert has_element?(view, held(row))
+
+      write!(row)
+      assert {status(row), fresh(row).completed_by_uuid} == {"done", ctx.user.uuid}
+    end
+
+    test "a right of another role of the account does not stand in", ctx do
+      flag!(ctx.root)
+      ctx.allow.(ctx.first)
+      row = step!(ctx.root, "a", person!(ctx.user))
+      view = ctx.acting.(ctx.second)
+      done(view, row)
+      assert has_element?(view, held(row))
+
+      {:ok, _} =
+        Projects.update_assignment_form(fresh(row), %{
+          "assignees" => [{"person", ctx.olga.uuid}]
+        })
+
+      assert {:ok, {:refused, _}} = QuickDone.write_now(row.uuid)
+      assert status(row) == "todo"
+    end
+
+    test "taken away meanwhile, the Done is refused", ctx do
+      for role <- [ctx.first, ctx.second], do: ctx.allow.(role)
+      row = step!(ctx.root, "a")
+      view = ctx.acting.(ctx.second)
+      done(view, row)
+      {:ok, _} = Roles.remove_role(ctx.user, ctx.second.name)
+
+      assert {:ok, {:refused, _}} = QuickDone.write_now(row.uuid)
+      assert status(row) == "todo"
+      assert has_element?(view, "#flash-error", "You don't have permission to do that here.")
+    end
+
+    test "the other role taken away changes nothing", ctx do
+      ctx.allow.(ctx.second)
+      row = step!(ctx.root, "a")
+      done(ctx.acting.(ctx.second), row)
+      {:ok, _} = Roles.remove_role(ctx.user, ctx.first.name)
+
+      write!(row)
+      assert status(row) == "done"
     end
   end
 
