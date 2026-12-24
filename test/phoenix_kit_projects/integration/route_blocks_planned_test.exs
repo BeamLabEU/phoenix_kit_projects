@@ -1,8 +1,8 @@
 defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
   @moduledoc """
-  A sub-project of a route in the projects list ("Planned end") and in the
-  schedule widget: judged by the top project's plan, as on its own page, though
-  it was started together with the project.
+  A route and its sub-projects in the projects list ("Planned end") and in the
+  schedule widget: judged by the top project's plan, as on their own pages,
+  though a sub-project was started together with the project.
 
       root (strict order), started `ago(n)` days before now, weekends count
         A:  a1 (10 days)
@@ -14,8 +14,17 @@ defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Extensions, Features, ListMetrics, Projects, QueryCounter, Schedule}
-  alias PhoenixKitProjects.Schemas.Project
+  alias PhoenixKitProjects.{
+    Extensions,
+    Features,
+    L10n,
+    ListMetrics,
+    Projects,
+    QueryCounter,
+    Schedule
+  }
+
+  alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget
 
@@ -90,6 +99,67 @@ defmodule PhoenixKitProjects.Integration.RouteBlocksPlannedTest do
     assert DateTime.compare(planned_end, DateTime.utc_now()) == :gt
     assert mark(b) == :behind
     assert widget(b) =~ "progress-error"
+  end
+
+  # One step after another, `lengths` in days.
+  defp steps!(started_at, lengths) do
+    root = fixture_project(%{"start_mode" => "immediate", "counts_weekends" => "true"})
+    {:ok, root} = Features.set_flags(root, %{"strict_order" => true})
+    {:ok, root} = Projects.start_project(root, started_at)
+    {root, for({n, i} <- Enum.with_index(lengths), do: days!(root, "s#{i}", n))}
+  end
+
+  test "a route itself is late as soon as its page says so" do
+    # The first step was to end two days ago, the last one in 18 days.
+    {root, _} = steps!(ago(4), [2, 20])
+    assert mark(root) == :behind
+    assert %{late?: true, planned_end: planned_end} = listed(root)
+    assert DateTime.compare(planned_end, DateTime.utc_now()) == :gt
+    assert widget(root) =~ "badge-error"
+  end
+
+  test "the widget's forecast of a route is its page's" do
+    {root, [first, _]} = steps!(ago(1), [1, 21])
+
+    from(a in Assignment, where: a.uuid == ^first.uuid)
+    |> Repo.update_all(set: [status: "done", completed_at: ago(0), progress_pct: 100])
+
+    page = Schedule.of(root, Projects.list_assignments(root.uuid))
+    assert page.mark == nil
+    assert same_second?(page.projected_end, DateTime.add(ago(0), 21 * 86_400))
+    html = widget(root)
+    refute html =~ "badge-error"
+
+    assert html
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("span.ml-auto.font-semibold")
+           |> LazyHTML.text() == L10n.format_date(page.projected_end)
+  end
+
+  test "an archived project has no red planned end, in a route or not" do
+    for strict <- [true, false] do
+      %{root: root} = route!(ago(30), strict)
+      assert %{late?: true} = listed(root)
+      assert widget(root) =~ "badge-error"
+
+      from(p in Project, where: p.uuid == ^root.uuid)
+      |> Repo.update_all(set: [archived_at: ago(1)])
+
+      root = Projects.get_project(root.uuid)
+      assert %{late?: false} = listed(root)
+      html = widget(root)
+      refute html =~ "badge-error"
+      refute html =~ "progress-error"
+    end
+  end
+
+  test "the days of a sub-project are in its own measure" do
+    root = fixture_project(%{"counts_weekends" => "false"})
+    block = block!(root, "Weekend work", ago(0))
+    days!(block, "two", 2)
+    Projects.recompute_project_completion(block.uuid)
+
+    assert Projects.project_summary(root).total_days == 2
   end
 
   test "inside an archived project it is not late" do

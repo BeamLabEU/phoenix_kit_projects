@@ -11,7 +11,7 @@ defmodule PhoenixKitProjects.ListMetrics do
 
     * `:tasks`    — `%{total, done, open, has_work, progress_pct, planned_end,
       late?, subprojects}` — its own tasks; progress rolls sub-projects in; a
-      route's sub-project ends when the route's plan says (`Schedule.in_routes/2`)
+      route and its sub-projects end when the route's plan says (`Schedule.in_routes/2`)
     * `:due`      — `%{overdue, next_due}` (a task's deadline)
     * `:events`   — the next event's start, where the project has one
     * `:members`  — `%{count, people: [%{uuid, name, role}]}`, oldest first
@@ -108,7 +108,10 @@ defmodule PhoenixKitProjects.ListMetrics do
     |> Map.new(fn node ->
       planned =
         in_routes[node.project.uuid] ||
-          %{planned_end: node.planned_end, late?: past?(node.planned_end, now)}
+          %{
+            planned_end: node.planned_end,
+            late?: is_nil(node.project.archived_at) and past?(node.planned_end, now)
+          }
 
       {node.project.uuid,
        %{

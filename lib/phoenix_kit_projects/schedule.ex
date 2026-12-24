@@ -76,14 +76,14 @@ defmodule PhoenixKitProjects.Schedule do
   end
 
   @doc """
-  The sub-projects among `projects` that are part of a started route, as a list
-  shows them: `%{project_uuid => %{planned_end, projected_end, late?}}`. When the
-  top project's plan ends each, the forecast, and whether it is behind, as
-  `of/3` has it. One that has not started, has ended or holds no estimate is
+  The projects among `projects` that are part of a started route (its top
+  project and the sub-projects in it), as a list shows them:
+  `%{project_uuid => %{planned_end, projected_end, late?}}`. When the top
+  project's plan ends each, the forecast, and whether it is behind or overdue,
+  as `of/3` has it. One that has not started, has ended or holds no estimate is
   absent, as is any other project: those go by their own start.
 
-  The trees above are read once for the whole list; a list without sub-projects
-  costs one read.
+  The routes and their trees are read once for the whole list.
   """
   @spec in_routes([Project.t()], keyword()) :: %{
           Ecto.UUID.t() => %{
@@ -95,26 +95,23 @@ defmodule PhoenixKitProjects.Schedule do
   def in_routes(projects, opts \\ []) do
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
     open = for p <- projects, p.started_at, is_nil(p.completed_at), do: p
-    parents = open |> Enum.map(& &1.uuid) |> Projects.parent_map()
-    blocks = Enum.filter(open, &parents[&1.uuid])
-    routes = blocks |> Enum.map(& &1.uuid) |> Order.routes()
-    # Never past a template: the top of a line can be the sub-project itself.
-    blocks = Enum.filter(blocks, &match?([_, _ | _], routes[&1.uuid]))
+    routes = open |> Enum.map(& &1.uuid) |> Order.routes()
+    in_routes = Enum.filter(open, &routes[&1.uuid])
 
     trees =
-      blocks
+      in_routes
       |> Enum.flat_map(&[List.last(routes[&1.uuid]).uuid, &1.uuid])
       |> Projects.assignments_by_project(preload: [:task, :child_project])
 
-    for block <- blocks,
-        line = routes[block.uuid],
-        route = ScheduleLayout.route(block, line, trees, now),
+    for project <- in_routes,
+        line = routes[project.uuid],
+        route = ScheduleLayout.route(project, line, trees, now),
         Enum.any?(route.steps, &(&1.amount.hours > 0)),
         into: %{} do
       late? =
-        not Enum.any?(line, & &1.archived_at) and late_by(block, route.steps, now).hours > 0
+        not Enum.any?(line, & &1.archived_at) and late_by(project, route.steps, now).hours > 0
 
-      {block.uuid, %{planned_end: route.planned_end, projected_end: route.ends, late?: late?}}
+      {project.uuid, %{planned_end: route.planned_end, projected_end: route.ends, late?: late?}}
     end
   end
 

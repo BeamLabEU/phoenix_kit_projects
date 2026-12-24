@@ -49,13 +49,13 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget do
       _ ->
         late? =
           summary && summary.planned_end && summary.progress_pct < 100 &&
-            DateTime.compare(now, summary.planned_end) == :gt
+            is_nil(project.archived_at) && DateTime.compare(now, summary.planned_end) == :gt
 
         assign(socket, summary: summary, eta: eta(project, summary, now), late?: late? == true)
     end
   end
 
-  # A sub-project of a route goes by the route's plan, not by its own start.
+  # A route and its sub-projects go by the route's plan, as on their pages.
   defp in_route(project, now) do
     Schedule.in_routes([project], now: now)[project.uuid]
   rescue
