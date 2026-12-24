@@ -80,24 +80,51 @@ defmodule PhoenixKitProjects.ScheduleLayout do
     Enum.map(projects, &tree_from(&1, by_project))
   end
 
+  @doc """
+  The steps of a project's tree (the rows that are work: no sub-project's row,
+  no task with subtasks) in the order of the plan, each with its amount of work
+  and its planned end: the walk of `tree/1` from the project's start by the
+  steps' lengths alone, their own dates aside. `by_project` holds the rows of
+  the project and of what is nested in it, as
+  `Projects.assignments_by_project/2` reads them.
+  """
+  @spec steps(Project.t(), %{String.t() => [Assignment.t()]}) ::
+          [%{item: item(), amount: WorkAmount.t(), planned_end: DateTime.t()}]
+  def steps(%Project{} = project, by_project) do
+    items = collect_items(project, nil, 0, by_project, %{})
+    layout = plan(items, project)
+    parents = MapSet.new(items, & &1.parent_uuid)
+
+    for item <- items,
+        not MapSet.member?(parents, item.uuid),
+        not Assignment.subproject?(item.assignment) do
+      %{
+        item: item,
+        amount: assignment_amount(item.assignment, item.project),
+        planned_end: DateTime.from_naive!(layout[item.uuid].end, "Etc/UTC")
+      }
+    end
+  end
+
   defp tree_from(%Project{} = project, by_project) do
     items = collect_items(project, nil, 0, by_project, %{})
+    {items, pin_dates(items, plan(items, project))}
+  end
 
-    layout =
-      PhoenixLiveGantt.Layout.sequential(items,
-        start: DateTime.to_naive(schedule_anchor(project)),
-        id: & &1.uuid,
-        parent_id: & &1.parent_uuid,
-        order: & &1.position,
-        duration: fn it -> assignment_hours(it.assignment, it.project) end,
-        advance: &advance_through_calendar/3,
-        # No artificial minimum — reflect the real schedule. A task spans
-        # exactly its duration; consumers decide how a zero-length span shows
-        # (the gantt collapses it to a milestone, the calendar keeps its day).
-        min_span: {:second, 0}
-      )
-
-    {items, pin_dates(items, layout)}
+  # Every item one after another from the project's start.
+  defp plan(items, project) do
+    PhoenixLiveGantt.Layout.sequential(items,
+      start: DateTime.to_naive(schedule_anchor(project)),
+      id: & &1.uuid,
+      parent_id: & &1.parent_uuid,
+      order: & &1.position,
+      duration: fn it -> assignment_hours(it.assignment, it.project) end,
+      advance: &advance_through_calendar/3,
+      # No artificial minimum — reflect the real schedule. A task spans
+      # exactly its duration; consumers decide how a zero-length span shows
+      # (the gantt collapses it to a milestone, the calendar keeps its day).
+      min_span: {:second, 0}
+    )
   end
 
   # Puts every task that carries its own dates on them, then widens each

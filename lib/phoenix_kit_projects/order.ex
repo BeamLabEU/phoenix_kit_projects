@@ -81,6 +81,30 @@ defmodule PhoenixKitProjects.Order do
   defp on_above?(uuid, parents, on, hops),
     do: Map.get(on, uuid, false) or on_above?(Map.get(parents, uuid), parents, on, hops - 1)
 
+  @doc """
+  The projects of `project_uuids` whose steps go one after another now: the
+  strict order acts on them (on there or above, never past a template) and the
+  top project of the line has started. `%{project_uuid => line}`, the line
+  nearest first (`Projects.lines/1`); the others are absent. The reads grow
+  with the depth of the tree, not with the number of projects.
+  """
+  @spec routes([binary()]) :: %{binary() => [Project.t()]}
+  def routes([]), do: %{}
+
+  def routes(project_uuids) when is_list(project_uuids) do
+    lines =
+      for {uuid, line} <- Projects.lines(Enum.uniq(project_uuids)),
+          line = Enum.take_while(line, &(not &1.is_template)),
+          line != [] and List.last(line).started_at != nil,
+          into: %{},
+          do: {uuid, line}
+
+    on =
+      lines |> Map.values() |> Enum.concat() |> Enum.uniq_by(& &1.uuid) |> Features.on_many(@flag)
+
+    Map.filter(lines, fn {_uuid, line} -> Enum.any?(line, &on[&1.uuid]) end)
+  end
+
   # ── What is read ────────────────────────────────────────────────────
 
   @doc """

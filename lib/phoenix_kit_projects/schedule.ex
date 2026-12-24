@@ -1,26 +1,44 @@
 defmodule PhoenixKitProjects.Schedule do
   @moduledoc """
   How a started project stands against its plan: the work left, the forecast
-  and whether it is ahead, behind or overdue. What the project page's header
+  and its mark (ahead, behind, overdue or none). What the project page's header
   and its summary strip show.
 
   Work is added up as `WorkAmount`s, step by step, so the days left and the
   forecast laid out from now are the same days.
+
+  Two ways to be behind:
+
+    * where the strict order acts (`Order.routes/1`) the steps go one after
+      another, so a step's planned end means something: behind is an open step
+      whose planned end has passed, by the working time since. A step with no
+      estimate has no end to miss. Ahead is said from a whole day on;
+    * elsewhere, the share done against the share of the plan's time gone.
+
+  Past the project's own planned end it is overdue either way. A completed or
+  archived project (or one inside an archived project, where the strict order
+  acts) has no mark.
   """
 
   use Gettext, backend: PhoenixKitProjects.Gettext
 
-  alias PhoenixKitProjects.{Outline, ScheduleLayout, WorkAmount}
+  alias PhoenixKitProjects.{Order, Outline, Projects, ScheduleLayout, WorkAmount}
   alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
 
+  @type mark :: :ahead | :behind | :overdue | nil
+
+  @typedoc """
+  `expected_pct` is nil where the mark does not come from the straight line of
+  expected percent.
+  """
   @type t :: %{
           total: WorkAmount.t(),
           remaining: WorkAmount.t(),
-          expected_pct: non_neg_integer(),
+          expected_pct: non_neg_integer() | nil,
           actual_pct: non_neg_integer(),
-          ahead?: boolean(),
-          overdue?: boolean(),
-          delta_label: String.t(),
+          mark: mark(),
+          delta: WorkAmount.t(),
+          delta_label: String.t() | nil,
           projected_end: DateTime.t()
         }
 
@@ -34,26 +52,97 @@ defmodule PhoenixKitProjects.Schedule do
       (`Projects.project_summaries/1`): the days of a block come from its own
       steps, not from the total its row carries.
     * `:now` — the moment to judge at.
+
+  Reads whether the strict order acts and, where it does, the steps nested in
+  the project: a few reads per level of the tree, none for a project that has
+  ended or is archived.
   """
   @spec of(Project.t(), [Assignment.t()], keyword()) :: t() | nil
   def of(project, rows, opts \\ [])
   def of(%Project{started_at: nil}, _rows, _opts), do: nil
 
   def of(%Project{} = project, rows, opts) do
-    blocks = Keyword.get(opts, :blocks, %{})
     now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
 
-    {total, done} =
+    case route(project) do
+      nil -> by_percent(project, rows, Keyword.get(opts, :blocks, %{}), now)
+      line -> by_steps(project, rows, line, now)
+    end
+  end
+
+  # The line of projects above one that is a route, for one still to be judged.
+  defp route(project) do
+    if ended?(project), do: nil, else: Order.routes([project.uuid])[project.uuid]
+  end
+
+  defp ended?(project), do: project.completed_at != nil or project.archived_at != nil
+
+  defp by_percent(project, rows, blocks, now) do
+    work =
       rows
       |> Outline.leaves()
-      |> Enum.reduce({WorkAmount.zero(), WorkAmount.zero()}, fn a, {total, done} ->
-        amount = amount(a, project, blocks[a.uuid])
+      |> Enum.map(&{&1, amount(&1, project, blocks[&1.uuid])})
+      |> work()
 
-        {WorkAmount.add(total, amount),
-         WorkAmount.add(done, WorkAmount.scale(amount, share_done(a)))}
-      end)
+    if work.total.hours > 0 do
+      standing = against_plan(project, work, now)
+      if ended?(project), do: unmarked(standing), else: standing
+    end
+  end
 
-    if total.hours == 0, do: nil, else: build(project, total, done, now)
+  defp by_steps(project, rows, line, now) do
+    steps = project |> steps(rows)
+    work = steps |> Enum.map(&{&1.item.assignment, &1.amount}) |> work()
+
+    if work.total.hours > 0 do
+      standing = against_plan(project, work, now)
+      late = late_by(project, steps, now)
+
+      cond do
+        Enum.any?(line, & &1.archived_at) ->
+          unmarked(standing)
+
+        standing.mark == :overdue ->
+          standing
+
+        late.hours > 0 ->
+          %{standing | mark: :behind, expected_pct: nil, delta_label: text(late, project)}
+
+        standing.mark == :ahead and standing.delta.days >= 1 ->
+          standing
+
+        true ->
+          unmarked(standing)
+      end
+    end
+  end
+
+  defp steps(project, rows) do
+    children = for %{child_project_uuid: uuid} when is_binary(uuid) <- rows, do: uuid
+
+    nested = Projects.assignments_by_project(children, preload: [:task, :child_project])
+    ScheduleLayout.steps(project, Map.put(nested, project.uuid, rows))
+  end
+
+  # The working time since the earliest planned end an open step has missed.
+  defp late_by(project, steps, now) do
+    steps
+    |> Enum.filter(&(&1.item.assignment.status != "done" and &1.amount.hours > 0))
+    |> Enum.map(&Project.work_hours_between(project, &1.planned_end, now))
+    |> Enum.max(fn -> 0 end)
+    |> WorkAmount.of(weekends?(project))
+  end
+
+  defp unmarked(standing), do: %{standing | mark: nil, delta_label: nil}
+
+  defp work(amounts) do
+    Enum.reduce(amounts, %{total: WorkAmount.zero(), done: WorkAmount.zero()}, fn
+      {a, amount}, %{total: total, done: done} ->
+        %{
+          total: WorkAmount.add(total, amount),
+          done: WorkAmount.add(done, WorkAmount.scale(amount, share_done(a)))
+        }
+    end)
   end
 
   defp amount(_a, _project, %{total_hours: hours, total_days: days}),
@@ -65,7 +154,7 @@ defmodule PhoenixKitProjects.Schedule do
   defp share_done(%{track_progress: true, progress_pct: pct}) when pct > 0, do: pct / 100
   defp share_done(_a), do: 0
 
-  defp build(project, total, done, now) do
+  defp against_plan(project, %{total: total, done: done}, now) do
     # `planned_end_for/2` honors `counts_weekends`: for weekday-only
     # projects weekend days don't consume the work budget. It isn't displayed:
     # the start, the per-row durations and the forecast tell the same story.
@@ -93,26 +182,31 @@ defmodule PhoenixKitProjects.Schedule do
     actual_pct = min(done.hours / total.hours * 100, 100)
     delta_pct = actual_pct - expected_pct
 
+    delta = WorkAmount.scale(total, abs(delta_pct) / 100)
+
     # When overdue, report calendar lateness ("1 day overdue") rather
     # than work-hours-equivalent — for a 52-minute task that's 2 days
     # late, "< 1 hour behind" reads as nearly-on-time, which is wrong.
-    delta_label =
-      if overdue?,
-        do: calendar_text(DateTime.diff(now, planned_end, :second)),
-        else:
-          total |> WorkAmount.scale(abs(delta_pct) / 100) |> WorkAmount.text(weekends?(project))
+    {mark, delta_label} =
+      cond do
+        overdue? -> {:overdue, calendar_text(DateTime.diff(now, planned_end, :second))}
+        delta_pct >= 0 -> {:ahead, text(delta, project)}
+        true -> {:behind, text(delta, project)}
+      end
 
     %{
       total: total,
       remaining: remaining,
       expected_pct: round(expected_pct),
       actual_pct: round(actual_pct),
-      ahead?: delta_pct >= 0 and not overdue?,
-      overdue?: overdue?,
+      mark: mark,
+      delta: delta,
       delta_label: delta_label,
       projected_end: projected_end(project, now, remaining)
     }
   end
+
+  defp text(amount, project), do: WorkAmount.text(amount, weekends?(project))
 
   defp weekends?(%Project{counts_weekends: counts}), do: counts == true
 

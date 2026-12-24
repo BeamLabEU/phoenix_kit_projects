@@ -7817,25 +7817,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       >
         {ngettext("%{count} open task", "%{count} open tasks", @open_tasks)}
       </span>
-      <%= if @running? && @schedule && not @ongoing? do %>
-        <% detail = gettext("%{actual}% done vs %{expected}% expected", actual: @schedule.actual_pct, expected: @schedule.expected_pct) %>
-        <%= cond do %>
-          <% @schedule.overdue? -> %>
-            <span class="badge badge-error h-8 px-3 text-sm gap-1 whitespace-nowrap" title={detail}>
-              <.icon name="hero-exclamation-triangle" class="w-3 h-3" />
-              {gettext("%{delta} overdue", delta: @schedule.delta_label)}
-            </span>
-          <% @schedule.ahead? -> %>
-            <span class="badge badge-success h-8 px-3 text-sm gap-1 whitespace-nowrap" title={detail}>
-              <.icon name="hero-arrow-trending-up" class="w-3 h-3" />
-              {gettext("%{delta} ahead", delta: @schedule.delta_label)}
-            </span>
-          <% true -> %>
-            <span class="badge badge-error h-8 px-3 text-sm gap-1 whitespace-nowrap" title={detail}>
-              <.icon name="hero-arrow-trending-down" class="w-3 h-3" />
-              {gettext("%{delta} behind", delta: @schedule.delta_label)}
-            </span>
-        <% end %>
+      <%= if @running? && @schedule && @schedule.mark && not @ongoing? do %>
+        <% {color, icon, text} = schedule_mark(@schedule) %>
+        <span
+          class={["badge h-8 px-3 text-sm gap-1 whitespace-nowrap", color]}
+          title={@schedule.expected_pct && gettext("%{actual}% done vs %{expected}% expected", actual: @schedule.actual_pct, expected: @schedule.expected_pct)}
+          data-schedule-mark={@schedule.mark}
+        >
+          <.icon name={icon} class="w-3 h-3" />
+          {text}
+        </span>
       <% end %>
       <%= if @startable? and @can_start? do %>
         <span
@@ -7884,6 +7875,20 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     </span>
     """
   end
+
+  defp schedule_mark(%{mark: :overdue, delta_label: delta}),
+    do: {"badge-error", "hero-exclamation-triangle", gettext("%{delta} overdue", delta: delta)}
+
+  defp schedule_mark(%{mark: :ahead, delta_label: delta}),
+    do: {"badge-success", "hero-arrow-trending-up", gettext("%{delta} ahead", delta: delta)}
+
+  defp schedule_mark(%{mark: :behind, delta_label: delta}),
+    do: {"badge-error", "hero-arrow-trending-down", gettext("%{delta} behind", delta: delta)}
+
+  # The forecast has the colour of the mark, and none without one.
+  defp forecast_color(%{mark: nil}), do: nil
+  defp forecast_color(%{mark: :ahead}), do: "text-success"
+  defp forecast_color(_schedule), do: "text-error"
 
   attr(:project, :map, required: true)
   attr(:embedded, :boolean, default: false, doc: "inside a host page, not the project's own page")
@@ -8784,13 +8789,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 </div>
                 <span class="text-base-content/40">·</span>
                 <div class="flex items-center gap-2">
-                  <.icon name="hero-arrow-trending-up" class={"w-4 h-4 #{if @schedule.ahead?, do: "text-success", else: "text-error"}"} />
+                  <.icon name="hero-arrow-trending-up" class={"w-4 h-4 #{forecast_color(@schedule) || "text-base-content/60"}"} />
                   <span class="text-base-content/60">{gettext("ETA:")}</span>
-                  <span class={[
-                    "font-medium",
-                    @schedule.ahead? && "text-success",
-                    not @schedule.ahead? && "text-error"
-                  ]}>
+                  <span class={["font-medium", forecast_color(@schedule)]}>
                     {L10n.format_datetime(@schedule.projected_end)}
                   </span>
                   <span class="text-base-content/40">{gettext("at planned pace")}</span>

@@ -37,6 +37,11 @@ defmodule PhoenixKitProjects.WorkAmountTest do
     assert WorkAmount.text(sum, false) == "5 working days"
   end
 
+  test "a share that comes to a day reads as a day" do
+    share = 48 |> WorkAmount.of(false) |> WorkAmount.scale((100 / 6 - 1.0e-13) / 100)
+    assert WorkAmount.text(share, false) == "1 working day"
+  end
+
   test "Russian and Estonian say working days in the right form" do
     said = fn locale, hours ->
       Gettext.with_locale(PhoenixKitProjects.Gettext, locale, fn -> text(hours, false) end)
@@ -48,6 +53,23 @@ defmodule PhoenixKitProjects.WorkAmountTest do
     assert said.("ru", 0.5) == "менее часа"
     assert said.("et", 8) == "1 tööpäev"
     assert said.("et", 88) == "11 tööpäeva"
+  end
+
+  test "inside a sentence an amount is lower case in every language" do
+    for locale <- ~w(de es et fr it pl ru), delta <- [0.5, 1, 20, 88] do
+      Gettext.with_locale(PhoenixKitProjects.Gettext, locale, fn ->
+        first = delta |> text(false) |> String.replace(~r/^[^\p{L}]*/u, "") |> String.first()
+        # German nouns are written with a capital.
+        assert locale == "de" or first == String.downcase(first)
+      end)
+    end
+
+    Gettext.with_locale(PhoenixKitProjects.Gettext, "ru", fn ->
+      assert Gettext.gettext(PhoenixKitProjects.Gettext, "%{delta} behind",
+               delta: text(0.5, false)
+             ) ==
+               "отставание на менее часа"
+    end)
   end
 
   describe "the calendar walk of a project" do

@@ -3510,22 +3510,25 @@ defmodule PhoenixKitProjects.Projects do
 
   `depth: 1` reads the given projects' own rows only (one statement) — for
   a caller that shows a project's tasks and not what is nested under them.
+  `preload:` replaces the preloads, for one that needs less than a row drawn;
+  the walk itself needs `:child_project`.
   """
   @spec assignments_by_project([uuid()], keyword()) :: %{uuid() => [Assignment.t()]}
   def assignments_by_project(project_uuids, opts \\ []) when is_list(project_uuids) do
     depth = opts |> Keyword.get(:depth, @max_subproject_depth) |> min(@max_subproject_depth)
-    load_forest(Enum.uniq(project_uuids), %{}, depth)
+    preloads = Keyword.get_lazy(opts, :preload, &assignment_preloads/0)
+    load_forest(Enum.uniq(project_uuids), %{}, depth, preloads)
   end
 
-  defp load_forest([], acc, _hops), do: acc
-  defp load_forest(_uuids, acc, 0), do: acc
+  defp load_forest([], acc, _hops, _preloads), do: acc
+  defp load_forest(_uuids, acc, 0, _preloads), do: acc
 
-  defp load_forest(uuids, acc, hops) do
+  defp load_forest(uuids, acc, hops, preloads) do
     rows =
       Assignment
       |> where([a], a.project_uuid in ^uuids and a.review_status == "accepted")
       |> order_by([a], asc: a.position, asc: a.inserted_at)
-      |> preload(^assignment_preloads())
+      |> preload(^preloads)
       |> repo().all()
 
     # Every asked-for uuid gets an entry, so a later lookup never re-queries.
@@ -3538,7 +3541,7 @@ defmodule PhoenixKitProjects.Projects do
       |> Enum.reject(&(is_nil(&1) or Map.has_key?(acc, &1)))
       |> Enum.uniq()
 
-    load_forest(next, acc, hops - 1)
+    load_forest(next, acc, hops - 1, preloads)
   end
 
   defp maybe_pending_review(changeset, :pending) do

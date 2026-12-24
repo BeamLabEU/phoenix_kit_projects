@@ -19,7 +19,7 @@ defmodule PhoenixKitProjects.WorkAmount do
   @doc "`hours` made by the rule `counts_weekends` (`Task.to_hours/3`), as an amount."
   @spec of(number(), boolean()) :: t()
   def of(hours, counts_weekends),
-    do: %{hours: hours, days: Task.to_days(hours, counts_weekends)}
+    do: %{hours: hours, days: hours |> Task.to_days(counts_weekends) |> tidy()}
 
   @spec zero() :: t()
   def zero, do: %{hours: 0, days: 0}
@@ -32,7 +32,10 @@ defmodule PhoenixKitProjects.WorkAmount do
   def less(a, b), do: %{hours: max(a.hours - b.hours, 0), days: max(a.days - b.days, 0)}
 
   @spec scale(t(), number()) :: t()
-  def scale(a, factor), do: %{hours: a.hours * factor, days: a.days * factor}
+  def scale(a, factor), do: %{hours: a.hours * factor, days: tidy(a.days * factor)}
+
+  # A share of a total comes out as 0.9999999999999998 of a day, which is a day.
+  defp tidy(days), do: Float.round(days * 1.0, 6)
 
   @doc """
   The amount in words. Under a day: hours. Where weekends do not count: working
