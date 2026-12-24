@@ -472,6 +472,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               log_time_uuid: nil,
               reopen_uuid: nil,
               reopen_task: nil,
+              reopen_to: "todo",
               next_up: nil,
               assignment_labels: %{},
               invoice_ready?: false
@@ -688,6 +689,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       log_time_uuid: nil,
       reopen_uuid: nil,
       reopen_task: nil,
+      reopen_to: "todo",
       next_up: nil,
       assignment_labels: %{},
       invoice_ready?: false
@@ -883,7 +885,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       when event in ~w(ask_ready complete start_task ask_reopen reopen make_idle) and
              is_binary(uuid) do
     if Map.get(intent, :user_uuid) == Activity.actor_uuid(socket) do
-      case handle_event(event, %{"uuid" => uuid}, socket) do
+      case handle_event(event, %{"uuid" => uuid, "to" => intent[:to]}, socket) do
         {:noreply, socket} -> {:noreply, socket}
         {:reply, _reply, socket} -> {:noreply, socket}
       end
@@ -5005,13 +5007,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp board_step(_assignment, "done"), do: "complete"
 
   # The step a status picked in the popup is. Into "can be started": a
-  # waiting task is released (who to tell), a done one reopened (why), a
-  # started one put back. A done task picked back into "in progress" is
-  # started again (`start_task` clears its completion).
+  # waiting task is released (who to tell), a started one put back. A done
+  # task goes back anywhere only through the reopen's "why".
   defp status_step(%Assignment{status: same}, same), do: nil
   defp status_step(_a, "done"), do: "complete"
   defp status_step(%Assignment{status: "waiting"}, "todo"), do: "ask_ready"
-  defp status_step(%Assignment{status: "done"}, "todo"), do: "ask_reopen"
+  defp status_step(%Assignment{status: "done"}, _to), do: "ask_reopen"
   defp status_step(_a, "todo"), do: "reopen"
   defp status_step(_a, "in_progress"), do: "start_task"
   defp status_step(_a, "waiting"), do: "make_idle"
@@ -5019,6 +5020,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp same_status(_a, nil), do: :ok
   defp same_status(%Assignment{status: status}, status), do: :ok
   defp same_status(_a, _from), do: :stale
+
+  # Where a reopen goes: "can be started", unless the status menu picked
+  # another the row is still offered.
+  defp reopen_to(socket, a, %{"to" => to}) when to in ["waiting", "in_progress"],
+    do: if(to in status_choices(socket, a), do: to, else: "todo")
+
+  defp reopen_to(_socket, _a, _params), do: "todo"
 
   # The statuses the popup offers a row — the task form's own rule
   # (`AssignmentStatusBadge.choices/2`).
@@ -5297,7 +5305,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # `handle_event/3` again — that step's own feature gate, permission and
   # `expect:` stale guard apply, and its dialogs still ask first: Done opens
   # "next up", Can be started from Waiting the release ("who to tell"), Can
-  # be started from Done the reopen's "why".
+  # be moved back from Done the reopen's "why" (`to` is what was picked).
 
   # `from` is the status the menu showed: a pick made against a status the
   # task has since left is refused (said, and the page reloaded), not
@@ -5308,7 +5316,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          :ok <- same_status(a, params["from"]),
          true <- to in status_choices(socket, a),
          step when is_binary(step) <- status_step(a, to) do
-      case handle_event(step, %{"uuid" => uuid}, socket) do
+      case handle_event(step, %{"uuid" => uuid, "to" => to}, socket) do
         {:noreply, socket} -> {:noreply, socket}
         {:reply, _reply, socket} -> {:noreply, socket}
       end
@@ -5325,12 +5333,22 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # to the task's thread and quoted by the reopen's notice and history line,
   # so the person whose work came back reads ONE message that says what is
   # wrong. The typed list's tick and a board drag reopen without asking.
-  defp gated_handle_event("ask_reopen", %{"uuid" => uuid}, socket) do
+  # The status menu's "waiting" and "in progress" come through here too:
+  # the dialog keeps the status picked.
+  defp gated_handle_event("ask_reopen", %{"uuid" => uuid} = params, socket) do
     case scoped_assignment(socket, uuid) do
-      nil -> {:noreply, socket}
+      nil ->
+        {:noreply, socket}
+
       # Kept whole: a task inside an expanded sub-project is not in
       # `@assignments`, and the dialog must open for it too.
-      a -> {:noreply, assign(socket, reopen_uuid: uuid, reopen_task: a)}
+      a ->
+        {:noreply,
+         assign(socket,
+           reopen_uuid: uuid,
+           reopen_task: a,
+           reopen_to: reopen_to(socket, a, params)
+         )}
     end
   end
 
@@ -5468,18 +5486,34 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
       a ->
         reason = reopen_reason(params["reason"])
+        to = reopen_to(socket, a, params)
 
         attrs = %{
-          status: "todo",
+          status: to,
           progress_pct: 0,
           completed_by_uuid: nil,
           completed_at: nil
         }
 
+        attrs =
+          if to == "in_progress",
+            do:
+              Map.merge(attrs, %{
+                started_by_uuid: Activity.actor_uuid(socket),
+                started_by_key_uuid: nil
+              }),
+            else: attrs
+
         meta =
           if reason == "",
             do: %{"task" => Assignment.label(a)},
             else: %{"task" => Assignment.label(a), "reason" => reason}
+
+        # Back to Waiting is worded as such by the history.
+        meta =
+          if to == "waiting",
+            do: Map.merge(meta, %{"from" => a.status, "to" => to}),
+            else: meta
 
         # The reopen first, the reason's comment only once it happened: a
         # refused reopen must not leave a reason under a task still done.
@@ -9584,6 +9618,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <:title>{gettext("Reopen “%{task}”", task: Assignment.label(reopening))}</:title>
         <.form for={%{}} id={"reopen-form-#{@project.uuid}"} phx-submit="reopen" class="flex flex-col gap-3">
           <input type="hidden" name="uuid" value={reopening.uuid} />
+          <input type="hidden" name="to" value={@reopen_to} />
           <p class="text-sm text-base-content/70">
             {gettext("What is wrong or missing? Whoever works on it is told, with your words.")}
           </p>

@@ -504,13 +504,14 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   # button is a link and this event is never sent.
   def handle_event(
         "step",
-        %{"step" => step},
+        %{"step" => step} = params,
         %{assigns: %{can_step?: true, step_intents?: true, assignment: %Assignment{}}} = socket
       )
       when step in @steps do
     case start_refusal(socket, step) do
       nil ->
-        WebHelpers.emit_intent(socket, step, socket.assigns.assignment.uuid)
+        extra = if to = params["to"], do: %{to: to}, else: %{}
+        WebHelpers.emit_intent(socket, step, socket.assigns.assignment.uuid, extra)
         socket = assign(socket, step_refusal: nil)
 
         if step in ~w(start_task reopen make_idle),
@@ -1235,6 +1236,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
               |> JS.remove_attribute("open", to: "#view-status-pop-#{@assignment.uuid}")
             }
             phx-value-step={status_step(@assignment, status)}
+            phx-value-to={status}
             class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 disabled:cursor-default disabled:hover:bg-transparent"
           >
             <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
@@ -1260,7 +1262,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   defp status_step(%Assignment{status: same}, same), do: nil
   defp status_step(_a, "done"), do: "complete"
   defp status_step(%Assignment{status: "waiting"}, "todo"), do: "ask_ready"
-  defp status_step(%Assignment{status: "done"}, "todo"), do: "ask_reopen"
+  defp status_step(%Assignment{status: "done"}, _to), do: "ask_reopen"
   defp status_step(_a, "todo"), do: "reopen"
   defp status_step(_a, "in_progress"), do: "start_task"
   defp status_step(_a, "waiting"), do: "make_idle"

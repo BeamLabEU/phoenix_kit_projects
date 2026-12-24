@@ -1259,13 +1259,16 @@ defmodule PhoenixKitProjects.Web.Helpers do
   every viewer's page hears it — and a page acts only on its own viewer's,
   never running one person's click under another's name.
   """
-  @spec emit_intent(Phoenix.LiveView.Socket.t(), String.t(), String.t()) :: :ok
-  def emit_intent(socket, event, uuid) when is_binary(event) and is_binary(uuid) do
-    do_broadcast(socket, :intent, %{
+  @spec emit_intent(Phoenix.LiveView.Socket.t(), String.t(), String.t(), map()) :: :ok
+  def emit_intent(socket, event, uuid, extra \\ %{})
+      when is_binary(event) and is_binary(uuid) do
+    payload = %{
       event: event,
       uuid: uuid,
       user_uuid: PhoenixKitProjects.Activity.actor_uuid(socket)
-    })
+    }
+
+    do_broadcast(socket, :intent, Map.merge(extra, payload))
 
     :ok
   end
