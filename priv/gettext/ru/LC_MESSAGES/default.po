@@ -12025,3 +12025,8 @@ msgstr "Все задачи блока «%{block}» выполнены."
 #, elixir-autogen, elixir-format
 msgid "Depends on: %{task}"
 msgstr "Зависит от: %{task}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the dependency on “%{task}”"
+msgstr "Удалить зависимость от «%{task}»"

@@ -11960,3 +11960,8 @@ msgstr "Toutes les tâches de « %{block} » sont terminées."
 #, elixir-autogen, elixir-format
 msgid "Depends on: %{task}"
 msgstr "Dépend de : %{task}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the dependency on “%{task}”"
+msgstr "Supprimer la dépendance envers « %{task} »"

@@ -2067,7 +2067,7 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
                 <span class="line-clamp-2">{row.entry.note}</span>
               </.table_default_cell>
               <.table_default_cell class="text-right whitespace-nowrap">
-                <.table_row_menu
+                <.row_menu
                   :if={row_amendable?(assigns, row)}
                   id={"#{@dom}-entry-menu-#{row.entry.uuid}"}
                 >
@@ -2089,7 +2089,7 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
                     label={gettext("Delete")}
                     variant="error"
                   />
-                </.table_row_menu>
+                </.row_menu>
               </.table_default_cell>
             </.table_default_row>
           <% end %>

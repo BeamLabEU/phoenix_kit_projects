@@ -166,4 +166,35 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
   def open(:standalone, ctx), do: standalone(ctx)
   def open(:embedded, ctx), do: embedded(ctx)
   def open(:my_projects, ctx), do: my_projects(ctx)
+
+  @tall "max-sm\\:\\[\\&_\\[role\\=menuitem\\]\\]\\:min-h-11"
+
+  # Every ⋮ menu of a page, as drawn (closed ones too).
+  defp menus!(view, path) do
+    page = view |> render() |> LazyHTML.from_fragment()
+    items = "[data-row-menu-content] [role=menuitem]"
+    count = &(page |> LazyHTML.query(&1) |> Enum.count())
+
+    assert count.(items) > 0, "no menu on #{path}"
+    assert count.("ul[role=menu] > :not(li), ul[role=group] > :not(li)") == 0
+
+    assert count.("[data-row-menu-content] ul[role=group].#{@tall} [role=menuitem]") ==
+             count.(items)
+  end
+
+  test "the menus are lists of items a finger can hit", ctx do
+    {:ok, _} = Projects.create_subproject(ctx.root.uuid, %{"name" => "Block"})
+    fixture_task(%{"title" => "Of the library"})
+    template = fixture_template(%{})
+    task!(template, "t", [], %{})
+
+    pages =
+      ["", "/#{ctx.root.uuid}", "/#{ctx.root.uuid}/tasks/board"] ++
+        ["/tasks", "/templates", "/templates/#{template.uuid}"]
+
+    for path <- pages do
+      {:ok, view, _} = live(ctx.conn, "/en/admin/projects#{path}")
+      menus!(view, path)
+    end
+  end
 end

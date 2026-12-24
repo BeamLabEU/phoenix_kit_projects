@@ -120,9 +120,13 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
     plan = plan!(true)
     view = page(ctx.conn, plan)
 
+    # The arrow keys go from × to ×: each names its step.
+    remove = "#{menu(plan.b)} [data-menu-dependency] button[role=menuitem]"
+    assert has_element?(view, "#{remove}[aria-label='Remove the dependency on “a”']")
+
     html =
       view
-      |> element("#{menu(plan.b)} [data-menu-dependency] button[role=menuitem]")
+      |> element(remove)
       |> render_click()
 
     assert html =~ "Remove the dependency?"
@@ -160,7 +164,9 @@ defmodule PhoenixKitProjects.Web.RouteRowTest do
 
     refute has_element?(view, "#row-start-#{plan.b.uuid}")
     assert has_element?(view, "#row-step-hint-#{plan.b.uuid}", "waiting for: a")
-    assert has_element?(view, "#{menu(plan.b)} [data-menu-dependency]", "Depends on: a")
-    refute has_element?(view, "#{menu(plan.b)} [data-menu-dependency] button")
+    # Nothing to press, but the keys reach it (core skips only `disabled`).
+    line = "#{menu(plan.b)} [data-menu-dependency] button[role=menuitem]"
+    assert has_element?(view, "#{line}[aria-disabled=true]:not([disabled])", "Depends on: a")
+    refute has_element?(view, "#{menu(plan.b)} [data-menu-dependency] button[phx-click]")
   end
 end

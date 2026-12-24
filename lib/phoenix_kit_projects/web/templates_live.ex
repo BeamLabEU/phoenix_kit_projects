@@ -686,7 +686,7 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
             {column_cell(assigns, col, t)}
           <% end %>
           <.table_default_cell class="text-right whitespace-nowrap">
-            <.table_row_menu id={"template-menu-#{t.uuid}"}>
+            <.row_menu id={"template-menu-#{t.uuid}"}>
               <.smart_menu_link
                 navigate={Paths.edit_template(t.uuid)}
                 emit={{PhoenixKitProjects.Web.TemplateFormLive, %{"live_action" => "edit", "id" => t.uuid}}}
@@ -705,7 +705,7 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
                 label={gettext("Delete")}
                 variant="error"
               />
-            </.table_row_menu>
+            </.row_menu>
           </.table_default_cell>
         </.sortable_row>
       </.sortable_tbody>

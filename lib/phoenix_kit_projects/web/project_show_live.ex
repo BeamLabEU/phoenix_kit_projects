@@ -1551,9 +1551,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         </form>
         <%!-- Edit + (Un)archive go into a kebab dropdown to match the
              per-row action pattern used elsewhere in the module. --%>
-        <.table_row_menu id={"project-header-menu-#{@project.uuid}"} trigger_size="sm">
+        <.row_menu id={"project-header-menu-#{@project.uuid}"} trigger_size="sm">
           <%!-- What a phone's header has no room for. --%>
-          <div class="sm:hidden" role="none">
+          <.row_menu_group item_class="sm:hidden">
             <.project_link_item project={@project} embedded={assigns[:router_mounted?] != true} />
             <.table_row_menu_button
               :if={project_time?(assigns) and offer?(@rights, @project.uuid, :log_time)}
@@ -1561,7 +1561,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               icon="hero-clock"
               label={gettext("Log time")}
             />
-          </div>
+          </.row_menu_group>
           <.smart_menu_link
             :if={offer?(@rights, @project.uuid, :edit_settings)}
             navigate={if @is_template, do: Paths.edit_template(@project.uuid), else: Paths.edit_project(@project.uuid)}
@@ -1668,7 +1668,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               />
             <% end %>
           <% end %>
-        </.table_row_menu>
+        </.row_menu>
         </div>
     """
   end
@@ -3743,9 +3743,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                    takes a comment; a released one is started or done. A
                    status outside the vocabulary (legacy or hand-edited data)
                    gets no step. --%>
-              <.table_row_menu id={"assignment-menu-#{@a.uuid}"}>
+              <.row_menu id={"assignment-menu-#{@a.uuid}"}>
                 <%!-- What a phone's row has no room for. --%>
-                <div class="sm:hidden" role="none">
+                <.row_menu_group item_class="sm:hidden">
                   <.table_row_menu_button
                     :if={not @is_template and Refs.task_ref(@project.key, @a.number)}
                     data-pkp-copy={Refs.task_ref(@project.key, @a.number)}
@@ -3770,7 +3770,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                     label={gettext("Track %")}
                   />
                   <.table_row_menu_divider />
-                </div>
+                </.row_menu_group>
                 <%!-- One way to move a task: the status popup, the same
                      coloured choices as the task's form (the boss,
                      2026-10-30 — a menu item naming the next step read
@@ -3885,7 +3885,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   label={gettext("Delete")}
                   variant="error"
                 />
-              </.table_row_menu>
+              </.row_menu>
             </div>
           </div>
 
@@ -5410,7 +5410,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       class={@class}
       role={@role}
       title={gettext("Remove this dependency")}
-      aria-label={gettext("Remove this dependency")}
+      aria-label={gettext("Remove the dependency on “%{task}”", task: @dep_label)}
     >
       <.icon name="hero-x-mark" class="w-3 h-3" />
     </button>
@@ -5423,21 +5423,26 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # What the row depends on, in its menu: where the steps go one after another
   # the row says what it waits for, and a chip beside it said the same twice.
+  # Who may not remove one gets the line as an item with nothing to press, so
+  # that the keys reach it.
   defp dependency_menu_items(assigns) do
     ~H"""
     <li
       :for={dep <- @deps}
       role="none"
       data-menu-dependency={dep.depends_on_uuid}
-      class="flex items-center gap-2 pl-3 pr-1 py-1 text-sm max-w-xs"
+      class={["text-sm max-w-xs", @can_edit && "flex items-center gap-2 pl-3 pr-1 py-1"]}
     >
-      <.icon
-        name={if(match?(%{depends_on: %{status: "done"}}, dep), do: "hero-check-circle", else: "hero-arrow-right-circle")}
-        class="w-4 h-4 shrink-0 opacity-70"
-      />
-      <span class="flex-1 min-w-0 whitespace-normal [overflow-wrap:anywhere]">
-        {gettext("Depends on: %{task}", task: Assignment.label(dep.depends_on, L10n.current_content_lang()))}
-      </span>
+      <button
+        :if={not @can_edit}
+        type="button"
+        role="menuitem"
+        aria-disabled="true"
+        class="flex items-center gap-2 px-3 py-2 rounded-lg w-full text-left cursor-default"
+      >
+        <.dependency_line dep={dep} />
+      </button>
+      <.dependency_line :if={@can_edit} dep={dep} />
       <.dependency_remove_button
         :if={@can_edit}
         task={@task}
@@ -5447,6 +5452,18 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         class="btn btn-ghost btn-xs btn-square shrink-0 hover:text-error max-sm:min-h-11 max-sm:min-w-11"
       />
     </li>
+    """
+  end
+
+  defp dependency_line(assigns) do
+    ~H"""
+    <.icon
+      name={if(match?(%{depends_on: %{status: "done"}}, @dep), do: "hero-check-circle", else: "hero-arrow-right-circle")}
+      class="w-4 h-4 shrink-0 opacity-70"
+    />
+    <span class="flex-1 min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+      {gettext("Depends on: %{task}", task: Assignment.label(@dep.depends_on, L10n.current_content_lang()))}
+    </span>
     """
   end
 
@@ -9210,7 +9227,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              starts on the first screen (a popup's too). --%>
         <% can_add? = offer?(@rights, @project.uuid, :create_tasks) %>
         <div :if={not @is_template and (can_add? or @block_allowed?)} class="ml-auto shrink-0 sm:hidden">
-          <.table_row_menu
+          <.row_menu
             id={"project-add-menu-#{@project.uuid}"}
             label={gettext("Add")}
             trigger_class="btn btn-primary btn-square size-11 min-h-11"
@@ -9239,7 +9256,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               icon="hero-square-3-stack-3d"
               label={gettext("Insert a block")}
             />
-          </.table_row_menu>
+          </.row_menu>
         </div>
         <div :if={not @is_template} class="ml-auto hidden sm:flex flex-wrap items-center gap-2">
             <.smart_link
@@ -9685,8 +9702,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           >
                             <.icon name="hero-arrow-right-circle" class="w-3.5 h-3.5" /> {pgettext("button", "Open")}
                           </.smart_link>
-                          <.table_row_menu id={"assignment-menu-#{a.uuid}"}>
-                            <div :if={not @is_template} class="sm:hidden" role="none">
+                          <.row_menu id={"assignment-menu-#{a.uuid}"}>
+                            <.row_menu_group :if={not @is_template} item_class="sm:hidden">
                               <.table_row_menu_button
                                 :if={child.key}
                                 data-pkp-copy={child.key}
@@ -9703,7 +9720,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                 label={gettext("Trace connections")}
                               />
                               <.table_row_menu_divider />
-                            </div>
+                            </.row_menu_group>
                             <%= if not @is_template and not held_done?(@held_done, a) and offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done) do %>
                               <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
                               <.commented_done_item a={a} quick={@quick_projects} fx={@fx} hints={gate_row(@gate_hints, a)} />
@@ -9788,7 +9805,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                               label={gettext("Delete")}
                               variant="error"
                             />
-                          </.table_row_menu>
+                          </.row_menu>
                         </div>
                       </div>
 
@@ -10263,14 +10280,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       class="ml-auto max-w-full flex flex-wrap items-center justify-end gap-1"
                     >
                       <%!-- The statuses as a menu of their own, no popup. --%>
-                      <.table_row_menu
+                      <.row_menu
                         :if={offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done)}
                         id={"board-status-menu-#{a.uuid}"}
                         label={pgettext("task action", "Change status")}
                         trigger_size="xs"
                       >
                         <.status_menu_items a={a} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
-                      </.table_row_menu>
+                      </.row_menu>
                       <%= cond do %>
                         <% not offers_moves?(@floor_moves, @movable, a) -> %>
                         <% a.status == "waiting" -> %>
