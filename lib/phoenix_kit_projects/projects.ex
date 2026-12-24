@@ -6397,8 +6397,9 @@ defmodule PhoenixKitProjects.Projects do
 
   # The strict order's chain across a delete, inside its transaction: each row
   # outside `gone` that waits on one of them also waits on what that one waited
-  # on, followed through `gone`. It reached those rows before, so no cycle can
-  # come of it. Returns the rows that waited on a deleted one.
+  # on, followed through `gone` — but not through a done one, which held
+  # nothing up. It reached those rows before, so no cycle can come of it.
+  # Returns the rows that waited on a deleted one.
   defp bridge_dependencies(project_uuid, [first | _] = gone) do
     if PhoenixKitProjects.Order.enabled?(project_uuid) do
       # `add_dependency/3`'s lock: one writer of the graph at a time.
@@ -6414,12 +6415,17 @@ defmodule PhoenixKitProjects.Projects do
         |> repo().all()
         |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
+      done =
+        from(a in Assignment, where: a.uuid in ^gone and a.status == "done", select: a.uuid)
+        |> repo().all()
+        |> MapSet.new()
+
       gone = MapSet.new(gone)
 
       for {row, on} <- deps,
           not MapSet.member?(gone, row),
           Enum.any?(on, &MapSet.member?(gone, &1)) do
-        for uuid <- predecessors_outside(on, deps, gone, MapSet.new()) -- [row | on] do
+        for uuid <- predecessors_outside(on, deps, {gone, done}, MapSet.new()) -- [row | on] do
           %Dependency{}
           |> Dependency.changeset(%{assignment_uuid: row, depends_on_uuid: uuid})
           |> repo().insert!()
@@ -6433,15 +6439,15 @@ defmodule PhoenixKitProjects.Projects do
   end
 
   # What the deleted rows among `uuids` waited on that stays, through them.
-  defp predecessors_outside(uuids, deps, gone, seen) do
+  defp predecessors_outside(uuids, deps, {gone, done} = sets, seen) do
     uuids
     |> Enum.filter(&MapSet.member?(gone, &1))
-    |> Enum.reject(&MapSet.member?(seen, &1))
+    |> Enum.reject(&(MapSet.member?(seen, &1) or MapSet.member?(done, &1)))
     |> Enum.flat_map(fn uuid ->
       on = Map.get(deps, uuid, [])
 
       Enum.reject(on, &MapSet.member?(gone, &1)) ++
-        predecessors_outside(on, deps, gone, MapSet.put(seen, uuid))
+        predecessors_outside(on, deps, sets, MapSet.put(seen, uuid))
     end)
     |> Enum.uniq()
   end

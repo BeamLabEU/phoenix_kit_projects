@@ -879,7 +879,25 @@ defmodule PhoenixKitProjects.Outline do
       end)
 
       ProjectsPubSub.broadcast_assignment(:assignment_reordered, %{project_uuid: project_uuid})
+      go_on_past(project_uuid, summary.held)
       {:ok, Map.delete(summary, :renamed_tasks)}
+    end
+  end
+
+  # A held row is read through where the strict order acts (`Order.waits/2`):
+  # what waited on it goes on if its turn has come, as after a delete.
+  defp go_on_past(_project_uuid, []), do: :ok
+
+  defp go_on_past(project_uuid, held) do
+    if PhoenixKitProjects.Order.enabled?(project_uuid) do
+      waiting =
+        from(d in PhoenixKitProjects.Schemas.Dependency,
+          where: d.depends_on_uuid in ^held,
+          select: d.assignment_uuid
+        )
+        |> repo().all()
+
+      PhoenixKitProjects.Handoffs.predecessor_deleted(project_uuid, waiting)
     end
   end
 

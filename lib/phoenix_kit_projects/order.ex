@@ -11,7 +11,9 @@ defmodule PhoenixKitProjects.Order do
 
     1. every dependency of it is done, or is not among the accepted rows of
        the project (held out of the list, or waiting for review) — exactly
-       what `Handoffs` calls clear;
+       what `Handoffs` calls clear. A row held out of the list before it was
+       done is read through where the strict order acts: what it waits on is
+       waited on (`waits/2`), so taking a step out does not break the chain;
     2. the same holds for every task above it (`parent_uuid`);
     3. when its project is a sub-project, the row that links it into its
        parent project is free by 1–3, and so on upwards (no deeper than the
@@ -122,7 +124,7 @@ defmodule PhoenixKitProjects.Order do
       |> repo().all()
       |> Map.new(&{&1.uuid, &1})
 
-    deps =
+    pairs =
       from(d in Dependency,
         join: a in Assignment,
         on: a.uuid == d.assignment_uuid,
@@ -130,9 +132,41 @@ defmodule PhoenixKitProjects.Order do
         select: {d.assignment_uuid, d.depends_on_uuid}
       )
       |> repo().all()
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-    %{rows: rows, deps: deps}
+    %{rows: rows, deps: waits(project_uuid, pairs)}
+  end
+
+  @doc false
+  # What each row of the project waits on, from its dependency `pairs`. Where
+  # the strict order acts, a row held out of the list before it was done also
+  # passes on what it waits on. Nothing is rewritten: it can be restored.
+  @spec waits(binary(), [{binary(), binary()}]) :: %{binary() => [binary()]}
+  def waits(project_uuid, pairs) do
+    deps = Enum.group_by(pairs, &elem(&1, 0), &elem(&1, 1))
+
+    held =
+      from(a in Assignment,
+        where:
+          a.project_uuid == ^project_uuid and a.review_status == "removed" and
+            a.status != "done",
+        select: a.uuid
+      )
+      |> repo().all()
+      |> MapSet.new()
+
+    if MapSet.size(held) > 0 and enabled?(project_uuid),
+      do: Map.new(deps, fn {row, on} -> {row, through(on, deps, held, @max_hops)} end),
+      else: deps
+  end
+
+  defp through(uuids, deps, held, hops) do
+    uuids
+    |> Enum.flat_map(fn uuid ->
+      if hops > 0 and MapSet.member?(held, uuid),
+        do: [uuid | through(Map.get(deps, uuid, []), deps, held, hops - 1)],
+        else: [uuid]
+    end)
+    |> Enum.uniq()
   end
 
   # The row of the parent project that holds this one (a project has at

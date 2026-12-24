@@ -947,10 +947,17 @@ defmodule PhoenixKitProjects.Handoffs do
       )
       |> RepoHelper.repo().all()
 
+    deps = Order.waits(project_uuid, pairs)
+
     %{
       rows: rows,
-      deps: Enum.group_by(pairs, &elem(&1, 0), &elem(&1, 1)),
-      dependents: Enum.group_by(pairs, &elem(&1, 1), &elem(&1, 0)),
+      deps: deps,
+      dependents:
+        Enum.group_by(
+          for({row, on} <- deps, uuid <- on, do: {uuid, row}),
+          &elem(&1, 0),
+          &elem(&1, 1)
+        ),
       children:
         rows
         |> Map.values()
