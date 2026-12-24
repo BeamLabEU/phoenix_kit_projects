@@ -8810,7 +8810,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                  how the project stands is said under them. --%>
             <div
               id={"project-stands-#{@project.uuid}"}
-              class="contents max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-2 max-sm:w-full max-sm:min-w-0 max-sm:[&:not(:has(*))]:hidden"
+              class={[
+                "contents max-sm:flex max-sm:items-center max-sm:gap-2 max-sm:w-full max-sm:min-w-0 max-sm:[&:not(:has(*))]:hidden",
+                # One line with a mark, which is cut where it does not fit.
+                !mark && "max-sm:flex-wrap"
+              ]}
             >
             <.mark_badge
               :if={mark}
