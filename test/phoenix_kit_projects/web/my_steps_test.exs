@@ -11,6 +11,7 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
 
   alias PhoenixKitProjects.{Features, Members, MySteps, Projects, QueryCounter}
   alias PhoenixKitProjects.Test.Repo
+  alias PhoenixKitProjects.Web.PopupHostLive
 
   defp plain(conn, user),
     do: put_test_scope(conn, fake_scope(user_uuid: user.uuid, permissions: [], roles: []))
@@ -19,6 +20,9 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
     {:ok, view, _} = live(plain(conn, ctx.user), "/en/dashboard/projects" <> query)
     view
   end
+
+  # Beside the open project the page has its bell.
+  defp opened(view), do: Enum.filter(live_children(view), &(&1.module == PopupHostLive))
 
   defp row(a), do: "#my-step-#{a.uuid}"
   defp shows?(view, a), do: has_element?(view, "#my-steps #{row(a)}")
@@ -69,10 +73,12 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
 
       assert shows?(view, seen)
       refute shows?(view, ctx.mine)
-      refute render(view) =~ ctx.block.name
+
+      for part <- ["#my-steps", "#my-projects"],
+          do: refute(view |> element(part) |> render() =~ ctx.block.name)
 
       # The page agrees: it would not open that project.
-      assert live_children(page(ctx, conn, "?open=#{ctx.block.uuid}")) == []
+      assert opened(page(ctx, conn, "?open=#{ctx.block.uuid}")) == []
     end
 
     test "a step of a block has the way to it, no closed project named", %{conn: conn} do
@@ -89,7 +95,7 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
              )
 
       view |> element("#{row(ctx.mine)} a") |> render_click()
-      assert [host] = live_children(view)
+      assert [host] = opened(view)
       assert [show] = live_children(host)
       assert has_element?(show, "#task-#{ctx.mine.uuid} .pkp-focus-ring")
     end

@@ -12,7 +12,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
   alias PhoenixKitProjects.{AssigneeAccess, Authz, Members, Notices, Paths, Projects}
   alias PhoenixKitProjects.QueryCounter
   alias PhoenixKitProjects.Test.Access
-  alias PhoenixKitProjects.Web.ProjectShowLive
+  alias PhoenixKitProjects.Web.{PopupHostLive, ProjectShowLive}
   alias PhoenixKitProjects.Web.Widgets.MyTasksWidget
 
   # No module permission at all: the non-admin doorway is all they have.
@@ -24,8 +24,9 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
 
   defp entry(project), do: "a[href$='/dashboard/projects?open=#{project.uuid}']"
 
+  # Beside the open project the page has its bell.
   defp opened(view) do
-    case live_children(view) do
+    case Enum.filter(live_children(view), &(&1.module == PopupHostLive)) do
       [host] -> live_children(host)
       [] -> []
     end
@@ -129,9 +130,9 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
       {:ok, view, _} =
         live(plain(conn, member), "/en/dashboard/projects?open=#{block.uuid}")
 
-      assert [_] = opened(view)
+      assert [show] = opened(view)
       refute has_element?(view, "#member-project-above")
-      refute render(view) =~ top.name
+      refute render(show) =~ top.name
     end
 
     test "nor the ones between it and a closed top", %{conn: conn} do

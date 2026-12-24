@@ -35,6 +35,12 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   stays until it is closed, the step is pressed again or a project is opened.
   The page of the step's project says it itself while it is open.
 
+  ## The bell
+
+  Core's notifications bell stands in the top row, with the list and with an
+  open project: core draws it in the admin header only, which a person without
+  the admin area never sees.
+
   ## Opening a project
 
   `?open=<uuid>` (patch, deep-linkable) swaps the list for the full
@@ -55,11 +61,13 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   import PhoenixKitProjects.Web.Components.TaskTimes, only: [deadline_chip: 1]
   import PhoenixKitProjects.Web.HeldDone, only: [held_done: 1]
 
+  alias PhoenixKit.Notifications
   alias PhoenixKit.Utils.Routes
   alias PhoenixKitProjects.{Authz, L10n, Members, MySteps, Paths, Projects, QuickDone}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Web.{Crumbs, HeldDone, PopupHostLive}
+  alias PhoenixKitWeb.Users.Auth
 
   # One act is several messages: those that come in this time share a reload.
   @reload_pause_ms 400
@@ -310,22 +318,43 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
           text={elem(@said, 2)}
           close="close_said"
         />
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <%= if @open do %>
+              <div class="flex flex-wrap items-center gap-x-1 min-w-0">
+                <.button variant="ghost" size="sm" class="gap-1" patch={Routes.path("/dashboard/projects")}>
+                  <.icon name="hero-arrow-left" class="w-4 h-4" /> {gettext("My Projects")}
+                </.button>
+                <nav :if={@above != []} id="member-project-above" class="text-sm text-base-content/70 min-w-0">
+                  <span :for={{name, uuid} <- @above} class="[overflow-wrap:anywhere]">
+                    <span aria-hidden="true" class="px-1">/</span>
+                    <.link :if={uuid} patch={Routes.path("/dashboard/projects") <> "?open=#{uuid}"} class="link">
+                      {name}
+                    </.link>
+                    <span :if={!uuid}>{name}</span>
+                  </span>
+                </nav>
+              </div>
+            <% else %>
+              <.page_header
+                title={gettext("My Projects")}
+                description={gettext("Projects you are a member of or have a task in.")}
+              />
+            <% end %>
+          </div>
+          <%!-- One place for the list and an open project: a bell drawn anew
+               would close what is open in it. --%>
+          <.bell
+            :if={@current_user && Notifications.shown?() && not admin_layout?(@socket)}
+            socket={@socket}
+            user_uuid={@current_user.uuid}
+            scope={assigns[:phoenix_kit_current_scope]}
+            locale={assigns[:current_locale_base]}
+            dialect={assigns[:current_locale]}
+          />
+        </div>
         <%= if @open do %>
           <% {project, _role} = @open %>
-          <div class="flex flex-wrap items-center gap-x-1 min-w-0">
-            <.button variant="ghost" size="sm" class="gap-1" patch={Routes.path("/dashboard/projects")}>
-              <.icon name="hero-arrow-left" class="w-4 h-4" /> {gettext("My Projects")}
-            </.button>
-            <nav :if={@above != []} id="member-project-above" class="text-sm text-base-content/70 min-w-0">
-              <span :for={{name, uuid} <- @above} class="[overflow-wrap:anywhere]">
-                <span aria-hidden="true" class="px-1">/</span>
-                <.link :if={uuid} patch={Routes.path("/dashboard/projects") <> "?open=#{uuid}"} class="link">
-                  {name}
-                </.link>
-                <span :if={!uuid}>{name}</span>
-              </span>
-            </nav>
-          </div>
           {live_render(@socket, PopupHostLive,
             id: "member-project-host-#{project.uuid}",
             session: PhoenixKitProjects.Web.CSP.nested_session(%{
@@ -339,11 +368,6 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
             })
           )}
         <% else %>
-          <.page_header
-            title={gettext("My Projects")}
-            description={gettext("Projects you are a member of or have a task in.")}
-          />
-
           <.empty_state
             :if={@memberships == []}
             variant="featured"
@@ -379,6 +403,47 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     </PhoenixKitWeb.Layouts.dashboard>
     """
   end
+
+  attr(:socket, :any, required: true)
+  attr(:user_uuid, :string, required: true)
+  attr(:scope, :any, default: nil)
+  attr(:locale, :string, default: nil)
+  attr(:dialect, :string, default: nil)
+
+  # Core draws its bell in the admin header only, and this page is where a
+  # person without the admin area comes. As `LayoutWrapper` embeds it, except
+  # that on a phone it stays: there is no account menu here to take its count.
+  defp bell(assigns) do
+    ~H"""
+    {live_render(@socket, PhoenixKitWeb.Live.NotificationsBell,
+      id: bell_id(@locale),
+      container: {:div, class: "shrink-0"},
+      sticky: true,
+      session:
+        PhoenixKitProjects.Web.CSP.nested_session(%{
+          "user_uuid" => @user_uuid,
+          "locale" => @locale,
+          "dialect" => @dialect,
+          "can_open_inbox" =>
+            Auth.can_access_admin_view?(@scope, PhoenixKitWeb.Live.Notifications.Inbox),
+          "hide_on_phones" => false
+        })
+    )}
+    """
+  end
+
+  # What core puts around its admin pages has the bell in its header.
+  defp admin_layout?(socket),
+    do: socket.private[:live_layout] == {PhoenixKitWeb.Layouts, :admin}
+
+  # Core's own rule (`LayoutWrapper`): another language mounts another bell.
+  defp bell_id(locale) when is_binary(locale) and locale != "" do
+    if locale == Routes.get_default_admin_locale(),
+      do: "pk-notifications-bell",
+      else: "pk-notifications-bell-" <> locale
+  end
+
+  defp bell_id(_locale), do: "pk-notifications-bell"
 
   attr(:id, :string, required: true)
   attr(:kind, :atom, required: true)

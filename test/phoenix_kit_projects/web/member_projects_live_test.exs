@@ -31,7 +31,9 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
 
   test "lists ONLY the user's member projects, with the role badge",
        %{conn: conn, mine: mine, other: other} do
-    {:ok, _view, html} = live(conn, "/en/dashboard/projects")
+    {:ok, view, _html} = live(conn, "/en/dashboard/projects")
+    # The list alone: the bell names projects too.
+    html = view |> element("#my-projects") |> render()
 
     assert html =~ mine.name
     refute html =~ other.name
@@ -48,8 +50,8 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
 
     {:ok, _} = Members.add_member(template, user.uuid, role: "member")
 
-    {:ok, _view, html} = live(conn, "/en/dashboard/projects")
-    refute html =~ template.name
+    {:ok, view, _html} = live(conn, "/en/dashboard/projects")
+    refute view |> element("#my-projects") |> render() =~ template.name
   end
 
   test "?open= renders the embedded project host for a MEMBER project",

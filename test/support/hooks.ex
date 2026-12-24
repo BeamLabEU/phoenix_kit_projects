@@ -33,6 +33,8 @@ defmodule PhoenixKitProjects.Test.Hooks do
       Languages.put_request_locale(dialect)
     end
 
+    socket = put_page(socket, session["pk_test_page"])
+
     case Map.get(session, "phoenix_kit_test_scope") do
       nil ->
         {:cont, socket}
@@ -46,4 +48,19 @@ defmodule PhoenixKitProjects.Test.Hooks do
         {:cont, socket}
     end
   end
+
+  # What core's own hooks settle on a page beside the scope: its language, and
+  # the layout of an admin page.
+  defp put_page(socket, %{} = page) do
+    socket =
+      if locale = page["locale"],
+        do: assign(socket, :current_locale_base, locale),
+        else: socket
+
+    if page["admin_layout"],
+      do: put_in(socket.private[:live_layout], {PhoenixKitWeb.Layouts, :admin}),
+      else: socket
+  end
+
+  defp put_page(socket, _none), do: socket
 end

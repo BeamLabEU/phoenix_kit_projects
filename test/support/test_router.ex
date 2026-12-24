@@ -169,6 +169,17 @@ defmodule PhoenixKitProjects.Test.Router do
     end
   end
 
+  # My Projects as a host's own admin page, with core's admin header around it.
+  scope "/en/admin", PhoenixKitProjects.Web do
+    pipe_through(:browser)
+
+    live_session :projects_member_admin_test,
+      layout: {PhoenixKitProjects.Test.Layouts, :app},
+      on_mount: {PhoenixKitProjects.Test.Hooks, :assign_scope} do
+      live("/my-projects", MemberProjectsLive, :index)
+    end
+  end
+
   # Global Projects settings page — production mounts it via the module's
   # `settings_tabs/0` callback under the core `/admin/settings` area.
   scope "/en/admin/settings", PhoenixKitProjects.Web do
