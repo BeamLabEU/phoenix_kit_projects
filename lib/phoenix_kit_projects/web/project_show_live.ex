@@ -1470,14 +1470,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              (an order page's embed) the ⋮ wrapped onto a line by itself
              (the walk-through, 2026-10-31). --%>
         <div
-          class="inline-flex items-center gap-1 shrink-0 max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11"
+          class="inline-flex items-center gap-1 shrink-0 max-sm:shrink max-sm:min-w-0 max-sm:order-last max-sm:ml-auto max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11"
           data-header-end
         >
         <form
           :if={workflow_select?(assigns)}
           id={"project-status-#{@project.uuid}"}
           phx-change="change_workflow_status"
-          class="flex items-center"
+          class="flex items-center min-w-0"
         >
           <.select
             name="status_slug"
@@ -1490,6 +1490,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <%!-- Edit + (Un)archive go into a kebab dropdown to match the
              per-row action pattern used elsewhere in the module. --%>
         <.table_row_menu id={"project-header-menu-#{@project.uuid}"} trigger_size="sm">
+          <%!-- What a phone's header has no room for. --%>
+          <div class="sm:hidden" role="none">
+            <.project_link_item project={@project} embedded={assigns[:router_mounted?] != true} />
+            <.table_row_menu_button
+              :if={project_time?(assigns) and offer?(@rights, @project.uuid, :log_time)}
+              phx-click="open_log_time"
+              icon="hero-clock"
+              label={gettext("Log time")}
+            />
+          </div>
           <.smart_menu_link
             :if={offer?(@rights, @project.uuid, :edit_settings)}
             navigate={if @is_template, do: Paths.edit_template(@project.uuid), else: Paths.edit_project(@project.uuid)}
@@ -3544,7 +3554,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          the title, with the ref, the icons and ⋮ at its end; row 2 the
          status, the deadline and who has it, the time at its far end. --%>
     <div
-      class="card-body relative py-3 px-4 gap-3 flex-row rounded-[inherit] cursor-pointer"
+      class="card-body relative py-3 px-4 gap-3 max-sm:py-1 max-sm:pr-1 max-sm:gap-2 flex-row rounded-[inherit] cursor-pointer"
       data-pkp-card={@a.uuid}
       data-pkp-card-open
     >
@@ -3555,21 +3565,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <span data-pkp-rel={@a.uuid}></span>
       <span
         :if={@draggable}
-        class="pk-drag-handle cursor-grab self-stretch -my-3 -ml-2 px-1 flex items-center text-base-content/40 hover:text-base-content hover:bg-base-200/60 rounded-l-[inherit] shrink-0"
+        class="pk-drag-handle cursor-grab self-stretch -my-3 max-sm:-my-1 -ml-2 px-1 flex items-center text-base-content/40 hover:text-base-content hover:bg-base-200/60 rounded-l-[inherit] shrink-0"
         title={gettext("Drag to reorder")}
       >
         <.icon name="hero-bars-3" class="w-4 h-4" />
       </span>
-      <div class="flex flex-col gap-2 min-w-0 flex-1">
+      <div class="flex flex-col gap-2 max-sm:gap-0 min-w-0 flex-1">
       <%!-- Title row --%>
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2" data-row-title>
+          <div class="flex items-center justify-between gap-1 sm:gap-2" data-row-title>
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <button
                 :if={@ol && @ol.count}
                 type="button"
                 phx-click="outline_fold"
                 phx-value-uuid={@a.uuid}
-                class="btn btn-ghost btn-xs btn-circle shrink-0"
+                class="btn btn-ghost btn-xs btn-circle shrink-0 max-sm:min-h-11 max-sm:min-w-11"
                 title={if @ol.folded, do: gettext("Show subtasks"), else: gettext("Hide subtasks")}
                 aria-label={if @ol.folded, do: gettext("Show subtasks"), else: gettext("Hide subtasks")}
                 aria-expanded={to_string(not @ol.folded)}
@@ -3614,7 +3624,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   {PhoenixKitProjects.Web.AssignmentViewLive, view_session(@a)}
                 }
                 embed_mode={@embed_mode}
-                class="font-medium min-w-0 link link-hover break-words max-sm:line-clamp-2 sm:truncate"
+                class="font-medium min-w-0 text-left link link-hover break-words max-sm:line-clamp-2 max-sm:leading-snug sm:truncate"
                 data-pkp-open
               >
                 {TaskSchema.localized_title(@a.task, L10n.current_content_lang())}
@@ -3628,7 +3638,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               <.ref_chip
                 :if={not @is_template and Refs.task_ref(@project.key, @a.number)}
                 ref={Refs.task_ref(@project.key, @a.number)}
-                class="opacity-70 hover:opacity-100"
+                class="opacity-70 hover:opacity-100 max-sm:hidden"
               />
               <%= if not @is_template do %>
                 <%!-- Connections are never written on the card: hovering
@@ -3639,7 +3649,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   type="button"
                   data-pkp-trace={@a.uuid}
                   aria-pressed="false"
-                  class="btn btn-ghost btn-xs btn-square text-base-content/50"
+                  class="btn btn-ghost btn-xs btn-square text-base-content/50 max-sm:hidden"
                   aria-label={gettext("Trace the chain of “%{task}”", task: Assignment.label(@a, L10n.current_content_lang()))}
                   title={gettext("Trace everything before and after it")}
                 >
@@ -3655,8 +3665,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 navigate={Paths.view_assignment(@a.project_uuid, @a.uuid) <> "?tab=comments"}
                 emit={{PhoenixKitProjects.Web.AssignmentViewLive, Map.put(view_session(@a), "tab", "comments")}}
                 embed_mode={@embed_mode}
-                class="btn btn-ghost btn-xs gap-1"
+                class="btn btn-ghost btn-xs gap-1 max-sm:hidden"
                 title={gettext("Open comments")}
+                data-row-comments
               >
                 <.icon name="hero-chat-bubble-left" class="w-3.5 h-3.5" />
                 <span :if={a_comment_count > 0} class="badge badge-xs badge-primary">{a_comment_count}</span>
@@ -3671,6 +3682,33 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                    status outside the vocabulary (legacy or hand-edited data)
                    gets no step. --%>
               <.table_row_menu id={"assignment-menu-#{@a.uuid}"}>
+                <%!-- What a phone's row has no room for. --%>
+                <div class="sm:hidden" role="none">
+                  <.table_row_menu_button
+                    :if={not @is_template and Refs.task_ref(@project.key, @a.number)}
+                    data-pkp-copy={Refs.task_ref(@project.key, @a.number)}
+                    data-copied={gettext("Copied")}
+                    icon="hero-clipboard-document"
+                    label={Refs.task_ref(@project.key, @a.number)}
+                  />
+                  <.smart_menu_link
+                    :if={@comments_enabled and not @is_template}
+                    navigate={Paths.view_assignment(@a.project_uuid, @a.uuid) <> "?tab=comments"}
+                    emit={{PhoenixKitProjects.Web.AssignmentViewLive, Map.put(view_session(@a), "tab", "comments")}}
+                    embed_mode={@embed_mode}
+                    icon="hero-chat-bubble-left"
+                    label={if a_comment_count > 0, do: "#{gettext("Open comments")} (#{a_comment_count})", else: gettext("Open comments")}
+                  />
+                  <.table_row_menu_button
+                    :if={@fx.progress and not @is_template and not @a.track_progress and @may_track?}
+                    phx-click="toggle_tracking"
+                    phx-value-uuid={@a.uuid}
+                    phx-disable-with={gettext("Saving…")}
+                    icon="hero-chart-bar"
+                    label={gettext("Track %")}
+                  />
+                  <.table_row_menu_divider />
+                </div>
                 <%!-- One way to move a task: the status popup, the same
                      coloured choices as the task's form (the boss,
                      2026-10-30 — a menu item naming the next step read
@@ -3793,12 +3831,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <% lang = L10n.current_content_lang() %>
           <% shown_desc = Assignment.localized_description(@a, lang) || TaskSchema.localized_description(@a.task, lang) %>
           <div :if={shown_desc} class="text-base-content/60">
-            <.rich_text text={shown_desc} scope={@scope} holder={@a} urls={@image_urls} compact />
+            <.rich_text text={shown_desc} scope={@scope} holder={@a} urls={@image_urls} compact class="max-sm:line-clamp-1" />
           </div>
 
           <%!-- Meta row: duration, assignee, completed by. Each chip is
                feature-gated via @fx (Step 4 enforcement threading). --%>
-          <div class="flex flex-wrap items-center gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-2 max-sm:gap-y-0.5 text-xs">
               <%= if @held? do %>
                 <.held_done a={@a} id={"row-held-#{@a.uuid}"} />
               <% else %>
@@ -3907,7 +3945,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 </.form>
               <% end %>
               <%= if not @a.track_progress do %>
-                <button :if={@may_track?} type="button" phx-click="toggle_tracking" phx-value-uuid={@a.uuid} phx-disable-with={gettext("Saving…")} class="badge badge-ghost badge-sm gap-1 cursor-pointer hover:badge-primary" title={gettext("Track progress as a percentage")}>
+                <button :if={@may_track?} type="button" phx-click="toggle_tracking" phx-value-uuid={@a.uuid} phx-disable-with={gettext("Saving…")} class="badge badge-ghost badge-sm gap-1 cursor-pointer hover:badge-primary max-sm:hidden" title={gettext("Track progress as a percentage")}>
                   <.icon name="hero-chart-bar" class="w-3 h-3" /> {gettext("Track %")}
                 </button>
               <% end %>
@@ -4146,7 +4184,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              Enum.any?(AssignmentStatusBadge.choices(@a, @fx), &(&1 != @a.status)) do %>
       <.card_pop id={"row-status-pop-#{@a.uuid}"} title={pgettext("task action", "Change status")}>
         <:trigger>
-          <span class="inline-flex items-center justify-center max-sm:min-h-11 max-sm:min-w-11">
+          <span class="inline-flex items-center justify-center max-sm:min-h-11 max-sm:min-w-11 max-sm:-my-2">
             <.assignment_status_badge status={@shown} skipped={@a.skipped} subproject={Assignment.subproject?(@a)} />
           </span>
         </:trigger>
@@ -4177,6 +4215,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     assigns =
       assign(assigns,
         step: moves? && step,
+        # Held by the order there is nothing to press yet: a phone draws only
+        # the reason, and the step is in the menu.
+        waits?: hint != nil and hint.order != nil and hint.disabled?,
         # Who may not move it reads what it waits for all the same; what is
         # left to tick is for who may.
         hint:
@@ -4197,6 +4238,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         aria-describedby={@hint && "row-step-hint-#{@a.uuid}"}
         class={[
           "btn btn-xs max-sm:min-h-11 max-sm:px-4 shrink-0",
+          @waits? && "max-sm:hidden",
           if(@step == "in_progress", do: "btn-warning", else: "btn-success")
         ]}
       >
@@ -4207,7 +4249,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <.skip_button
         a={@a}
         id={"row-skip-#{@a.uuid}"}
-        class="max-sm:min-h-11 max-sm:px-4"
+        class={"max-sm:min-h-11 max-sm:px-4" <> if(@waits?, do: " max-sm:hidden", else: "")}
         hints={@hints}
       />
     <% end %>
@@ -4765,7 +4807,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       :if={@held}
       id={"block-waits-#{@uuid}"}
       text={@held.caption}
-      class="max-sm:basis-full"
+      class="max-sm:basis-full max-sm:order-last"
     />
     """
   end
@@ -7818,7 +7860,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp ongoing_badge(%{link?: false} = assigns) do
     ~H"""
     <span
-      class="badge badge-outline badge-info h-8 px-3 text-sm gap-1 whitespace-nowrap"
+      class="badge badge-outline badge-info h-8 px-3 text-sm gap-1 whitespace-nowrap max-sm:hidden"
       title={gettext("Ongoing — this project ends only when someone ends it")}
     >
       <span aria-hidden="true">∞</span> {gettext("Ongoing")}
@@ -7835,7 +7877,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          %{"live_action" => "edit", "id" => @project.uuid, "pane" => "project"}}
       }
       embed_mode={@embed_mode}
-      class="badge badge-outline badge-info h-8 px-3 text-sm gap-1 whitespace-nowrap no-underline"
+      class="badge badge-outline badge-info h-8 px-3 text-sm gap-1 whitespace-nowrap no-underline max-sm:hidden"
       title={gettext("Ongoing — this project ends only when someone ends it")}
       data-id={"project-ongoing-#{@project.uuid}"}
     >
@@ -7866,9 +7908,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         startable?:
           is_nil(project.started_at) and is_nil(project.completed_at) and
             (not Project.ongoing?(project) or project.start_mode == "scheduled"),
-        logged?:
-          assigns.fx[:ledger] == true and assigns.fx[:project_time] == true and
-            assigns.ledger_totals != nil,
+        logged?: project_time?(assigns),
         ai?:
           assigns.fx[:ledger] == true and assigns.ledger_totals != nil and
             (assigns.ledger_totals.tokens > 0 or assigns.ledger_totals.cost_cents > 0 or
@@ -7882,7 +7922,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            Hours tab and in History. --%>
       <span
         :if={@running? and @header["since"] == true}
-        class="text-sm text-base-content/70 whitespace-nowrap"
+        class="text-sm text-base-content/70 whitespace-nowrap max-sm:hidden"
+        data-since
         title={gettext("Started %{when}", when: L10n.format_datetime(@project.started_at))}
       >
         {gettext("since %{date}", date: L10n.format_short_date(@project.started_at))}
@@ -7891,7 +7932,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            finish: what is open now is what it says. --%>
       <span
         :if={@ongoing? and is_nil(@project.completed_at) and @open_tasks > 0 and @header["open_tasks"] == true}
-        class="text-sm text-base-content/70 whitespace-nowrap"
+        class="text-sm text-base-content/70 whitespace-nowrap max-sm:hidden"
       >
         {ngettext("%{count} open task", "%{count} open tasks", @open_tasks)}
       </span>
@@ -7909,21 +7950,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <%= if @startable? and @can_start? do %>
         <span
           :if={@project.start_mode == "scheduled"}
-          class="text-sm text-base-content/70 whitespace-nowrap"
+          class="text-sm text-base-content/70 whitespace-nowrap max-sm:hidden"
         >
           {gettext("Scheduled for %{when}", when: L10n.format_datetime(@project.scheduled_start_date))}
         </span>
         <button
           type="button"
           phx-click="open_start_modal"
-          class="btn btn-success btn-sm gap-1"
+          class="btn btn-success btn-sm gap-1 max-sm:min-h-11"
         >
           <.icon name="hero-play" class="w-3.5 h-3.5" />
           {if @project.start_mode == "scheduled", do: gettext("Start now"), else: gettext("Start project")}
         </button>
       <% end %>
     <% end %>
-    <span :if={@logged? and not @can_log?} class="badge badge-outline h-8 px-3 text-sm gap-1 whitespace-nowrap">
+    <span :if={@logged? and not @can_log?} class="badge badge-outline h-8 px-3 text-sm gap-1 whitespace-nowrap max-sm:hidden">
       <.icon name="hero-clock" class="w-3 h-3" />
       {format_minutes(@ledger_totals.time_minutes)}
     </span>
@@ -7932,7 +7973,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       type="button"
       phx-click="open_log_time"
       id={"project-logged-#{@project.uuid}"}
-      class="badge badge-outline h-8 px-3 text-sm gap-1 cursor-pointer whitespace-nowrap hover:bg-primary hover:text-primary-content hover:border-primary"
+      class="badge badge-outline h-8 px-3 text-sm gap-1 cursor-pointer whitespace-nowrap hover:bg-primary hover:text-primary-content hover:border-primary max-sm:hidden"
       title={gettext("Time logged on this project — click to log more")}
     >
       <.icon name="hero-clock" class="w-3 h-3" />
@@ -7943,7 +7984,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     </button>
     <span
       :if={@ai?}
-      class="badge badge-ghost h-8 px-3 text-sm gap-1 whitespace-nowrap"
+      class="badge badge-ghost h-8 px-3 text-sm gap-1 whitespace-nowrap max-sm:hidden"
       title={gettext("What AI agents reported on this project")}
     >
       <.icon name="hero-cpu-chip" class="w-3 h-3" />
@@ -7953,6 +7994,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     </span>
     """
   end
+
+  defp project_time?(assigns),
+    do:
+      assigns.fx[:ledger] == true and assigns.fx[:project_time] == true and
+        assigns[:ledger_totals] != nil
 
   defp schedule_mark(%{mark: :overdue, delta_label: delta}),
     do: {"badge-error", "hero-exclamation-triangle", gettext("%{delta} overdue", delta: delta)}
@@ -7979,37 +8025,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # site then navigates without a reload, like the host's tab does.
   defp project_link(%{project: %{external_url: url}} = assigns)
        when is_binary(url) and url != "" do
-    header = Project.header(assigns.project)
-
-    # Read again, not trusted from the row: only a path on this site or a
-    # web address is ever an href (a row written before the changeset
-    # checked, or by hand, renders no button).
-    assigns =
-      assign(assigns,
-        url: url,
-        local?: Routes.local_path?(url),
-        web?:
-          match?(
-            %URI{scheme: s, host: h} when s in ["http", "https"] and h not in [nil, ""],
-            URI.parse(url)
-          ),
-        label: present_or(assigns.project.external_label, gettext("Open link")),
-        shown?:
-          case header["link_show"] do
-            "always" -> true
-            "never" -> false
-            _auto -> not assigns.embedded
-          end,
-        here?: header["link_target"] == "here",
-        icon: header["link_icon"]
-      )
+    assigns = link_assigns(assigns)
 
     ~H"""
     <%= if @shown? and (@local? or @web?) do %>
       <.link
         :if={@here? and @local?}
         navigate={@url}
-        class="btn btn-sm btn-outline gap-1"
+        class="btn btn-sm btn-outline gap-1 max-sm:hidden"
         data-project-link
       >
         <.link_icon icon={@icon} before />{@label}<.link_icon icon={@icon} />
@@ -8019,7 +8042,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         href={@url}
         target={if not @here?, do: "_blank"}
         rel={if not @here?, do: "noopener noreferrer"}
-        class="btn btn-sm btn-outline gap-1"
+        class="btn btn-sm btn-outline gap-1 max-sm:hidden"
         data-project-link
       >
         <.link_icon icon={@icon} before />{@label}<.link_icon icon={@icon} />
@@ -8029,6 +8052,57 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   defp project_link(assigns), do: ~H""
+
+  # The same way out in the header's menu, for a phone.
+  defp project_link_item(%{project: %{external_url: url}} = assigns)
+       when is_binary(url) and url != "" do
+    assigns = link_assigns(assigns)
+
+    ~H"""
+    <.table_row_menu_link
+      :if={@shown? and @here? and @local?}
+      navigate={@url}
+      icon="hero-arrow-left"
+      label={@label}
+    />
+    <.table_row_menu_link
+      :if={@shown? and not (@here? and @local?) and (@local? or @web?)}
+      href={@url}
+      target={if not @here?, do: "_blank"}
+      rel={if not @here?, do: "noopener noreferrer"}
+      icon="hero-arrow-top-right-on-square"
+      label={@label}
+    />
+    """
+  end
+
+  defp project_link_item(assigns), do: ~H""
+
+  defp link_assigns(%{project: %{external_url: url}} = assigns) do
+    header = Project.header(assigns.project)
+
+    # Read again, not trusted from the row: only a path on this site or a
+    # web address is ever an href (a row written before the changeset
+    # checked, or by hand, renders no button).
+    assign(assigns,
+      url: url,
+      local?: Routes.local_path?(url),
+      web?:
+        match?(
+          %URI{scheme: s, host: h} when s in ["http", "https"] and h not in [nil, ""],
+          URI.parse(url)
+        ),
+      label: present_or(assigns.project.external_label, gettext("Open link")),
+      shown?:
+        case header["link_show"] do
+          "always" -> true
+          "never" -> false
+          _auto -> not assigns.embedded
+        end,
+      here?: header["link_target"] == "here",
+      icon: header["link_icon"]
+    )
+  end
 
   attr(:icon, :string, required: true)
   attr(:before, :boolean, default: false)
@@ -8059,6 +8133,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # (Completed / Archived / the read-only status fallback) or a
   # description. Without any, the header renders nothing at all rather
   # than an empty box above the tabs.
+  # On a phone a strip of tabs is one line that scrolls sideways.
+  defp one_line_tabs,
+    do:
+      "max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:overflow-y-hidden [scrollbar-width:none] " <>
+        "max-sm:[&_.tab]:shrink-0 max-sm:[&_.tab]:whitespace-nowrap max-sm:[&_.tab]:flex-nowrap max-sm:[&_.tab]:min-h-11"
+
   defp header_face?(assigns, desc) do
     not is_nil(desc) or not is_nil(assigns.project.completed_at) or
       not is_nil(assigns.project.archived_at) or
@@ -8406,11 +8486,17 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                those), then the lifecycle badges. --%>
           <div class="flex flex-wrap items-center gap-2 min-w-0">
             <%= if not @router_mounted? do %>
-              <h1 class="text-2xl font-bold break-words min-w-0">
+              <h1 class="text-2xl font-bold break-words min-w-0 max-sm:text-lg max-sm:w-full max-sm:truncate">
                 {Project.localized_name(@project, L10n.current_content_lang())}
               </h1>
               <span :if={@is_template} class="badge badge-info badge-sm">{gettext("Template")}</span>
             <% end %>
+            <%!-- On a phone all that follows the name is one line under it, the
+                 menu at its end. --%>
+            <div
+              id={"project-head-#{@project.uuid}"}
+              class="contents max-sm:flex max-sm:flex-nowrap max-sm:items-center max-sm:gap-2 max-sm:w-full max-sm:min-w-0"
+            >
             <%!-- Archived is part of the name's line, not a row after the
                  controls (the walk-through, 2026-10-31). --%>
             <span :if={@project.archived_at} class="badge badge-ghost badge-sm gap-1 shrink-0" data-archived>
@@ -8446,6 +8532,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               :if={@statuses_available and not workflow_select?(assigns)}
               status={@current_status}
             />
+            </div>
           </div>
           <%!-- Description sits directly under the title (embeds) or the
                badges — the project's subtitle. --%>
@@ -8454,7 +8541,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             text={desc}
             scope={@phoenix_kit_current_scope}
             holder={@project}
-            class="text-sm text-base-content/60"
+            class="text-sm text-base-content/60 max-sm:line-clamp-2"
           />
         </div>
       </div>
@@ -8753,7 +8840,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         id={"project-tabs-#{@project.uuid}"}
         class="[&_.tab>span:first-child]:translate-y-px"
       >
-        <.nav_tabs active_tab={to_string(top_tab)} on_change="switch_tab" tabs={top_tabs} />
+        <.nav_tabs active_tab={to_string(top_tab)} on_change="switch_tab" tabs={top_tabs} class={one_line_tabs()} />
       </div>
 
       <%!-- Nothing turned on at all: the one state where the page has no
@@ -8857,27 +8944,31 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <%= if show_schedule or show_progress do %>
         <div id={"project-summary-#{@project.uuid}"} class="bg-base-200/50 rounded-t-lg overflow-hidden">
           <%= if show_schedule do %>
-            <div class="flex flex-wrap items-center gap-3 px-4 py-2 text-xs">
+            <%!-- One line on a phone: how much is left, and the forecast. --%>
+            <div
+              class="flex flex-wrap items-center gap-3 px-4 py-2 text-xs max-sm:flex-nowrap max-sm:gap-2 max-sm:px-3 max-sm:whitespace-nowrap"
+              data-summary-line
+            >
               <%= if @project.completed_at do %>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 max-sm:gap-1 min-w-0">
                   <.icon name="hero-check-circle" class="w-4 h-4 text-success" />
                   <span class="text-base-content/60">{gettext("Finished:")}</span>
                   <span class="font-medium">{L10n.format_datetime(@schedule.projected_end)}</span>
                 </div>
               <% else %>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 max-sm:gap-1 min-w-0">
                   <.icon name="hero-clock" class="w-4 h-4 text-base-content/60" />
-                  <span class="text-base-content/60">{gettext("Remaining:")}</span>
+                  <span class="text-base-content/60 max-sm:sr-only">{gettext("Remaining:")}</span>
                   <span class="font-medium">{WorkAmount.text(@schedule.remaining, @project.counts_weekends)}</span>
                 </div>
                 <span class="text-base-content/40">·</span>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 max-sm:gap-1 min-w-0">
                   <.icon name="hero-arrow-trending-up" class={"w-4 h-4 #{forecast_color(@schedule) || "text-base-content/60"}"} />
-                  <span class="text-base-content/60">{gettext("ETA:")}</span>
-                  <span class={["font-medium", forecast_color(@schedule)]}>
+                  <span class="text-base-content/60 max-sm:sr-only">{gettext("ETA:")}</span>
+                  <span class={["font-medium min-w-0 truncate", forecast_color(@schedule)]}>
                     {L10n.format_datetime(@schedule.projected_end)}
                   </span>
-                  <span class="text-base-content/40">{gettext("at planned pace")}</span>
+                  <span class="text-base-content/40 max-sm:hidden">{gettext("at planned pace")}</span>
                 </div>
               <% end %>
             </div>
@@ -8911,7 +9002,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            on a narrow screen the buttons wrap above the views, full size. --%>
       <div
         :if={not @is_template or length(task_tabs) > 1}
-        class="flex flex-wrap-reverse items-center gap-x-4 gap-y-2"
+        class="flex flex-wrap-reverse max-sm:flex-nowrap items-center gap-x-4 gap-y-2"
       >
       <div
         :if={not @is_template and length(task_tabs) > 1}
@@ -8923,12 +9014,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           on_change="switch_tab"
           tabs={task_tabs}
           variant={:border}
+          class={one_line_tabs()}
         />
       </div>
         <%!-- On a narrow screen the add buttons are one "+" menu, so the list
              starts on the first screen (a popup's too). --%>
         <% can_add? = offer?(@rights, @project.uuid, :create_tasks) %>
-        <div :if={not @is_template and (can_add? or @block_allowed?)} class="ml-auto sm:hidden">
+        <div :if={not @is_template and (can_add? or @block_allowed?)} class="ml-auto shrink-0 sm:hidden">
           <.table_row_menu
             id={"project-add-menu-#{@project.uuid}"}
             label={gettext("Add")}
@@ -9064,6 +9156,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           :if={@list_controls?}
           active_tab={@list_status}
           on_change="list_filter_status"
+          class={"max-sm:max-w-full " <> one_line_tabs()}
           tabs={[
             %{id: "active", label: pgettext("task filter", "Active"), badge: @assignment_counts.active},
             %{id: "done", label: pgettext("task filter", "Done"), badge: @assignment_counts.done},
@@ -9210,7 +9303,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <div
           :if={@visible_assignments != []}
           id={"project-task-links-#{@project.uuid}"}
-          class={["relative", @fx.dependencies and @link_pairs != [] && "pl-8 pkp-links-gutter"]}
+          class={["relative", @fx.dependencies and @link_pairs != [] && "pl-8 max-sm:pl-0 pkp-links-gutter"]}
           phx-hook={if @fx.dependencies, do: "PkpLinks"}
           data-links={Jason.encode!(@link_pairs)}
           data-labels={
@@ -9323,25 +9416,25 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                          the ref and the actions at its end, row 2 the
                          status, the sub-project chip, progress and who has
                          it. --%>
-                    <div class="card-body relative py-3 px-4 gap-3 flex-row rounded-[inherit]" data-pkp-card={a.uuid}>
+                    <div class="card-body relative py-3 px-4 gap-3 max-sm:py-1 max-sm:pr-1 max-sm:gap-2 flex-row rounded-[inherit]" data-pkp-card={a.uuid}>
                       <span data-pkp-rel={a.uuid}></span>
-                      <span :if={offer?(@rights, @project.uuid, :edit_tasks)} class="pk-drag-handle cursor-grab self-stretch -my-3 -ml-2 px-1 flex items-center text-base-content/40 hover:text-base-content hover:bg-base-200/60 rounded-l-[inherit] shrink-0" title={gettext("Drag to reorder")}>
+                      <span :if={offer?(@rights, @project.uuid, :edit_tasks)} class="pk-drag-handle cursor-grab self-stretch -my-3 max-sm:-my-1 -ml-2 px-1 flex items-center text-base-content/40 hover:text-base-content hover:bg-base-200/60 rounded-l-[inherit] shrink-0" title={gettext("Drag to reorder")}>
                         <.icon name="hero-bars-3" class="w-4 h-4" />
                       </span>
-                      <div class="flex flex-col gap-2 min-w-0 flex-1">
+                      <div class="flex flex-col gap-2 max-sm:gap-0 min-w-0 flex-1">
                       <% sp_lang = L10n.current_content_lang() %>
                       <% child = a.child_project %>
                       <% sp_summary = Map.get(@subproject_summaries, a.uuid) %>
                       <% sp_expanded? = MapSet.member?(@expanded_subprojects, a.uuid) %>
 
                       <%!-- Sub-project title row --%>
-                      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2" data-row-title>
-                        <div class="flex items-center gap-2 min-w-0">
+                      <div class="flex items-center justify-between gap-1 sm:gap-2" data-row-title>
+                        <div class="flex items-center gap-2 max-sm:gap-0 min-w-0">
                           <button
                             type="button"
                             phx-click="toggle_subproject"
                             phx-value-uuid={a.uuid}
-                            class="btn btn-ghost btn-xs btn-circle"
+                            class="btn btn-ghost btn-xs btn-circle shrink-0 max-sm:min-h-11 max-sm:min-w-11 max-sm:-ml-3"
                             title={
                               if sp_expanded?,
                                 do: gettext("Hide sub-project tasks"),
@@ -9363,7 +9456,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             emit={{PhoenixKitProjects.Web.ProjectShowLive, %{"id" => child.uuid}}}
                             embed_mode={@embed_mode}
                             popup={false}
-                            class="font-medium min-w-0 link link-hover break-words max-sm:line-clamp-2 sm:truncate"
+                            class="font-medium min-w-0 text-left link link-hover break-words max-sm:line-clamp-2 max-sm:leading-snug sm:truncate"
                           >
                             {Project.localized_name(child, sp_lang)}
                           </.smart_link>
@@ -9372,13 +9465,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                         <div class="flex items-center gap-1 shrink-0 max-sm:justify-end max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11">
                           <%!-- A sub-project is known by its OWN key, not by
                                the number its row has in this list. --%>
-                          <.ref_chip :if={not @is_template} ref={child.key} class="opacity-70" />
+                          <.ref_chip :if={not @is_template} ref={child.key} class="opacity-70 max-sm:hidden" />
                           <button
                             :if={not @is_template and @fx.dependencies and MapSet.member?(@linked_uuids, a.uuid)}
                             type="button"
                             data-pkp-trace={a.uuid}
                             aria-pressed="false"
-                            class="btn btn-ghost btn-xs btn-square text-base-content/50"
+                            class="btn btn-ghost btn-xs btn-square text-base-content/50 max-sm:hidden"
                             aria-label={gettext("Trace the chain of “%{task}”", task: Project.localized_name(child, sp_lang))}
                             title={gettext("Trace everything before and after it")}
                           >
@@ -9389,11 +9482,29 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             emit={{PhoenixKitProjects.Web.ProjectShowLive, %{"id" => child.uuid}}}
                             embed_mode={@embed_mode}
                             popup={false}
-                            class="btn btn-ghost btn-xs gap-1"
+                            class="btn btn-ghost btn-xs gap-1 max-sm:hidden"
                           >
                             <.icon name="hero-arrow-right-circle" class="w-3.5 h-3.5" /> {pgettext("button", "Open")}
                           </.smart_link>
                           <.table_row_menu id={"assignment-menu-#{a.uuid}"}>
+                            <div :if={not @is_template} class="sm:hidden" role="none">
+                              <.table_row_menu_button
+                                :if={child.key}
+                                data-pkp-copy={child.key}
+                                data-copied={gettext("Copied")}
+                                icon="hero-clipboard-document"
+                                label={child.key}
+                              />
+                              <.table_row_menu_button
+                                :if={@fx.dependencies and MapSet.member?(@linked_uuids, a.uuid)}
+                                data-pkp-trace={a.uuid}
+                                data-trace-start={gettext("Trace connections")}
+                                data-trace-stop={gettext("Stop tracing")}
+                                icon="hero-share"
+                                label={gettext("Trace connections")}
+                              />
+                              <.table_row_menu_divider />
+                            </div>
                             <%= if not @is_template and not held_done?(@held_done, a) and offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done) do %>
                               <.status_submenu a={a} choices={AssignmentStatusBadge.choices(a, @fx)} hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
                               <.commented_done_item a={a} quick={@quick_projects} fx={@fx} hints={gate_row(@gate_hints, a)} />
@@ -9498,14 +9609,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       </div>
 
                       <%!-- Rolled-up meta (read-only — driven by the child) --%>
-                      <div class="flex flex-wrap items-center gap-2 text-xs">
+                      <div class="flex flex-wrap items-center gap-2 max-sm:gap-y-0.5 text-xs">
                         <.held_done :if={held_done?(@held_done, a)} a={a} id={"row-held-#{a.uuid}"} />
                         <span :if={not held_done?(@held_done, a)} class="contents" data-row-status>
                           <.row_status a={a} shown={read_status(@locked_blocks, a)} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
                         </span>
                         <.block_waits uuid={a.uuid} held={@locked_blocks[a.uuid]} />
                         <.row_action :if={not held_done?(@held_done, a)} a={a} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
-                        <span class="badge badge-secondary badge-sm gap-1 shrink-0">
+                        <span class="badge badge-secondary badge-sm gap-1 shrink-0 max-sm:hidden">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
                         </span>
                         <.deadline_chip :if={@fx[:dates] != false} a={a} />
@@ -9555,7 +9666,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       </div>
 
                       <%!-- Expanded: the child's own task list + add-dependency --%>
-                      <div :if={sp_expanded?} class="mt-2 rounded-lg bg-base-200/60 p-3 flex flex-col gap-2 min-w-0">
+                      <div :if={sp_expanded?} class="mt-2 rounded-lg bg-base-200/60 p-3 max-sm:mt-1 max-sm:mb-1 max-sm:-ml-6 max-sm:p-1 flex flex-col gap-2 min-w-0">
                         <% child_tasks = Map.get(@subproject_child_tasks, a.uuid, []) %>
                         <%= if child_tasks == [] do %>
                           <p class="text-xs text-base-content/50">

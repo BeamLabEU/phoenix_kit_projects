@@ -83,6 +83,86 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
     end
   end
 
+  # What a phone does not draw is in the row's or the page's menu.
+  defp wide_only?(view, selector) do
+    found = classes(view, selector)
+    found != [] and Enum.all?(found, &("max-sm:hidden" in &1))
+  end
+
+  test "an embed's header: the name, then the key, the mark and the menu", ctx do
+    {:ok, root} =
+      Projects.update_project(ctx.root, %{
+        "external_url" => "https://example.com/order/1",
+        "external_label" => "The order",
+        "settings" =>
+          Map.put(ctx.root.settings, "header", %{"since" => true, "link_show" => "always"})
+      })
+
+    {:ok, root} = Features.set_flags(root, %{"ledger" => true, "project_time" => true})
+    view = embedded(%{ctx | root: root})
+
+    assert has_element?(view, "h1.max-sm\\:truncate")
+    assert has_element?(view, "#project-head-#{root.uuid}.max-sm\\:flex-nowrap")
+
+    for part <- ["[data-project-link]", "[data-since]", "#project-logged-#{root.uuid}"] do
+      assert has_element?(view, "#project-head-#{root.uuid} #{part}")
+      assert wide_only?(view, "#project-head-#{root.uuid} #{part}")
+    end
+
+    menu = "#project-header-menu-#{root.uuid}-content .sm\\:hidden"
+    assert has_element?(view, ~s(#{menu} a[href="https://example.com/order/1"]), "The order")
+    assert has_element?(view, "#{menu} [phx-click=open_log_time]", "Log time")
+  end
+
+  test "tabs and views are one line that scrolls sideways", ctx do
+    view = standalone(ctx)
+
+    for strip <- ["#project-tabs-#{ctx.root.uuid}", "#project-task-views-#{ctx.root.uuid}"] do
+      [list] = classes(view, "#{strip} [role=tablist]")
+      assert "max-sm:flex-nowrap" in list
+      assert "max-sm:overflow-x-auto" in list
+    end
+  end
+
+  test "the summary is one line: what remains and the forecast", ctx do
+    view = standalone(ctx)
+    [line] = classes(view, "#project-summary-#{ctx.root.uuid} [data-summary-line]")
+    assert "max-sm:flex-nowrap" in line
+    assert has_element?(view, "[data-summary-line] .max-sm\\:hidden", "at planned pace")
+  end
+
+  test "a step's title and menu share a line; ref and chain are in the menu", ctx do
+    view = standalone(ctx)
+    row = "#task-#{ctx.b.uuid} [data-row-title]"
+
+    [title] = classes(view, row)
+    refute "flex-col" in title
+
+    for part <- ["[data-ref]", "[data-pkp-trace]:not([role=menuitem])"],
+        do: assert(wide_only?(view, "#{row} #{part}"))
+
+    menu = "#assignment-menu-#{ctx.b.uuid}-content"
+    [ref] = view |> attrs("#{row} [data-ref]", "data-ref")
+    assert has_element?(view, ~s(#{menu} .sm\\:hidden [data-pkp-copy="#{ref}"]))
+  end
+
+  test "a step held by the order draws no Start on a phone, one that can go does", ctx do
+    view = standalone(ctx)
+
+    assert wide_only?(view, "#row-start-#{ctx.b.uuid}")
+    assert [start] = classes(view, "#row-start-#{ctx.a.uuid}")
+    refute "max-sm:hidden" in start
+    assert "max-sm:min-h-11" in start
+  end
+
+  defp attrs(view, selector, name) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(name)
+  end
+
   def open(:standalone, ctx), do: standalone(ctx)
   def open(:embedded, ctx), do: embedded(ctx)
   def open(:my_projects, ctx), do: my_projects(ctx)

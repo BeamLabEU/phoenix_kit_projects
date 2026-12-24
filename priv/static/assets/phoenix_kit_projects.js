@@ -1266,7 +1266,7 @@
     // use (its contents stay put); `apply` draws it back while they show.
     ".pkp-links-gutter .pkp-row-card{margin-left:-2rem;padding-left:2rem;transition:margin-left .15s ease,padding-left .15s ease}",
     // A phone has no width for a gutter: it is there only while a chain is traced.
-    "@media (max-width:639.98px){.pkp-links-gutter{padding-left:0}.pkp-links-gutter .pkp-row-card{margin-left:0;padding-left:0}}",
+    "@media (max-width:639.98px){.pkp-links-gutter .pkp-row-card{margin-left:0;padding-left:0}}",
     ".pkp-links-gutter.sortable-dragging .pkp-row-card,.pkp-links-gutter .sortable-ghost .pkp-row-card{transition:none}",
     "@media (prefers-reduced-motion:reduce){[data-pkp-card],.pkp-links-gutter .pkp-row-card{transition:none}}"
   ].join("\n");
