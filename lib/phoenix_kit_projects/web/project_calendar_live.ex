@@ -151,7 +151,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
       headless: Map.get(session, "headless", false),
       # Nested in the project page, whose drawer runs a task view's next
       # step (`AssignmentViewLive`); on its own, the view links there.
-      step_intents?: Map.get(session, "step_intents") in ["1", true],
+      step_intents: WebHelpers.step_intents(session),
       wrapper_class: Map.get(session, "wrapper_class", @default_wrapper_class),
       # The raw walk ({items, layout}) — the filtered events derive from it
       # in memory, so filter flips never re-query.
@@ -359,11 +359,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
   end
 
   defp view_session(socket, project_uuid, assignment_uuid) do
-    session = %{"project_id" => project_uuid, "id" => assignment_uuid}
-
-    if socket.assigns[:step_intents?],
-      do: Map.put(session, "step_intents", "1"),
-      else: session
+    WebHelpers.with_step_intents(
+      %{"project_id" => project_uuid, "id" => assignment_uuid},
+      socket
+    )
   end
 
   # The popup's rows for `date`: every event whose [start, end) span covers

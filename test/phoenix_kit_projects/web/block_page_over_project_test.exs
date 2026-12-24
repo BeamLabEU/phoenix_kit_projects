@@ -121,4 +121,23 @@ defmodule PhoenixKitProjects.Web.BlockPageOverProjectTest do
       assert doubled(view) == []
     end
   end
+
+  test "a Done in the task's window is asked by the page it was opened from, not by both", ctx do
+    quick!(ctx.root, false)
+    {view, host, page} = open_project(ctx)
+    block = open_block(host, page, ctx)
+
+    block
+    |> element("#task-#{ctx.n3.uuid} [phx-click='open_embed']", "n3")
+    |> render_click()
+
+    window = eventually(fn -> Enum.find(live_children(host), &done_button?(&1, ctx.n3)) end)
+    window |> element("#view-status-#{ctx.n3.uuid}-done") |> render_click()
+
+    eventually(fn -> if has_element?(block, "[phx-submit='next_up_confirm']"), do: true end)
+    refute has_element?(page, "[phx-submit='next_up_confirm']")
+    assert doubled(view) == []
+  end
+
+  defp done_button?(view, row), do: has_element?(view, "#view-status-#{row.uuid}-done")
 end

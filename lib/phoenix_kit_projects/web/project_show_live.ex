@@ -716,10 +716,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # The session the task view opens with from this page: it says this page
   # runs the view's next step (its `:intent`s, `subscribe_intents/1`), so
-  # the view sends them here instead of linking to the project page.
+  # the view sends them here instead of linking to the project page. For a row
+  # of a block the page puts itself in as the window opens
+  # (`WebHelpers.handle_open_embed/3`).
   @doc false
   def view_session(%{project_uuid: project_uuid, uuid: uuid}),
-    do: %{"project_id" => project_uuid, "id" => uuid, "step_intents" => "1"}
+    do: %{"project_id" => project_uuid, "id" => uuid, "step_intents" => project_uuid}
 
   # The assigns a mount needs to render nothing and redirect. Shared by the
   # missing-project branch and the refused-:view branch so the two stay
@@ -1039,10 +1041,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # Only this page's viewer's own click (`WebHelpers.emit_intent/3`): a
   # host topic shared by everyone who has the record open reaches every
   # viewer's page, which would otherwise each run it under its own name.
+  # And only of a window this page opened: the page of a sub-project may be
+  # open over this one, on the same topic.
   def handle_info({:projects, :intent, %{event: event, uuid: uuid} = intent}, socket)
       when event in ~w(ask_ready complete start_task ask_reopen reopen make_idle) and
              is_binary(uuid) do
-    if Map.get(intent, :user_uuid) == Activity.actor_uuid(socket) do
+    if Map.get(intent, :user_uuid) == Activity.actor_uuid(socket) and
+         Map.get(intent, :page) in [nil, socket.assigns.project.uuid] do
       case handle_event(event, %{"uuid" => uuid, "to" => intent[:to]}, socket) do
         {:noreply, socket} -> {:noreply, socket}
         {:reply, _reply, socket} -> {:noreply, socket}
@@ -4661,7 +4666,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   "headless" => true,
                   "wrapper_class" => "",
                   "dom_scope" => "side",
-                  "step_intents" => "1"
+                  "step_intents" => @project.uuid
                 }))
             )}
           <% _ -> %>
@@ -10451,7 +10456,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               "frame_ref" => @embed_frame_ref,
               # Its task views open in this page's drawer, where this page
               # runs their next step.
-              "step_intents" => "1"
+              "step_intents" => @project.uuid
             }))}
         <% end %>
       </div>

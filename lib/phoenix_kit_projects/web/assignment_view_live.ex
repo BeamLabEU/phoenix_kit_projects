@@ -12,8 +12,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   the project page under the drawer — its dialogs ask who to notify and
   what to hand on — so the view asks the page for it
   (`WebHelpers.emit_intent/3`) and the page runs it as its own event.
-  Only a host that said it runs them (session `"step_intents" => "1"`,
-  which `ProjectShowLive` passes when it opens the view) gets the intent;
+  Only a host that said it runs them (session `"step_intents"`: the project
+  whose page opened the view, or `"1"`) gets the intent;
   anywhere else — the Time page, a host's own drawer, the routed page —
   nobody would answer it, so the button is a link to the task on its
   project page, where the step and its dialogs are.
@@ -90,7 +90,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       )
       |> WebHelpers.assign_embed_state(session)
       |> WebHelpers.assign_embed_user(session)
-      |> then(&assign(&1, step_intents?: step_intents?(&1, session)))
+      |> then(&assign(&1, step_intents: step_intents(&1, session)))
+      |> then(&assign(&1, step_intents?: &1.assigns.step_intents != nil))
       |> load(resolved["project_id"], resolved["id"])
 
     {:ok, socket}
@@ -168,15 +169,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   # Whether the page under the drawer runs the next step for the view. Only
   # in a drawer: the routed page has no page under it.
-  defp step_intents?(socket, session) do
-    socket.assigns[:embed_mode] == :emit and Map.get(session, "step_intents") in ["1", true]
-  end
-
-  # Carried along when the drawer swaps to another frame of the same host.
-  defp with_step_intents(session, %{assigns: %{step_intents?: true}}),
-    do: Map.put(session, "step_intents", "1")
-
-  defp with_step_intents(session, _socket), do: session
+  defp step_intents(socket, session),
+    do: if(socket.assigns[:embed_mode] == :emit, do: WebHelpers.step_intents(session))
 
   # Routed, the page has the admin header's trail and its own title. In a
   # drawer the host page keeps both: a frame never renames the browser tab.
@@ -459,7 +453,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       WebHelpers.emit_swap(
         socket,
         PhoenixKitProjects.Web.AssignmentFormLive,
-        with_step_intents(
+        WebHelpers.with_step_intents(
           %{
             "live_action" => "edit",
             "project_id" => project.uuid,
@@ -487,7 +481,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
           WebHelpers.emit_swap(
             socket,
             __MODULE__,
-            with_step_intents(
+            WebHelpers.with_step_intents(
               %{"project_id" => project.uuid, "id" => uuid, "back_to" => a.uuid},
               socket
             )

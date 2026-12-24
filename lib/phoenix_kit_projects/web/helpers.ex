@@ -1103,7 +1103,8 @@ defmodule PhoenixKitProjects.Web.Helpers do
       mode when mode in [:emit, :popup] ->
         with {:ok, lv} <- decode_embeddable_lv(lv_str),
              {:ok, session} <- decode_session(Map.get(params, "session")) do
-          emit_opened(socket, lv, sanitize_session_overrides(session))
+          session = session |> sanitize_session_overrides() |> from_page(socket)
+          emit_opened(socket, lv, session)
         else
           _ ->
             Logger.warning(
@@ -1123,6 +1124,15 @@ defmodule PhoenixKitProjects.Web.Helpers do
   end
 
   defp handle_open_embed(_event, _params, socket), do: {:cont, socket}
+
+  # A project's page runs the steps of the windows it opens itself.
+  defp from_page(
+         %{"step_intents" => _} = session,
+         %{view: PhoenixKitProjects.Web.ProjectShowLive} = socket
+       ),
+       do: Map.put(session, "step_intents", socket.assigns.project.uuid)
+
+  defp from_page(session, _socket), do: session
 
   @doc """
   Decodes a stringified module name into an atom, validating that the
@@ -1241,6 +1251,34 @@ defmodule PhoenixKitProjects.Web.Helpers do
   end
 
   @doc """
+  Who runs the next step of a task's window, from its session: the uuid of the
+  project whose page opened it, `"1"` when the host did not say which page, nil
+  when nobody does (the window links to the project's page instead).
+  """
+  @spec step_intents(map()) :: String.t() | nil
+  def step_intents(session) do
+    case Map.get(session, "step_intents") do
+      on when on in ["1", true] ->
+        "1"
+
+      page when is_binary(page) ->
+        with {:ok, uuid} <- Ecto.UUID.cast(page), do: uuid, else: (_ -> nil)
+
+      _ ->
+        nil
+    end
+  end
+
+  @doc "The session of a window opened from this one: the same page runs its steps."
+  @spec with_step_intents(map(), Phoenix.LiveView.Socket.t()) :: map()
+  def with_step_intents(session, %{assigns: assigns}) do
+    case assigns[:step_intents] do
+      nil -> session
+      page -> Map.put(session, "step_intents", page)
+    end
+  end
+
+  @doc """
   Asks the page under the drawer to do something it owns — a task's
   "Ready to start", "Done" or "Reopen" opens that page's dialog
   (`ProjectShowLive` listens on its popup topic). The page runs it as its
@@ -1250,6 +1288,10 @@ defmodule PhoenixKitProjects.Web.Helpers do
   often one record's (an order) and shared by everyone who has it open, so
   every viewer's page hears it — and a page acts only on its own viewer's,
   never running one person's click under another's name.
+
+  One viewer may have several pages on the topic too, a sub-project's open over
+  its project's. The intent names the project whose page opened the window
+  (`page`, nil when the host did not say), and only that page acts.
   """
   @spec emit_intent(Phoenix.LiveView.Socket.t(), String.t(), String.t(), map()) :: :ok
   def emit_intent(socket, event, uuid, extra \\ %{})
@@ -1257,7 +1299,8 @@ defmodule PhoenixKitProjects.Web.Helpers do
     payload = %{
       event: event,
       uuid: uuid,
-      user_uuid: PhoenixKitProjects.Activity.actor_uuid(socket)
+      user_uuid: PhoenixKitProjects.Activity.actor_uuid(socket),
+      page: if(socket.assigns[:step_intents] != "1", do: socket.assigns[:step_intents])
     }
 
     do_broadcast(socket, :intent, Map.merge(extra, payload))
