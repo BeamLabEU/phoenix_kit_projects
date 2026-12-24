@@ -11916,3 +11916,13 @@ msgstr "Elle est déjà terminée. Rouvrez-la si c’était une erreur."
 #, elixir-autogen, elixir-format
 msgid "Done with a comment…"
 msgstr "Terminée avec un commentaire…"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "My steps"
+msgstr "Mes étapes"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting: %{count}"
+msgstr "En attente : %{count}"

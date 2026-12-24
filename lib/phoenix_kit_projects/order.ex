@@ -89,29 +89,37 @@ defmodule PhoenixKitProjects.Order do
   `%{projects: %{project_uuid => %{rows, deps}}, links: %{child_project_uuid => row}}`.
   """
   @spec load(binary()) :: map()
-  def load(project_uuid) when is_binary(project_uuid),
-    do: load(project_uuid, %{projects: %{}, links: %{}}, @max_levels)
+  def load(project_uuid) when is_binary(project_uuid), do: load_many([project_uuid])
 
-  defp load(project_uuid, acc, hops) do
-    acc = put_in(acc, [:projects, project_uuid], read_level(project_uuid))
+  @doc """
+  `load/1` for several projects in one: what it returns serves the context
+  of each. The reads grow with how deep the projects lie, not with their
+  number.
+  """
+  @spec load_many([binary()]) :: map()
+  def load_many(project_uuids) when is_list(project_uuids),
+    do: load_level(Enum.uniq(project_uuids), %{projects: %{}, links: %{}}, @max_levels)
 
-    with true <- hops > 0,
-         %{project_uuid: parent} = link <- link_of(project_uuid),
-         false <- Map.has_key?(acc.projects, parent) do
-      acc
-      |> put_in([:links, project_uuid], link)
-      |> then(&load(parent, &1, hops - 1))
-    else
-      _ -> acc
-    end
+  defp load_level([], acc, _hops), do: acc
+
+  defp load_level(uuids, acc, hops) do
+    acc = %{acc | projects: Map.merge(acc.projects, read_projects(uuids))}
+    links = if hops > 0, do: links_of(uuids), else: %{}
+    acc = %{acc | links: Map.merge(acc.links, links)}
+
+    links
+    |> Enum.map(fn {_uuid, link} -> link.project_uuid end)
+    |> Enum.uniq()
+    |> Enum.reject(&Map.has_key?(acc.projects, &1))
+    |> load_level(acc, hops - 1)
   end
 
-  defp read_level(project_uuid) do
+  defp read_projects(uuids) do
     rows =
       from(a in Assignment,
         left_join: t in assoc(a, :task),
         left_join: cp in assoc(a, :child_project),
-        where: a.project_uuid == ^project_uuid and a.review_status == "accepted",
+        where: a.project_uuid in ^uuids and a.review_status == "accepted",
         select: %{
           uuid: a.uuid,
           project_uuid: a.project_uuid,
@@ -122,18 +130,23 @@ defmodule PhoenixKitProjects.Order do
         }
       )
       |> repo().all()
-      |> Map.new(&{&1.uuid, &1})
+      |> Enum.group_by(& &1.project_uuid)
 
     pairs =
       from(d in Dependency,
         join: a in Assignment,
         on: a.uuid == d.assignment_uuid,
-        where: a.project_uuid == ^project_uuid,
-        select: {d.assignment_uuid, d.depends_on_uuid}
+        where: a.project_uuid in ^uuids,
+        select: {a.project_uuid, {d.assignment_uuid, d.depends_on_uuid}}
       )
       |> repo().all()
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-    %{rows: rows, deps: waits(project_uuid, pairs)}
+    waits = waits_many(uuids, pairs)
+
+    Map.new(uuids, fn uuid ->
+      {uuid, %{rows: rows |> Map.get(uuid, []) |> Map.new(&{&1.uuid, &1}), deps: waits[uuid]}}
+    end)
   end
 
   @doc false
@@ -141,22 +154,32 @@ defmodule PhoenixKitProjects.Order do
   # the strict order acts, a row held out of the list before it was done also
   # passes on what it waits on. Nothing is rewritten: it can be restored.
   @spec waits(binary(), [{binary(), binary()}]) :: %{binary() => [binary()]}
-  def waits(project_uuid, pairs) do
-    deps = Enum.group_by(pairs, &elem(&1, 0), &elem(&1, 1))
+  def waits(project_uuid, pairs),
+    do: waits_many([project_uuid], %{project_uuid => pairs})[project_uuid]
 
+  defp waits_many(project_uuids, pairs) do
     held =
       from(a in Assignment,
         where:
-          a.project_uuid == ^project_uuid and a.review_status == "removed" and
+          a.project_uuid in ^project_uuids and a.review_status == "removed" and
             a.status != "done",
-        select: a.uuid
+        select: {a.project_uuid, a.uuid}
       )
       |> repo().all()
-      |> MapSet.new()
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-    if MapSet.size(held) > 0 and enabled?(project_uuid),
-      do: Map.new(deps, fn {row, on} -> {row, through(on, deps, held, @max_hops)} end),
-      else: deps
+    strict = enabled_map(Map.keys(held))
+
+    Map.new(project_uuids, fn uuid ->
+      deps = pairs |> Map.get(uuid, []) |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+      if strict[uuid] do
+        held = MapSet.new(held[uuid])
+        {uuid, Map.new(deps, fn {row, on} -> {row, through(on, deps, held, @max_hops)} end)}
+      else
+        {uuid, deps}
+      end
+    end)
   end
 
   defp through(uuids, deps, held, hops) do
@@ -169,15 +192,15 @@ defmodule PhoenixKitProjects.Order do
     |> Enum.uniq()
   end
 
-  # The row of the parent project that holds this one (a project has at
+  # The row of the parent project that holds each of these (a project has at
   # most one).
-  defp link_of(project_uuid) do
+  defp links_of(project_uuids) do
     from(a in Assignment,
-      where: a.child_project_uuid == ^project_uuid,
-      select: %{uuid: a.uuid, project_uuid: a.project_uuid},
-      limit: 1
+      where: a.child_project_uuid in ^project_uuids,
+      select: {a.child_project_uuid, %{uuid: a.uuid, project_uuid: a.project_uuid}}
     )
-    |> repo().one()
+    |> repo().all()
+    |> Map.new()
   end
 
   @doc """

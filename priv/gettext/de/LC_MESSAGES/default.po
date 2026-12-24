@@ -11916,3 +11916,13 @@ msgstr "Sie ist schon erledigt. Öffnen Sie sie wieder, falls das ein Versehen w
 #, elixir-autogen, elixir-format
 msgid "Done with a comment…"
 msgstr "Erledigt mit Kommentar…"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "My steps"
+msgstr "Meine Schritte"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting: %{count}"
+msgstr "Wartend: %{count}"

@@ -11913,3 +11913,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Done with a comment…"
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "My steps"
+msgstr ""
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting: %{count}"
+msgstr ""

@@ -11916,3 +11916,13 @@ msgstr "È già fatta. Riaprila se è stato un errore."
 #, elixir-autogen, elixir-format
 msgid "Done with a comment…"
 msgstr "Fatta con un commento…"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "My steps"
+msgstr "I miei passi"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting: %{count}"
+msgstr "In attesa: %{count}"

@@ -1943,6 +1943,12 @@ reference:
   nothing is released. Under `turn_passing` the turn passes all the same:
   the blocks behind the finished one are entered at once (no dialog lists
   them), and the waiting steps go on wherever no dialog holds them.
+- **"My steps"** (`MySteps`, the top of My Projects): the viewer's open steps
+  in `Members.listed_projects/1` and the blocks inside, counted as
+  `AssigneeAccess.tasks_among/3` counts them, with the SHOWN status (a step
+  the strict order holds waits). Everything is read for all projects at once
+  (`AssigneeAccess.tasks_in/2`, `Order.load_many/1`); keep it so, the page
+  reloads on every burst of changes.
 - **Done without the dialog** (`quick_done`, opt-in, off in every archetype,
   acts on the projects below): a Done is held for six seconds by `QuickDone`,
   one supervised process of the application, and then written by

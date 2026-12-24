@@ -23,6 +23,13 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   viewer's scope (`Authz`): what a page lists or writes must be refused
   there, not here.
 
+  ## My steps
+
+  Without `?open=` the page starts with what the viewer has to do
+  (`MySteps`), read from the same list of projects, so it never names one
+  the page would not open. It follows every change in the module, one reload
+  for a burst.
+
   ## Opening a project
 
   `?open=<uuid>` (patch, deep-linkable) swaps the list for the full
@@ -35,23 +42,36 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   use Gettext, backend: PhoenixKitProjects.Gettext
 
   import PhoenixKitWeb.LayoutHelpers, only: [dashboard_assigns: 1]
+
+  import PhoenixKitProjects.Web.Components.AssignmentStatusBadge,
+    only: [assignment_status_badge: 1]
+
   import PhoenixKitProjects.Web.Components.PageHeader, only: [page_header: 1]
+  import PhoenixKitProjects.Web.Components.TaskTimes, only: [deadline_chip: 1]
 
   alias PhoenixKit.Utils.Routes
-  alias PhoenixKitProjects.{Authz, L10n, Members, Projects}
-  alias PhoenixKitProjects.Schemas.Project
+  alias PhoenixKitProjects.{Authz, L10n, Members, MySteps, Paths, Projects}
+  alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
+  alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Web.{Crumbs, PopupHostLive}
+
+  # One act is several messages: those that come in this time share a reload.
+  @reload_pause_ms 400
 
   @impl true
   def mount(_params, _session, socket) do
     user = socket.assigns[:phoenix_kit_current_user]
     PhoenixKitProjects.L10n.put_viewer_zone(user)
+    if user && connected?(socket), do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_all())
 
     {:ok,
      assign(socket,
        page_title: gettext("My Projects"),
        current_user: user,
-       memberships: (user && Members.listed_projects(user.uuid)) || []
+       memberships: (user && Members.listed_projects(user.uuid)) || [],
+       my_steps: MySteps.empty(),
+       waiting_open: false,
+       reload: nil
      )}
   end
 
@@ -82,8 +102,52 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
            {p, _} -> Project.localized_name(p, L10n.current_content_lang()) || p.name
            _ -> gettext("My Projects")
          end
-     )}
+     )
+     |> load_steps()}
   end
+
+  @impl true
+  def handle_event("toggle_waiting", _params, socket),
+    do: {:noreply, update(socket, :waiting_open, &not/1)}
+
+  @impl true
+  # Announced beside `:assignment_updated`, which reloads.
+  def handle_info({:projects, :assignment_status_changed, _payload}, socket),
+    do: {:noreply, socket}
+
+  def handle_info({:projects, _event, _payload}, socket) do
+    if socket.assigns.reload,
+      do: {:noreply, assign(socket, reload: :stale)},
+      else: {:noreply, reload(socket)}
+  end
+
+  def handle_info(:reload_settled, %{assigns: %{reload: :stale}} = socket),
+    do: {:noreply, reload(socket)}
+
+  def handle_info(:reload_settled, socket), do: {:noreply, assign(socket, reload: nil)}
+  def handle_info(_msg, socket), do: {:noreply, socket}
+
+  # An open project follows its own changes; the way back reads the list anew.
+  defp reload(%{assigns: %{open: open}} = socket) when open != nil,
+    do: assign(socket, reload: nil)
+
+  defp reload(socket) do
+    Process.send_after(self(), :reload_settled, @reload_pause_ms)
+
+    socket
+    |> assign(
+      memberships: Members.listed_projects(socket.assigns.current_user.uuid),
+      reload: :fresh
+    )
+    |> load_steps()
+  end
+
+  defp load_steps(%{assigns: %{open: nil, current_user: %{uuid: uuid}}} = socket) do
+    projects = for {project, _role} <- socket.assigns.memberships, do: project
+    assign(socket, :my_steps, MySteps.list(uuid, projects))
+  end
+
+  defp load_steps(socket), do: assign(socket, :my_steps, MySteps.empty())
 
   # The gate: a listed project, or a sub-project of one that the viewer may
   # view (a block inside it).
@@ -168,28 +232,108 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
             title={gettext("You have no projects yet.")}
           />
 
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <.link
-              :for={{project, role} <- @memberships}
-              patch={Routes.path("/dashboard/projects") <> "?open=#{project.uuid}"}
-              class="card border border-base-200 bg-base-100 transition-shadow hover:shadow-md"
-            >
-              <div class="card-body gap-2 py-4">
-                <div class="flex items-start justify-between gap-2">
-                  <h2 class="card-title text-base">{Project.localized_name(project, L10n.current_content_lang()) || project.name}</h2>
-                  <span class="badge badge-ghost badge-sm shrink-0">{role_label(role)}</span>
+          <.my_steps :if={@memberships != []} my={@my_steps} waiting_open={@waiting_open} />
+
+          <section :if={@memberships != []} id="my-projects" class="flex flex-col gap-3">
+            <h2 class="text-lg font-semibold">{gettext("Projects")}</h2>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <.link
+                :for={{project, role} <- @memberships}
+                patch={Routes.path("/dashboard/projects") <> "?open=#{project.uuid}"}
+                class="card border border-base-200 bg-base-100 transition-shadow hover:shadow-md"
+              >
+                <div class="card-body gap-2 py-4">
+                  <div class="flex items-start justify-between gap-2">
+                    <h2 class="card-title text-base">{Project.localized_name(project, L10n.current_content_lang()) || project.name}</h2>
+                    <span class="badge badge-ghost badge-sm shrink-0">{role_label(role)}</span>
+                  </div>
+                  <% description = PhoenixKitProjects.Web.Components.RichText.one_line(Project.localized_description(project, L10n.current_content_lang())) %>
+                  <p :if={description} class="truncate text-sm opacity-60">
+                    {description}
+                  </p>
                 </div>
-                <% description = PhoenixKitProjects.Web.Components.RichText.one_line(Project.localized_description(project, L10n.current_content_lang())) %>
-                <p :if={description} class="truncate text-sm opacity-60">
-                  {description}
-                </p>
-              </div>
-            </.link>
-          </div>
+              </.link>
+            </div>
+          </section>
         <% end %>
       </div>
     </PhoenixKitWeb.Layouts.dashboard>
     """
+  end
+
+  attr(:my, :map, required: true)
+  attr(:waiting_open, :boolean, required: true)
+
+  defp my_steps(assigns) do
+    ~H"""
+    <section id="my-steps" class="flex flex-col gap-3">
+      <h2 class="text-lg font-semibold">{gettext("My steps")}</h2>
+      <p :if={@my.steps == [] and @my.waiting == []} class="text-sm opacity-60">
+        {gettext("Nothing assigned to you right now.")}
+      </p>
+      <.step_list :if={@my.steps != []} steps={@my.steps} />
+      <p :if={@my.more > 0} id="my-steps-more" class="text-sm opacity-60">
+        {gettext("and %{count} more", count: @my.more)}
+      </p>
+      <div :if={@my.waiting != []} id="my-steps-waiting" class="flex flex-col gap-2">
+        <button
+          type="button"
+          id="my-steps-waiting-toggle"
+          phx-click="toggle_waiting"
+          aria-expanded={to_string(@waiting_open)}
+          class="btn btn-ghost btn-sm gap-1 self-start max-sm:min-h-11"
+        >
+          <.icon
+            name={if @waiting_open, do: "hero-chevron-down", else: "hero-chevron-right"}
+            class="w-4 h-4"
+          />
+          {gettext("Waiting: %{count}", count: @my.waiting_count)}
+        </button>
+        <.step_list :if={@waiting_open} steps={@my.waiting} />
+        <p
+          :if={@waiting_open and @my.waiting_count > length(@my.waiting)}
+          class="text-sm opacity-60"
+        >
+          {gettext("and %{count} more", count: @my.waiting_count - length(@my.waiting))}
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  attr(:steps, :list, required: true)
+
+  defp step_list(assigns) do
+    assigns = assign(assigns, :lang, L10n.current_content_lang())
+
+    ~H"""
+    <div class="rounded-box border border-base-200 bg-base-100 divide-y divide-base-200 overflow-hidden">
+      <.link
+        :for={%{assignment: a} = step <- @steps}
+        id={"my-step-#{a.uuid}"}
+        patch={Paths.member_project(a.project_uuid) <> "&task=" <> a.uuid}
+        class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 transition-colors hover:bg-base-200"
+      >
+        <span class="min-w-0 flex-1 basis-56">
+          <span class="block font-medium [overflow-wrap:anywhere]">
+            {Assignment.label_under(a, @lang)}
+          </span>
+          <span class="block text-sm opacity-60 [overflow-wrap:anywhere]">{trail(step, @lang)}</span>
+        </span>
+        <span class="flex flex-wrap items-center gap-2">
+          <.deadline_chip a={a} />
+          <.assignment_status_badge status={step.status} />
+        </span>
+      </.link>
+    </div>
+    """
+  end
+
+  # The whole project, then the block, as the notices say it.
+  defp trail(%{project: project, top: top}, lang) do
+    [top, project]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map_join(" · ", &(Project.localized_name(&1, lang) || &1.name))
   end
 
   defp role_label("owner"), do: gettext("owner")

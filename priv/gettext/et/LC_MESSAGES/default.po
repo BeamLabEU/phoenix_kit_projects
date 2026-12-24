@@ -11916,3 +11916,13 @@ msgstr "See on juba tehtud. Kui see oli eksitus, ava uuesti."
 #, elixir-autogen, elixir-format
 msgid "Done with a comment…"
 msgstr "Tehtud koos kommentaariga…"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "My steps"
+msgstr "Minu sammud"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting: %{count}"
+msgstr "Ootel: %{count}"

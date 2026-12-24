@@ -183,6 +183,52 @@ defmodule PhoenixKitProjects.AssigneeAccess do
     :exit, _ -> MapSet.new()
   end
 
+  @doc """
+  The user's tasks in `project_uuids`, done ones too, by the rule of
+  `tasks_among/3` — on the task themselves or through a team or department,
+  or on the nearest task above it that has anybody. Whether the flag acts
+  there is not asked: the caller says which projects. The reads grow with how
+  deep the subtasks go, not with their number or the projects'.
+  """
+  @spec tasks_in(binary(), [binary()]) :: [map()]
+  def tasks_in(_user_uuid, []), do: []
+
+  def tasks_in(user_uuid, project_uuids) do
+    case People.keys_of_user(user_uuid) do
+      [] ->
+        []
+
+      keys ->
+        keys
+        |> assigned()
+        |> where([a], a.project_uuid in ^project_uuids)
+        |> distinct(true)
+        |> select_task()
+        |> RepoHelper.repo().all()
+        |> with_inheriting([], @max_hops)
+    end
+  end
+
+  # The subtasks nobody is on, one level at a time.
+  defp with_inheriting([], found, _hops), do: found
+  defp with_inheriting(level, found, 0), do: level ++ found
+
+  defp with_inheriting(level, found, hops) do
+    from(a in Assignment,
+      left_join: r in AssignmentAssignee,
+      on: r.assignment_uuid == a.uuid,
+      where: a.parent_uuid in ^Enum.map(level, & &1.uuid),
+      where: a.review_status == "accepted" and is_nil(a.child_project_uuid),
+      where: is_nil(r.assignment_uuid)
+    )
+    |> select_task()
+    |> RepoHelper.repo().all()
+    |> with_inheriting(level ++ found, hops - 1)
+  end
+
+  defp select_task(query),
+    do: select(query, [a], map(a, [:uuid, :project_uuid, :status, :deadline, :inserted_at]))
+
   # The project and what is above it, nearest first, up to the first
   # template (what sits above a template is not this project's line).
   defp line(uuid) do

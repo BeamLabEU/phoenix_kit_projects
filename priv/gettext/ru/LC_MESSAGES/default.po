@@ -11980,3 +11980,13 @@ msgstr "Уже выполнено. Если это ошибка, откройт�
 #, elixir-autogen, elixir-format
 msgid "Done with a comment…"
 msgstr "Выполнено с комментарием…"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "My steps"
+msgstr "Мои шаги"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting: %{count}"
+msgstr "В ожидании: %{count}"
