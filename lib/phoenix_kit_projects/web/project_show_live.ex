@@ -443,6 +443,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               # filled lazily (summaries in load_assignments, child tasks on
               # first expand).
               expanded_subprojects: MapSet.new(),
+              # In a route the page opens with the blocks in work unfolded,
+              # once (`load_blocks/2`); then the person folds.
+              blocks_opened?: false,
+              running_blocks: MapSet.new(),
+              heard_blocks: MapSet.new(),
+              page_order: nil,
               list_status: "active",
               list_sort: :position,
               list_controls: ListControls.read(),
@@ -569,9 +575,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # Reveals a block's tasks under its row (`toggle_subproject`, `focus_nested/2`).
   defp expand_subproject(socket, %{uuid: uuid, child_project_uuid: child_uuid}) do
-    if connected?(socket),
-      do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(child_uuid))
-
     child_tasks = Projects.list_assignments(child_uuid)
 
     # Merge the child's dependencies so the inset child tasks' badges
@@ -598,6 +601,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           held_by(child_tasks, Map.merge(socket.assigns.deps_by_assignment, child_deps))
         )
     )
+    |> hear_blocks()
     |> load_movable()
     |> load_checks()
     |> load_gate_hints()
@@ -633,6 +637,31 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         else: socket
     else
       _ -> socket
+    end
+  end
+
+  # While a block is open the page listens on its own topic: a rename, a
+  # deadline or an assignee changed there (its own page, the API) reaches
+  # only that topic, and the inset stayed stale.
+  defp hear_blocks(socket) do
+    %{assignments: rows, expanded_subprojects: open, heard_blocks: heard} = socket.assigns
+
+    if connected?(socket) do
+      now =
+        for %{child_project_uuid: child, uuid: uuid} when is_binary(child) <- rows,
+            MapSet.member?(open, uuid),
+            into: MapSet.new(),
+            do: child
+
+      for child <- MapSet.difference(now, heard),
+          do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(child))
+
+      for child <- MapSet.difference(heard, now),
+          do: ProjectsPubSub.unsubscribe(ProjectsPubSub.topic_project(child))
+
+      assign(socket, heard_blocks: now)
+    else
+      socket
     end
   end
 
@@ -769,6 +798,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       current_status: nil,
       status_options: [],
       expanded_subprojects: MapSet.new(),
+      blocks_opened?: true,
+      running_blocks: MapSet.new(),
+      heard_blocks: MapSet.new(),
+      page_order: nil,
       subproject_summaries: %{},
       subproject_child_tasks: %{},
       floor_moves: true,
@@ -1158,8 +1191,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp load_assignments(socket) do
     project_uuid = socket.assigns.project.uuid
     assignments = Projects.list_assignments(project_uuid)
-
-    expanded = socket.assigns[:expanded_subprojects] || MapSet.new()
+    socket = load_blocks(socket, assignments)
+    expanded = socket.assigns.expanded_subprojects
 
     expanded_subs =
       Enum.filter(
@@ -1259,6 +1292,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         below_counts(assignments ++ Enum.flat_map(Map.values(subproject_child_tasks), & &1)),
       move_locks: load_move_locks(socket.assigns.project, assignments)
     )
+    |> hear_blocks()
     |> load_movable()
     |> load_checks()
     |> load_gate_hints()
@@ -4732,16 +4766,62 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     assign(socket, floor_moves: offer?(rights, project.uuid, :update_status))
   end
 
+  # What the page needs to know of its blocks before it reads their steps:
+  # whether the strict order acts here (`page_order`, with the blocks it
+  # holds), which blocks are running, and at the first load which of them
+  # stand open.
+  defp load_blocks(socket, rows) do
+    %{project: project} = socket.assigns
+    blocks = Enum.filter(rows, &Assignment.subproject?/1)
+    strict? = not project.is_template and blocks != [] and Order.enabled?(project.uuid)
+    order = if strict?, do: %{held: held_blocks(project.uuid, blocks)}
+
+    running =
+      if strict? and project.started_at != nil,
+        do: running_blocks(blocks, order.held),
+        else: MapSet.new()
+
+    socket = assign(socket, page_order: order, running_blocks: running)
+
+    if socket.assigns.blocks_opened?,
+      do: socket,
+      else: assign(socket, blocks_opened?: true, expanded_subprojects: running)
+  end
+
+  defp held_blocks(project_uuid, blocks) do
+    case Enum.filter(blocks, &(&1.status == "todo")) do
+      [] -> %{}
+      todo -> Order.blockers(todo, %{project_uuid: project_uuid, order: Order.load(project_uuid)})
+    end
+  end
+
+  # The blocks in work; with none in work, the first that can be started.
+  defp running_blocks(blocks, held) do
+    in_work = Enum.filter(blocks, &(&1.status == "in_progress"))
+    next = Enum.find(blocks, &(&1.status == "todo" and not Map.has_key?(held, &1.uuid)))
+
+    if(in_work == [], do: List.wrap(next), else: in_work) |> MapSet.new(& &1.uuid)
+  end
+
   # The projects on the page whose steps go one after another: the strict
   # order acts on them, set there or above. A template has no order to follow,
   # and neither have rows that depend on nothing: then it is not asked.
+  defp load_strict(%{assigns: %{page_order: %{}}} = socket),
+    do: assign(socket, strict_projects: socket |> shown_projects() |> Map.keys() |> MapSet.new())
+
   defp load_strict(socket) do
     %{project: project, assignments: rows, deps_by_assignment: deps} = socket.assigns
+    # The page's own project was asked about with its blocks.
+    asked_page? = Enum.any?(rows, &Assignment.subproject?/1)
+    shown = socket |> shown_projects() |> Map.keys()
 
     asked =
-      if project.is_template or (deps == %{} and not Enum.any?(rows, &Assignment.subproject?/1)),
-        do: [],
-        else: socket |> shown_projects() |> Map.keys()
+      cond do
+        project.is_template -> []
+        asked_page? -> shown -- [project.uuid]
+        deps == %{} -> []
+        true -> shown
+      end
 
     on = for {uuid, true} <- Order.enabled_map(asked), do: uuid
     assign(socket, strict_projects: MapSet.new(on))
@@ -4755,17 +4835,22 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     do: assign(socket, locked_blocks: %{})
 
   defp load_locked_blocks(socket) do
-    %{assignments: assignments, subproject_child_tasks: child_tasks} = socket.assigns
+    %{subproject_child_tasks: child_tasks, page_order: page_order} = socket.assigns
 
+    # The page's own blocks were judged with `load_blocks/2`.
     groups =
-      (assignments ++ Enum.flat_map(Map.values(child_tasks), & &1))
+      child_tasks
+      |> Map.values()
+      |> Enum.concat()
       |> Enum.filter(&(Assignment.subproject?(&1) and &1.status == "todo"))
       |> Enum.group_by(& &1.project_uuid)
 
     strict = socket.assigns.strict_projects
 
     locked =
-      for {project_uuid, rows} <- groups, MapSet.member?(strict, project_uuid), reduce: %{} do
+      for {project_uuid, rows} <- groups,
+          MapSet.member?(strict, project_uuid),
+          reduce: (page_order || %{held: %{}}).held do
         acc ->
           ctx = %{project_uuid: project_uuid, order: Order.load(project_uuid)}
           Map.merge(acc, Order.blockers(rows, ctx))
@@ -6509,14 +6594,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         # subscribe twice and leave one behind on collapse.
         expanded = socket.assigns.expanded_subprojects
 
-        # While it is open the inset listens on the sub-project's own topic:
-        # a rename, a deadline or an assignee changed there (its own page,
-        # the API) reached only that topic, and the inset stayed stale.
         if MapSet.member?(expanded, uuid) do
-          if connected?(socket),
-            do: ProjectsPubSub.unsubscribe(ProjectsPubSub.topic_project(child_uuid))
-
-          {:noreply, assign(socket, expanded_subprojects: MapSet.delete(expanded, uuid))}
+          {:noreply,
+           socket
+           |> assign(expanded_subprojects: MapSet.delete(expanded, uuid))
+           |> hear_blocks()}
         else
           {:noreply, expand_subproject(socket, %{uuid: uuid, child_project_uuid: child_uuid})}
         end
@@ -9427,6 +9509,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       <% sp_summary = Map.get(@subproject_summaries, a.uuid) %>
                       <% sp_expanded? = MapSet.member?(@expanded_subprojects, a.uuid) %>
 
+                      <%!-- In a route a done block is one line: its name, "done", the day. --%>
+                      <% sp_line? = a.status == "done" and MapSet.member?(@strict_projects, a.project_uuid) %>
+
                       <%!-- Sub-project title row --%>
                       <div class="flex items-center justify-between gap-1 sm:gap-2" data-row-title>
                         <div class="flex items-center gap-2 max-sm:gap-0 min-w-0">
@@ -9460,6 +9545,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           >
                             {Project.localized_name(child, sp_lang)}
                           </.smart_link>
+                          <span :if={sp_line?} class="flex items-center gap-2 shrink-0 text-xs text-base-content/70 max-sm:ml-2" data-block-done>
+                            <.assignment_status_badge status="done" skipped={a.skipped} subproject />
+                            {L10n.format_short_date(a.completed_at)}
+                          </span>
                         </div>
 
                         <div class="flex items-center gap-1 shrink-0 max-sm:justify-end max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11">
@@ -9599,7 +9688,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                            written here resolves for THIS reader: a link if
                            they may open it, the author's words if it's gone,
                            a locked chip if it isn't theirs to see. --%>
-                      <div :if={sp_desc} class="text-base-content/60">
+                      <div :if={sp_desc && not sp_line?} class="text-base-content/60">
                         <.rich_text
                           text={sp_desc}
                           scope={@phoenix_kit_current_scope}
@@ -9609,7 +9698,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       </div>
 
                       <%!-- Rolled-up meta (read-only — driven by the child) --%>
-                      <div class="flex flex-wrap items-center gap-2 max-sm:gap-y-0.5 text-xs">
+                      <div :if={not sp_line?} class="flex flex-wrap items-center gap-2 max-sm:gap-y-0.5 text-xs">
                         <.held_done :if={held_done?(@held_done, a)} a={a} id={"row-held-#{a.uuid}"} />
                         <span :if={not held_done?(@held_done, a)} class="contents" data-row-status>
                           <.row_status a={a} shown={read_status(@locked_blocks, a)} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />

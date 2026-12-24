@@ -104,8 +104,11 @@ defmodule PhoenixKitProjects.Web.RouteMarksTest do
       [few, many] =
         for steps <- [2, 12] do
           project = project!(strict, ago(1), steps)
-          {_, n} = QueryCounter.count(fn -> page(conn, project) end)
-          n
+          # The settings are cached where the app runs, not in this suite: every
+          # link on the page reads them here.
+          fn -> page(conn, project) end
+          |> QueryCounter.statements()
+          |> Enum.count(&(not String.contains?(&1, "phoenix_kit_settings")))
         end
 
       assert few == many
