@@ -268,6 +268,13 @@ defmodule PhoenixKitProjects.Integration.RouteLayoutTest do
     assert NaiveDateTime.compare(layout[row.uuid].due, ~N[2026-03-12 00:00:00]) == :eq
   end
 
+  test "a date on a block's own row is no promise, in a block without steps either" do
+    root = root!()
+    {_empty, link} = subproject!(root, "Empty")
+    write!(link, deadline: ~U[2026-03-04 00:00:00Z])
+    assert layout(root)[link.uuid].due == nil
+  end
+
   test "a block opened by itself has the days, and the planned ends, of the project's timeline" do
     p = plan!()
     {inner, _} = subproject!(Projects.get_project(p.c1.project_uuid), "Inner")
