@@ -41,8 +41,9 @@ defmodule PhoenixKitProjects.Web.GateHints do
   @type hint :: %{text: String.t(), disabled?: boolean(), order: :here | :elsewhere | nil}
 
   @typedoc """
-  `rows`: `%{row_uuid => %{"in_progress" => hint, "done" => hint}}`, only the
-  steps that are held back.
+  `rows`: `%{row_uuid => %{"todo" => hint, "in_progress" => hint, "done" =>
+  hint}}`, only the steps that are held back. `"todo"` is the release of a
+  waiting row: the strict order alone holds it, a condition does not.
   """
   @type t :: %{rows: %{binary() => %{optional(String.t()) => hint()}}}
 
@@ -91,12 +92,16 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   # ── The reasons ─────────────────────────────────────────────────────
 
-  # `%{row_uuid => %{"in_progress" => [reason], "done" => [reason]}}`.
+  # `%{row_uuid => %{"todo" => [reason], "in_progress" => [reason], "done" => [reason]}}`.
   defp judge(judged, ctx, rows) do
     for row <- judged, into: %{} do
+      start = start_reasons(ctx, row)
+
       {row.uuid,
        %{
-         "in_progress" => start_reasons(ctx, row),
+         "todo" =>
+           if(row.status == "waiting", do: Enum.filter(start, &(&1.kind == :order)), else: []),
+         "in_progress" => start,
          "done" => done_reasons(ctx, row, rows)
        }}
     end

@@ -2311,10 +2311,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          %Assignment{} = a,
          rows,
          force?,
-         project \\ nil
+         project
        ) do
     scope = socket.assigns[:phoenix_kit_current_scope]
-    project = project || socket.assigns.project
 
     %{
       mode: mode,
@@ -3382,6 +3381,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
         {:error, socket}
     end
+  end
+
+  # A step of a block is judged and told in its own project, and is not among
+  # this page's rows: the dialog keeps it.
+  defp release_dialog(socket, a) do
+    project = next_up_project(socket, a.project_uuid)
+    %{build_next_up(socket, :release, a, [a], false, project) | rows: [a]}
   end
 
   # The offered rows as they are now: from this page's list, or read again
@@ -5950,8 +5956,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         |> Enum.find([], &match?([%{project_uuid: ^project_uuid} | _], &1))
   end
 
-  # What holds a card in "Waiting" though it is not stored there. A step is
-  # asked about again: what it waited for may be done since the page was read.
+  # What holds a card in "Waiting", stored there or not. A step is asked about
+  # again: what it waited for may be done since the page was read.
   defp card_held(socket, %{uuid: uuid} = row) do
     %{locked_blocks: locked, gate_hints: hints} = socket.assigns
 
@@ -5960,16 +5966,30 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         reasons
 
       _ ->
-        if GateHints.shown_status(gate_row(hints, row), row.status) != row.status do
-          ctx = %{project_uuid: row.project_uuid, order: Order.load(row.project_uuid)}
-          with %{^uuid => rows} <- Order.blockers([row], ctx), do: Enum.map(rows, &order_reason/1)
-        end
+        if row.status in ~w(waiting todo) and order_holds?(gate_row(hints, row)["in_progress"]),
+          do: order_reasons(row)
     end
     |> case do
       [_ | _] = reasons -> reasons
       _ -> nil
     end
   end
+
+  defp order_holds?(hint), do: hint != nil and hint.order != nil
+
+  # What the strict order holds the row back for, as stored now; empty where it
+  # does not act.
+  defp order_reasons(%{uuid: uuid, project_uuid: project_uuid} = row) do
+    [row]
+    |> Order.blockers(Gate.context(project_uuid))
+    |> Map.get(uuid, [])
+    |> Enum.map(&order_reason/1)
+  end
+
+  # A release of a step the order holds is refused with what it waits for, as
+  # its start is.
+  defp release_held(socket, reasons),
+    do: maybe_sync_and_reload({:error, socket, refusal_text(socket, reasons)})
 
   # Which step a drop into a column is. Into "can be started": a waiting
   # card is released, a started or done one reopened. Into "waiting": put
@@ -6469,7 +6489,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp gated_handle_event("next_up_confirm", %{"uuid" => uuid} = params, socket) do
     with %{task_uuid: ^uuid} = next_up <- socket.assigns.next_up,
          %Assignment{status: status} = a when status != "done" <- scoped_assignment(socket, uuid) do
+      held = if next_up.mode == :release, do: order_reasons(a), else: []
+
       cond do
+        # Asked again: the step may have been made to wait while the dialog stood.
+        held != [] ->
+          socket |> assign(next_up: nil) |> release_held(held)
+
         additions_refused?(socket, next_up) ->
           {:noreply, put_flash(socket, :error, gettext("You may not assign people here."))}
 
@@ -6518,11 +6544,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp gated_handle_event("ask_ready", %{"uuid" => uuid}, socket) do
     case scoped_assignment(socket, uuid) do
       %Assignment{status: "waiting"} = a ->
-        # A step of a block is judged and told in its own project, and is not
-        # among this page's rows: the dialog keeps it.
-        project = next_up_project(socket, a.project_uuid)
-        next_up = build_next_up(socket, :release, a, [a], false, project)
-        {:noreply, assign(socket, next_up: %{next_up | rows: [a]})}
+        case order_reasons(a) do
+          [] -> {:noreply, assign(socket, next_up: release_dialog(socket, a))}
+          reasons -> release_held(socket, reasons)
+        end
 
       _ ->
         {:noreply, socket}
@@ -6534,7 +6559,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp gated_handle_event("make_ready", %{"uuid" => uuid}, socket) do
     case scoped_assignment(socket, uuid) do
       %Assignment{status: "waiting", child_project_uuid: nil} = a ->
-        {:noreply, readiness_reload(socket, set_readiness(socket, a, "todo"))}
+        case order_reasons(a) do
+          [] -> {:noreply, readiness_reload(socket, set_readiness(socket, a, "todo"))}
+          reasons -> release_held(socket, reasons)
+        end
 
       _ ->
         {:noreply, socket}
@@ -10320,8 +10348,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       >
                         <.status_menu_items a={a} dom={dom(@project, a)} choices={AssignmentStatusBadge.choices(a, @fx)} id_prefix="board-status" hints={gate_row(@gate_hints, a)} shown={@locked_blocks[a.uuid] && "waiting"} />
                       </.row_menu>
+                      <% start_hint = gate_row(@gate_hints, a)["in_progress"] %>
                       <%= cond do %>
                         <% not offers_moves?(@floor_moves, @movable, a) -> %>
+                        <% a.status == "waiting" and order_holds?(start_hint) -> %>
+                          <.step_waits id={"board-start-hint-#{dom(@project, a)}"} text={start_hint.text} class="basis-full" />
                         <% a.status == "waiting" -> %>
                           <button
                             phx-click="ask_ready"
@@ -10335,7 +10366,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                              them once released. --%>
                         <% Assignment.subproject?(a) and @fx.subproject_auto -> %>
                         <% a.status == "todo" and @fx.in_progress -> %>
-                          <% start_hint = gate_row(@gate_hints, a)["in_progress"] %>
                           <button
                             id={"board-start-#{dom(@project, a)}"}
                             phx-click="start_task"

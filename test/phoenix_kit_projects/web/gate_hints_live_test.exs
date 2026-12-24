@@ -603,6 +603,57 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       refute has_element?(view, "#view-status-#{a.uuid}-in_progress[disabled]")
       refute has_element?(view, "#view-status-hint-#{a.uuid}-in_progress")
     end
+
+    test "a waiting step the order holds cannot be released there; a condition alone holds no release",
+         ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+      first = task!(ctx.project, "First")
+      a = task!(ctx.project, "Measure", [c("start", "Keys")])
+      {:ok, _} = Projects.add_dependency(a.uuid, first.uuid)
+
+      {:ok, _} =
+        Projects.update_assignment_status(Projects.get_assignment(a.uuid), %{status: "waiting"})
+
+      {:ok, user} =
+        Auth.register_user(%{
+          "email" => "hints-hold-#{System.unique_integer([:positive])}@example.com",
+          "password" => "ValidPassword123!"
+        })
+
+      {:ok, _} = Members.add_member(ctx.project, user.uuid, role: "member")
+
+      open = fn ->
+        {:ok, view, _} =
+          live_isolated(ctx.conn, AssignmentViewLive,
+            session: %{
+              "project_id" => ctx.project.uuid,
+              "id" => a.uuid,
+              "current_user_uuid" => user.uuid,
+              "mode" => "emit",
+              "pubsub_topic" => "hints-#{System.unique_integer([:positive])}",
+              "frame_ref" => 1,
+              "step_intents" => "1"
+            }
+          )
+
+        view
+      end
+
+      view = open.()
+      assert has_element?(view, "#view-status-#{a.uuid}-todo[disabled]")
+      assert text(view, "#view-status-hint-#{a.uuid}-todo") == "waiting for: First"
+
+      {:ok, _} = Projects.complete_assignment(Projects.get_assignment(first.uuid), nil)
+
+      {:ok, _} =
+        Projects.update_assignment_status(Projects.get_assignment(a.uuid), %{status: "waiting"})
+
+      view = open.()
+      assert has_element?(view, "#view-status-#{a.uuid}-in_progress[disabled]")
+      assert has_element?(view, "#view-status-#{a.uuid}-todo")
+      refute has_element?(view, "#view-status-#{a.uuid}-todo[disabled]")
+      refute has_element?(view, "#view-status-hint-#{a.uuid}-todo")
+    end
   end
 
   describe "the captions" do

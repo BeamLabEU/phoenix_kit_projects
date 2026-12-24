@@ -440,6 +440,97 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     end
   end
 
+  describe "a step stored as waiting that the order holds" do
+    setup ctx do
+      ctx = plan!(ctx)
+      waiting!(ctx.n2)
+      {:ok, ctx}
+    end
+
+    test "its card says what it waits for, and has no \"can be started\"", ctx do
+      view = board(ctx)
+      card = "#board-card-#{dom(view, ctx.n2)}"
+      assert card?(view, ctx, "waiting", ctx.n2)
+      refute has_element?(view, "#{card} [phx-click=ask_ready]")
+      assert has_element?(view, "#board-start-hint-#{dom(view, ctx.n2)}", "waiting for: n1")
+
+      # Freed, it is offered again.
+      {:ok, _} = Projects.complete_assignment(Projects.get_assignment(ctx.n1.uuid), nil)
+      waiting!(ctx.n2)
+      view = board(ctx)
+      assert has_element?(view, "#{card} [phx-click=ask_ready]")
+      refute has_element?(view, "#board-start-hint-#{dom(view, ctx.n2)}")
+    end
+
+    test "the status menus have it off, with the same reason", ctx do
+      view = board(ctx)
+
+      for prefix <- ["board-status", "status-menu"] do
+        if prefix == "status-menu", do: render_click(view, "switch_tab", %{"tab" => "list"})
+        id = &"##{prefix}-#{&1}#{dom(view, ctx.n2)}-#{&2}"
+        assert has_element?(view, id.("", "todo") <> "[disabled]")
+
+        for to <- ~w(todo in_progress done),
+            do: assert(has_element?(view, id.("hint-", to), "waiting for: n1"))
+      end
+    end
+
+    test "dragged on, it goes back and the reason is said", ctx do
+      for to <- ~w(todo in_progress) do
+        view = board(ctx)
+        drop(view, ctx.n2, to)
+        assert render(view) =~ "n1"
+        refute has_element?(view, "[phx-submit='next_up_confirm']")
+        assert_push_event(view, "pkp-board:revert", %{column: "waiting"})
+        assert status(ctx.n2) == "waiting"
+      end
+    end
+
+    test "asked for all the same, it is refused; and so is a confirm of what is held by now",
+         ctx do
+      view = board(ctx)
+
+      for event <- ~w(ask_ready make_ready) do
+        html = render_click(view, event, %{"uuid" => ctx.n2.uuid})
+        assert html =~ refused(ctx.n2)
+        refute has_element?(view, "[phx-submit='next_up_confirm']")
+        assert status(ctx.n2) == "waiting"
+      end
+
+      waiting!(ctx.n1)
+      view = board(ctx)
+      render_click(view, "ask_ready", %{"uuid" => ctx.n1.uuid})
+      # Made to wait for another step while the dialog stood.
+      other = step!(ctx.now, "other")
+      {:ok, _} = Projects.add_dependency(ctx.n1.uuid, other.uuid)
+      html = view |> element("[phx-submit='next_up_confirm']") |> render_submit()
+      assert html =~ refused(ctx.n1)
+      assert status(ctx.n1) == "waiting"
+    end
+  end
+
+  test "without the strict order a waiting step that depends on another is released early", ctx do
+    ctx = plan!(ctx, false)
+    row = task!(ctx.root, "early", [], %{"status" => "waiting"})
+    {:ok, _} = Projects.add_dependency(row.uuid, ctx.last.uuid)
+    view = board(ctx)
+    refute has_element?(view, "#board-status-#{row.uuid}-todo[disabled]")
+    view |> element("#board-card-#{row.uuid} [phx-click=ask_ready]") |> render_click()
+    view |> element("[phx-submit='next_up_confirm']") |> render_submit()
+    assert status(row) == "todo"
+  end
+
+  # What a start of it would be refused with.
+  defp refused(row) do
+    row = Projects.get_assignment(row.uuid)
+    reasons = PhoenixKitProjects.Gate.transition_refusals(row.project_uuid, row, "in_progress")
+
+    reasons
+    |> Projects.refusal_text(fake_scope())
+    |> Phoenix.HTML.html_escape()
+    |> Phoenix.HTML.safe_to_string()
+  end
+
   defp waiting!(row) do
     {:ok, _} =
       Projects.update_assignment_status(Projects.get_assignment(row.uuid), %{status: "waiting"})
