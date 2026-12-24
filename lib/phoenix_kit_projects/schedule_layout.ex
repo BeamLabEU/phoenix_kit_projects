@@ -135,7 +135,9 @@ defmodule PhoenixKitProjects.ScheduleLayout do
       a done step's (one of those can lie later, on dates of its own);
     * `planned_end` — when its last step was to end: the steps' lengths one after
       another from the project's start, each going on from what was promised for
-      the one before it where that is later.
+      the one before it where that is later;
+    * `lengths_end` — the same by the lengths alone, so that what was promised for
+      later is no head start.
 
   Where a step has another weekend rule than the project, the days of `left` are
   not the project's days between now and `ends`: "dry", 5 days with weekends,
@@ -157,7 +159,8 @@ defmodule PhoenixKitProjects.ScheduleLayout do
           ],
           left: WorkAmount.t(),
           ends: DateTime.t(),
-          planned_end: DateTime.t()
+          planned_end: DateTime.t(),
+          lengths_end: DateTime.t()
         }
   def route(%Project{} = project, line, by_project, now) do
     whole = whole(project, line, by_project, now)
@@ -190,10 +193,13 @@ defmodule PhoenixKitProjects.ScheduleLayout do
         ),
       left: left(whole, walked, ends),
       ends: ends,
-      planned_end:
-        steps |> Enum.map(&utc(whole.plan[&1.uuid].end)) |> Enum.max(DateTime, fn -> now end)
+      planned_end: last_end(steps, whole.plan, now),
+      lengths_end: last_end(steps, plan(whole.items, whole.top), now)
     }
   end
+
+  defp last_end(steps, plan, now),
+    do: steps |> Enum.map(&utc(plan[&1.uuid].end)) |> Enum.max(DateTime, fn -> now end)
 
   # A sub-project's own work, as if its turn were now.
   defp left(%{link: link} = whole, _walked, _ends) when is_binary(link),

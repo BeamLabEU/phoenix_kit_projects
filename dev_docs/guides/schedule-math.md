@@ -39,8 +39,9 @@ Rules for this live in [AGENTS.md](../../AGENTS.md) → Feature notes.
     everything behind it late on the 6th. The forecast, the days left and the
     bars know nothing of a deadline: it is no estimate;
   - overdue (the top project only) = past the end of that plan with a step late;
-  - ahead = the forecast is before the planned end, said from a whole day on,
-    else there is no mark;
+  - ahead = the forecast is before the planned end by the lengths alone (a
+    promise for later is no head start), said from a whole day on, else there is
+    no mark;
   - the forecast is the end of the timeline's last bar and the work left what
     lies between now and there (`ScheduleLayout.route/4`);
   - the plan is the top project's. A host may start every sub-project together

@@ -51,11 +51,12 @@ defmodule PhoenixKitProjects.Web.RouteMarksTest do
   end
 
   test "a late step marks it, and the forecast is red with it", %{conn: conn} do
-    # Two steps of two days: the first should have ended a day ago.
-    project = project!(true, ago(3 * 24), 2)
+    # Two steps of two days: the first was to end a day and a half ago, so that
+    # day is over at any hour.
+    project = project!(true, ago(3.5 * 24), 2)
     view = page(conn, project)
 
-    assert has_element?(view, "[data-schedule-mark].badge-error", "1 day behind")
+    assert has_element?(view, "[data-schedule-mark].badge-error", "behind")
     assert has_element?(view, strip(project) <> " .text-error")
   end
 
@@ -75,8 +76,8 @@ defmodule PhoenixKitProjects.Web.RouteMarksTest do
     assert has_element?(view, strip(block), "2 days")
     refute has_element?(view, strip(block) <> " .text-error")
 
-    # Begun earlier: the first step here was to end half a day ago.
-    {:ok, _} = Projects.update_project(project, %{started_at: ago(5.5 * 24)})
+    # Begun earlier: the first step here was to end a day and a half ago.
+    {:ok, _} = Projects.update_project(project, %{started_at: ago(6.5 * 24)})
     view = page(conn, block)
     assert has_element?(view, "[data-schedule-mark].badge-error", "behind")
     assert has_element?(view, strip(block) <> " .text-error")

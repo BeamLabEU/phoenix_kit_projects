@@ -222,6 +222,23 @@ defmodule PhoenixKitProjects.Integration.RouteScheduleTest do
     assert one.remaining == two.remaining
   end
 
+  test "a promise is no head start: ahead is a forecast before the end by the lengths" do
+    for fields <- [
+          [deadline: ~U[2026-03-19 15:00:00Z]],
+          [start_date: ~D[2026-04-01]],
+          [end_date: ~D[2026-03-20]]
+        ] do
+      %{root: root} = promised!(fields)
+      assert %{mark: nil, delta_label: nil} = standing(root, ~U[2026-03-02 00:01:00Z])
+    end
+
+    %{root: root, first: first} = promised!(deadline: ~U[2026-03-19 15:00:00Z])
+    done!(first, ~U[2026-03-02 12:00:00Z])
+
+    assert %{mark: :ahead, delta_label: "1.5 working days"} =
+             standing(root, ~U[2026-03-02 12:00:00Z])
+  end
+
   test "a step without an estimate can be late by its promise only" do
     root = root!()
     call = task!(root, "Call")

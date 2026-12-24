@@ -13,9 +13,10 @@ defmodule PhoenixKitProjects.Schedule do
       another, so a step's planned end means something: behind is an open step
       that is past the day it was to end on, or past what a person promised for
       it (`t:ScheduleLayout.span/0`, `due`), by the working time since. A step
-      with neither an estimate nor a promise has nothing to miss. Ahead is a forecast before the planned
-      end, said from a whole day on. The forecast is the end of the timeline's
-      last bar and the work left what lies between now and there
+      with neither an estimate nor a promise has nothing to miss. Ahead is a
+      forecast before the end by the steps' lengths alone, said from a whole day
+      on: a promise for later is no head start. The forecast is the end of the
+      timeline's last bar and the work left what lies between now and there
       (`ScheduleLayout.route/4`). The plan is the top project's: a sub-project
       is judged by its own steps in it, never by its own start;
     * elsewhere, the share done against the share of the plan's time gone.
@@ -147,7 +148,7 @@ defmodule PhoenixKitProjects.Schedule do
       }
 
       late = late_by(route.steps, now)
-      ahead = work_between(project, route.ends, route.planned_end)
+      ahead = work_between(project, route.ends, route.lengths_end)
 
       cond do
         Enum.any?(line, &ended?/1) ->
