@@ -269,6 +269,116 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
     end
   end
 
+  # How many times the person was told the row can be started.
+  defp told(user) do
+    Repo.aggregate(
+      from(e in PhoenixKit.Activity.Entry,
+        where: e.action == "projects.assignment_ready" and e.target_uuid == ^user.uuid
+      ),
+      :count
+    )
+  end
+
+  describe "a row that waits through a held one" do
+    test "goes on when the last open step before it is taken out", %{project: p} do
+      user!("first")
+      worker = user!("worker")
+      person = person!(worker)
+      a = step!(p, "a", "done")
+      x = p |> step!("x", "todo") |> after!(a)
+      y = p |> step!("y") |> after!(x)
+
+      c =
+        p
+        |> task!("c", [{"person", person.uuid}], %{"status" => "waiting"})
+        |> after!(y)
+
+      hold!(p, y)
+      assert status(c) == "waiting"
+      hold!(p, x)
+
+      assert status(c) == "todo"
+      assert told(worker) == 1
+    end
+
+    test "goes on when the step before the held one is deleted", %{project: p} do
+      a = step!(p, "a", "done")
+      x = p |> step!("x", "todo") |> after!(a)
+      h = p |> step!("h") |> after!(x)
+      c = p |> step!("c") |> after!(h)
+      hold!(p, h)
+      assert status(c) == "waiting"
+
+      delete!(x)
+
+      assert status(c) == "todo"
+    end
+  end
+
+  describe "a template with a step taken out" do
+    defp strict_template do
+      {:ok, template} = Features.set_flags(fixture_template(), %{"strict_order" => true})
+      template
+    end
+
+    # a -> b -> c in `template`, b held.
+    defp held_chain!(template) do
+      {_a, b, _c} = chain!(template)
+      hold!(template, b)
+    end
+
+    # What "c" of the copy waits on, by title.
+    defp waits_of_c(project_uuid) do
+      rows = Projects.list_assignments(project_uuid)
+      titles = Map.new(rows, &{&1.uuid, Assignment.label(&1)})
+      c = Enum.find(rows, &(Assignment.label(&1) == "c"))
+      Enum.map(waits_on(c), &titles[&1])
+    end
+
+    defp block_of(project_uuid) do
+      project_uuid
+      |> Projects.list_assignments()
+      |> Enum.find_value(& &1.child_project_uuid)
+    end
+
+    test "keeps the chain in a project made from it, in its blocks too" do
+      template = strict_template()
+      held_chain!(template)
+      {block, _link} = subproject!(template, "Block")
+      held_chain!(block)
+
+      {:ok, project} =
+        Projects.create_project_from_template(template.uuid, %{"name" => "From it"})
+
+      assert waits_of_c(project.uuid) == ["a"]
+      assert waits_of_c(block_of(project.uuid)) == ["a"]
+    end
+
+    test "keeps the chain when inserted as a block" do
+      template = strict_template()
+      held_chain!(template)
+      {block, _link} = subproject!(template, "Block")
+      held_chain!(block)
+      target = fixture_project()
+
+      {:ok, %{child_project: copy}} =
+        Projects.insert_template_copy(target.uuid, template.uuid)
+
+      assert waits_of_c(copy.uuid) == ["a"]
+      assert waits_of_c(block_of(copy.uuid)) == ["a"]
+    end
+
+    test "is copied as before where the strict order is off" do
+      template = fixture_template()
+      held_chain!(template)
+
+      {:ok, project} =
+        Projects.create_project_from_template(template.uuid, %{"name" => "From it"})
+
+      assert waits_of_c(project.uuid) == []
+    end
+  end
+
   test "a deleted task that was done gives its dependents nothing", %{project: p} do
     a = step!(p, "a", "done")
     b = p |> step!("b", "done") |> after!(a)

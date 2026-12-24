@@ -2659,7 +2659,7 @@ defmodule PhoenixKitProjects.Projects do
     repo().transaction(fn ->
       project = attrs |> create_project_in_tx(opts) |> inherit_status_slug_in_tx(template)
       uuid_map = clone_assignments_in_tx(template_assignments, project)
-      clone_dependencies_in_tx(template_deps, uuid_map)
+      clone_dependencies_in_tx(template_deps, template.uuid, uuid_map)
       project
     end)
     |> case do
@@ -2917,7 +2917,7 @@ defmodule PhoenixKitProjects.Projects do
     src_assignments = list_assignments(src.uuid)
     src_deps = list_all_dependencies(src.uuid)
     uuid_map = clone_assignments_in_tx(src_assignments, new_project, clone_opts)
-    clone_dependencies_in_tx(src_deps, uuid_map)
+    clone_dependencies_in_tx(src_deps, src.uuid, uuid_map)
     new_project
   end
 
@@ -2938,10 +2938,15 @@ defmodule PhoenixKitProjects.Projects do
 
   defp block_settings(settings), do: Map.take(settings, @block_settings_keys)
 
-  defp clone_dependencies_in_tx(template_deps, uuid_map) do
-    for dep <- template_deps,
-        new_a = Map.get(uuid_map, dep.assignment_uuid),
-        new_dep = Map.get(uuid_map, dep.depends_on_uuid),
+  # A step held in the source is not copied: where its order acts, the chain
+  # is read through it (`Order.waits/2`), so the copy waits past it.
+  defp clone_dependencies_in_tx(deps, source_uuid, uuid_map) do
+    pairs = Enum.map(deps, &{&1.assignment_uuid, &1.depends_on_uuid})
+
+    for {row, on} <- PhoenixKitProjects.Order.waits(source_uuid, pairs),
+        uuid <- on,
+        new_a = Map.get(uuid_map, row),
+        new_dep = Map.get(uuid_map, uuid),
         new_a && new_dep do
       clone_one_dependency_in_tx(new_a, new_dep)
     end

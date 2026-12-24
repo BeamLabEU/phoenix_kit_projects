@@ -229,6 +229,8 @@ defmodule PhoenixKitProjects.Handoffs do
 
       rows =
         uuids
+        # A held row is not listed: those that wait through it are asked.
+        |> Enum.flat_map(&if(shape.rows[&1], do: [&1], else: Map.get(shape.dependents, &1, [])))
         |> Enum.flat_map(&[&1 | descendants(&1, shape)])
         |> Enum.uniq()
         |> Enum.flat_map(&List.wrap(shape.rows[&1]))
