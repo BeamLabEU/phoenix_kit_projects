@@ -5342,8 +5342,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
             :if={@embed_mode == :navigate}
             navigate={Paths.project(@project.uuid)}
             class="btn btn-ghost btn-sm btn-square shrink-0"
-            title={@project.name}
-            aria-label={@project.name}
+            title={Project.localized_name(@project, L10n.current_content_lang())}
+            aria-label={Project.localized_name(@project, L10n.current_content_lang())}
           >
             <.icon name="hero-arrow-left" class="w-4 h-4" />
           </.link>
@@ -5613,8 +5613,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
             :if={@embed_mode == :navigate and @project.uuid not in [nil, ""]}
             navigate={Paths.project(@project.uuid)}
             class="btn btn-ghost btn-sm btn-square shrink-0"
-            title={@project.name}
-            aria-label={@project.name}
+            title={Project.localized_name(@project, L10n.current_content_lang())}
+            aria-label={Project.localized_name(@project, L10n.current_content_lang())}
           >
             <.icon name="hero-arrow-left" class="w-4 h-4" />
           </.link>

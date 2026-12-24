@@ -55,6 +55,7 @@ defmodule PhoenixKitProjects.Portal do
   alias PhoenixKitProjects.Attachments
   alias PhoenixKitProjects.Extensions
   alias PhoenixKitProjects.Features
+  alias PhoenixKitProjects.L10n
   alias PhoenixKitProjects.Members
   alias PhoenixKitProjects.PortalLinks
   alias PhoenixKitProjects.Projects
@@ -294,7 +295,7 @@ defmodule PhoenixKitProjects.Portal do
 
       {:ok,
        %{
-         project_name: project.name,
+         project_name: Project.localized_name(project, L10n.current_content_lang()),
          project_status: Project.derived_status(project),
          started_at: project.started_at,
          completed_at: project.completed_at,
@@ -369,7 +370,7 @@ defmodule PhoenixKitProjects.Portal do
   # hot to show a crawler, and per-mode field lists are how that discipline
   # rots.
   defp decorate_issues(rows) do
-    lang = PhoenixKitProjects.L10n.current_content_lang()
+    lang = L10n.current_content_lang()
 
     Enum.map(rows, fn a ->
       %{
@@ -1208,7 +1209,7 @@ defmodule PhoenixKitProjects.Portal do
          true <- capability?(project, :list),
          %Assignment{} = assignment <- find_public_issue(portal, issue_uuid) do
       _ = portal
-      lang = PhoenixKitProjects.L10n.current_content_lang()
+      lang = L10n.current_content_lang()
 
       {:ok,
        %{

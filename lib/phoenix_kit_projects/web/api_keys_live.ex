@@ -1136,7 +1136,7 @@ defmodule PhoenixKitProjects.Web.ApiKeysLive do
         :if={@api_token}
         id="api-keys-token-modal"
         api_token={@api_token}
-        project_name={(@api_token[:project] && @api_token.project.name) || ""}
+        project_name={(@api_token[:project] && project_name(@api_token.project)) || ""}
       />
       <.confirm_action_modal confirm={assigns[:confirm_action]} />
     </div>
@@ -1323,7 +1323,7 @@ defmodule PhoenixKitProjects.Web.ApiKeysLive do
 
     Map.merge(t, %{
       ref: a && Assignment.ref(a),
-      title: a && Assignment.label(a),
+      title: a && Assignment.label(a, L10n.current_content_lang()),
       href: a && project && Paths.task(project, a),
       project_name: (project && project_name(project)) || gettext("(deleted project)")
     })

@@ -32,8 +32,10 @@ defmodule PhoenixKitProjects.Invoicing do
 
   alias PhoenixKit.RepoHelper
   alias PhoenixKitProjects.Activity
+  alias PhoenixKitProjects.L10n
   alias PhoenixKitProjects.PubSub
   alias PhoenixKitProjects.Schemas.Assignment
+  alias PhoenixKitProjects.Schemas.Project
   alias PhoenixKitProjects.Schemas.WorkEntry
 
   @refs_table "phoenix_kit_project_invoiced_entries"
@@ -280,6 +282,7 @@ defmodule PhoenixKitProjects.Invoicing do
   # whoever generates the draft.
   defp build_line_items(project, rate_cents, entries) do
     labels = assignment_labels(project.uuid, entries)
+    own_name = Project.localized_name(project, L10n.current_content_lang())
 
     entries
     |> Enum.group_by(& &1.assignment_uuid)
@@ -289,7 +292,7 @@ defmodule PhoenixKitProjects.Invoicing do
       cents = round(minutes / 60 * rate_cents)
 
       %{
-        "name" => Map.get(labels, assignment_uuid, project.name),
+        "name" => Map.get(labels, assignment_uuid, own_name),
         "description" =>
           ngettext(
             "Logged effort (1 entry)",
@@ -313,7 +316,7 @@ defmodule PhoenixKitProjects.Invoicing do
     if uuids == [] do
       %{}
     else
-      lang = PhoenixKitProjects.L10n.current_content_lang()
+      lang = L10n.current_content_lang()
 
       from(a in Assignment, where: a.uuid in ^uuids and a.project_uuid == ^project_uuid)
       |> preload([:task, :child_project])
