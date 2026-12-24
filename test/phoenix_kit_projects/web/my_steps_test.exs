@@ -85,10 +85,10 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
 
       assert has_element?(
                view,
-               "a#{row(ctx.mine)}[href$='/dashboard/projects?open=#{ctx.block.uuid}&task=#{ctx.mine.uuid}']"
+               "#{row(ctx.mine)} a[href$='/dashboard/projects?open=#{ctx.block.uuid}&task=#{ctx.mine.uuid}']"
              )
 
-      view |> element(row(ctx.mine)) |> render_click()
+      view |> element("#{row(ctx.mine)} a") |> render_click()
       assert [host] = live_children(view)
       assert [show] = live_children(host)
       assert has_element?(show, "#task-#{ctx.mine.uuid} .pkp-focus-ring")

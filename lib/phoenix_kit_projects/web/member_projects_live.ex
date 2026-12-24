@@ -30,6 +30,11 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   the page would not open. It follows every change in the module, one reload
   for a burst.
 
+  A Done the viewer pressed on a project a moment ago (`QuickDone`) reads as
+  held here, with its Undo, and what became of it is said here: a refusal
+  stays until it is closed, the step is pressed again or a project is opened.
+  The page of the step's project says it itself while it is open.
+
   ## Opening a project
 
   `?open=<uuid>` (patch, deep-linkable) swaps the list for the full
@@ -48,12 +53,13 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
 
   import PhoenixKitProjects.Web.Components.PageHeader, only: [page_header: 1]
   import PhoenixKitProjects.Web.Components.TaskTimes, only: [deadline_chip: 1]
+  import PhoenixKitProjects.Web.HeldDone, only: [held_done: 1]
 
   alias PhoenixKit.Utils.Routes
-  alias PhoenixKitProjects.{Authz, L10n, Members, MySteps, Paths, Projects}
+  alias PhoenixKitProjects.{Authz, L10n, Members, MySteps, Paths, Projects, QuickDone}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
-  alias PhoenixKitProjects.Web.{Crumbs, PopupHostLive}
+  alias PhoenixKitProjects.Web.{Crumbs, HeldDone, PopupHostLive}
 
   # One act is several messages: those that come in this time share a reload.
   @reload_pause_ms 400
@@ -62,7 +68,11 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   def mount(_params, _session, socket) do
     user = socket.assigns[:phoenix_kit_current_user]
     PhoenixKitProjects.L10n.put_viewer_zone(user)
-    if user && connected?(socket), do: ProjectsPubSub.subscribe(ProjectsPubSub.topic_all())
+
+    if user && connected?(socket) do
+      ProjectsPubSub.subscribe(ProjectsPubSub.topic_all())
+      ProjectsPubSub.subscribe(ProjectsPubSub.topic_done(user.uuid))
+    end
 
     {:ok,
      assign(socket,
@@ -71,7 +81,12 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
        memberships: (user && Members.listed_projects(user.uuid)) || [],
        my_steps: MySteps.empty(),
        waiting_open: false,
-       reload: nil
+       reload: nil,
+       open: nil,
+       held: MapSet.new(),
+       held_watch: nil,
+       said: nil,
+       refused: []
      )}
   end
 
@@ -92,7 +107,9 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
       end
 
     {:noreply,
-     assign(socket,
+     socket
+     |> forget_said(open)
+     |> assign(
        url_path: URI.parse(uri).path,
        open: open,
        above: above(socket, memberships, open),
@@ -110,7 +127,46 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   def handle_event("toggle_waiting", _params, socket),
     do: {:noreply, update(socket, :waiting_open, &not/1)}
 
+  def handle_event("undo_done", %{"uuid" => uuid}, socket) when is_binary(uuid) do
+    me = socket.assigns.current_user.uuid
+
+    said =
+      with :too_late <- QuickDone.undo(uuid, me),
+           text when is_binary(text) <- HeldDone.too_late_text(uuid, me) do
+        {uuid, title(uuid), text}
+      else
+        _ -> nil
+      end
+
+    {:noreply, socket |> assign(said: said) |> load_held()}
+  end
+
+  def handle_event("close_said", _params, socket), do: {:noreply, assign(socket, said: nil)}
+
+  def handle_event("close_refused", %{"uuid" => uuid}, socket),
+    do: {:noreply, drop_refused(socket, uuid)}
+
   @impl true
+  # What became of a Done of this viewer's (`QuickDone`).
+  def handle_info({:projects, :quick_done, %{uuid: uuid} = payload}, socket) do
+    case payload do
+      %{event: :written, outcome: outcome} ->
+        socket = if said_inside?(socket, uuid), do: socket, else: tell(socket, uuid, outcome)
+        {:noreply, reload(socket)}
+
+      %{event: :held} ->
+        {:noreply, socket |> drop_refused(uuid) |> load_held()}
+
+      _ ->
+        {:noreply, load_held(socket)}
+    end
+  end
+
+  # What held them is gone, and the Dones with it: the steps go back.
+  def handle_info({:DOWN, ref, :process, _, _}, %{assigns: %{held_watch: ref}} = socket)
+      when is_reference(ref),
+      do: {:noreply, socket |> assign(held_watch: nil) |> load_held()}
+
   # Announced beside `:assignment_updated`, which reloads.
   def handle_info({:projects, :assignment_status_changed, _payload}, socket),
     do: {:noreply, socket}
@@ -144,10 +200,56 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
 
   defp load_steps(%{assigns: %{open: nil, current_user: %{uuid: uuid}}} = socket) do
     projects = for {project, _role} <- socket.assigns.memberships, do: project
-    assign(socket, :my_steps, MySteps.list(uuid, projects))
+    socket |> assign(:my_steps, MySteps.list(uuid, projects)) |> load_held()
   end
 
   defp load_steps(socket), do: assign(socket, :my_steps, MySteps.empty())
+
+  defp load_held(socket) do
+    held = QuickDone.held_for(socket.assigns.current_user.uuid)
+    assign(socket, held: held, held_watch: socket.assigns.held_watch || QuickDone.watch(held))
+  end
+
+  # Opening a project is an act: what was said before it has been seen.
+  defp forget_said(socket, nil), do: socket
+  defp forget_said(socket, _open), do: assign(socket, said: nil, refused: [])
+
+  # The project page inside says what becomes of its own steps.
+  defp said_inside?(%{assigns: %{open: {project, _role}}}, uuid) do
+    case Projects.get_assignment(uuid) do
+      %{project_uuid: at} -> at in Projects.viewable_subtrees_uuids([project.uuid])
+      _ -> false
+    end
+  end
+
+  defp said_inside?(_socket, _uuid), do: false
+
+  defp tell(socket, uuid, outcome) do
+    scope = socket.assigns[:phoenix_kit_current_scope]
+
+    case HeldDone.said(uuid, outcome, scope, socket.assigns.current_user.uuid) do
+      {:info, text} ->
+        assign(socket, said: {uuid, title(uuid), text})
+
+      {:error, text} ->
+        socket
+        |> update(:refused, &(&1 ++ [{uuid, title(uuid), text}]))
+        |> update(:said, fn said -> if not match?({^uuid, _, _}, said), do: said end)
+
+      nil ->
+        socket
+    end
+  end
+
+  defp drop_refused(socket, uuid),
+    do: update(socket, :refused, fn all -> Enum.reject(all, &(elem(&1, 0) == uuid)) end)
+
+  defp title(uuid) do
+    case Projects.get_assignment(uuid) do
+      %Assignment{} = a -> Assignment.label(a, L10n.current_content_lang())
+      _ -> nil
+    end
+  end
 
   # The gate: a listed project, or a sub-project of one that the viewer may
   # view (a block inside it).
@@ -191,6 +293,23 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     ~H"""
     <PhoenixKitWeb.Layouts.dashboard {dashboard_assigns(assigns)}>
       <div class="container mx-auto flex flex-col gap-4">
+        <.said_line
+          :for={{uuid, title, text} <- @refused}
+          id={"my-step-refused-#{uuid}"}
+          kind={:error}
+          title={title}
+          text={text}
+          close="close_refused"
+          uuid={uuid}
+        />
+        <.said_line
+          :if={@said}
+          id="my-steps-said"
+          kind={:info}
+          title={elem(@said, 1)}
+          text={elem(@said, 2)}
+          close="close_said"
+        />
         <%= if @open do %>
           <% {project, _role} = @open %>
           <div class="flex flex-wrap items-center gap-x-1 min-w-0">
@@ -232,7 +351,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
             title={gettext("You have no projects yet.")}
           />
 
-          <.my_steps :if={@memberships != []} my={@my_steps} waiting_open={@waiting_open} />
+          <.my_steps :if={@memberships != []} my={@my_steps} held={@held} waiting_open={@waiting_open} />
 
           <section :if={@memberships != []} id="my-projects" class="flex flex-col gap-3">
             <h2 class="text-lg font-semibold">{gettext("Projects")}</h2>
@@ -261,7 +380,42 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     """
   end
 
+  attr(:id, :string, required: true)
+  attr(:kind, :atom, required: true)
+  attr(:title, :string, default: nil)
+  attr(:text, :string, required: true)
+  attr(:close, :string, required: true)
+  attr(:uuid, :string, default: nil)
+
+  # Said seconds after the press, on a page that lists many steps: with the
+  # step's name, and there until it is closed.
+  defp said_line(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      class={["alert text-sm", if(@kind == :error, do: "alert-error", else: "alert-info")]}
+      role={if @kind == :error, do: "alert", else: "status"}
+    >
+      <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <span :if={@title} class="block font-medium">{@title}</span>
+        {@text}
+      </span>
+      <button
+        type="button"
+        id={"#{@id}-close"}
+        phx-click={@close}
+        phx-value-uuid={@uuid}
+        aria-label={gettext("Close")}
+        class="btn btn-ghost btn-sm btn-square max-sm:min-h-11 max-sm:min-w-11 shrink-0"
+      >
+        <.icon name="hero-x-mark" class="w-4 h-4" />
+      </button>
+    </div>
+    """
+  end
+
   attr(:my, :map, required: true)
+  attr(:held, :any, required: true)
   attr(:waiting_open, :boolean, required: true)
 
   defp my_steps(assigns) do
@@ -271,7 +425,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
       <p :if={@my.steps == [] and @my.waiting == []} class="text-sm opacity-60">
         {gettext("Nothing assigned to you right now.")}
       </p>
-      <.step_list :if={@my.steps != []} steps={@my.steps} />
+      <.step_list :if={@my.steps != []} steps={@my.steps} held={@held} />
       <p :if={@my.more > 0} id="my-steps-more" class="text-sm opacity-60">
         {gettext("and %{count} more", count: @my.more)}
       </p>
@@ -289,7 +443,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
           />
           {gettext("Waiting: %{count}", count: @my.waiting_count)}
         </button>
-        <.step_list :if={@waiting_open} steps={@my.waiting} />
+        <.step_list :if={@waiting_open} steps={@my.waiting} held={@held} />
         <p
           :if={@waiting_open and @my.waiting_count > length(@my.waiting)}
           class="text-sm opacity-60"
@@ -302,29 +456,38 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   end
 
   attr(:steps, :list, required: true)
+  attr(:held, :any, required: true)
 
   defp step_list(assigns) do
     assigns = assign(assigns, :lang, L10n.current_content_lang())
 
     ~H"""
     <div class="rounded-box border border-base-200 bg-base-100 divide-y divide-base-200 overflow-hidden">
-      <.link
+      <div
         :for={%{assignment: a} = step <- @steps}
         id={"my-step-#{a.uuid}"}
-        patch={Paths.member_project(a.project_uuid) <> "&task=" <> a.uuid}
-        class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 transition-colors hover:bg-base-200"
+        class="flex flex-wrap items-center transition-colors hover:bg-base-200"
       >
-        <span class="min-w-0 flex-1 basis-56">
-          <span class="block font-medium [overflow-wrap:anywhere]">
-            {Assignment.label_under(a, @lang)}
+        <% held? = MapSet.member?(@held, a.uuid) %>
+        <.link
+          patch={Paths.member_project(a.project_uuid) <> "&task=" <> a.uuid}
+          class="flex min-h-11 min-w-0 flex-1 basis-56 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2"
+        >
+          <span class="min-w-0 flex-1 basis-56">
+            <span class="block font-medium [overflow-wrap:anywhere]">
+              {Assignment.label_under(a, @lang)}
+            </span>
+            <span class="block text-sm opacity-60 [overflow-wrap:anywhere]">{trail(step, @lang)}</span>
           </span>
-          <span class="block text-sm opacity-60 [overflow-wrap:anywhere]">{trail(step, @lang)}</span>
+          <span :if={not held?} class="flex flex-wrap items-center gap-2">
+            <.deadline_chip a={a} />
+            <.assignment_status_badge status={step.status} />
+          </span>
+        </.link>
+        <span :if={held?} class="px-4 py-2">
+          <.held_done a={a} id={"my-step-held-#{a.uuid}"} />
         </span>
-        <span class="flex flex-wrap items-center gap-2">
-          <.deadline_chip a={a} />
-          <.assignment_status_badge status={step.status} />
-        </span>
-      </.link>
+      </div>
     </div>
     """
   end
