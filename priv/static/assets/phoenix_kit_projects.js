@@ -2084,6 +2084,21 @@
     var subStyle = adoptStyle(document.createElement("style"));
     subStyle.textContent = "[data-row-menu-content]:has([data-pkp-submenu]){overflow:visible}";
     document.head.appendChild(subStyle);
+    var openSubmenu = function (item, open) {
+      item.toggleAttribute("data-open", open);
+      item.querySelector("[data-pkp-submenu-toggle]").setAttribute("aria-expanded", open ? "true" : "false");
+    };
+    // The keyboard's focus opens it, and it stays open while the focus is in
+    // it. By CSS alone (`:focus-visible`) it closed between two items, as the
+    // focus left the one, and the other could not take it: the arrow keys
+    // fell out of the menu.
+    document.addEventListener("focusin", function (e) {
+      var item = e.target.closest && e.target.closest("[data-pkp-submenu]");
+      Array.prototype.forEach.call(document.querySelectorAll("[data-pkp-submenu][data-open]"), function (other) {
+        if (other !== item) openSubmenu(other, false);
+      });
+      if (item && e.target.matches(":focus-visible")) openSubmenu(item, true);
+    });
     document.addEventListener("click", function (e) {
       var toggle = e.target && e.target.closest && e.target.closest("[data-pkp-submenu-toggle]");
       if (!toggle) return;
@@ -2091,9 +2106,9 @@
       e.preventDefault();
       var item = toggle.closest("[data-pkp-submenu]");
       if (!item) return;
-      var open = !item.hasAttribute("data-open");
-      item.toggleAttribute("data-open", open);
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      // From the keyboard (no `detail`) it goes into the list, open already.
+      var open = e.detail === 0 || !item.hasAttribute("data-open");
+      openSubmenu(item, open);
       if (open) {
         var first = item.querySelector("[data-pkp-submenu-list] [role='menuitem']");
         if (first) first.focus({ preventScroll: true });
@@ -2185,7 +2200,7 @@
    * places the panel under its trigger, above it when there is no room
    * below, inside the viewport, and keeps it there while the page scrolls.
    * A menu item, or anything marked `data-pop-close`, closes it once
-   * clicked (a form marked so: once submitted). Browsers without the
+   * clicked and not off (a form marked so: once submitted). Browsers without the
    * Popover API get a plain toggle.
    */
   var Pop = {
@@ -2223,7 +2238,8 @@
 
       panel.addEventListener("click", function (e) {
         var hit = e.target.closest("[role='menuitem'], [data-pop-close]");
-        if (hit && hit.tagName !== "FORM" && !hit.disabled) setTimeout(function () { self.close(); }, 0);
+        var off = hit && (hit.disabled || hit.getAttribute("aria-disabled") === "true");
+        if (hit && hit.tagName !== "FORM" && !off) setTimeout(function () { self.close(); }, 0);
       });
       panel.addEventListener("submit", function (e) {
         if (e.target.closest("[data-pop-close]")) setTimeout(function () { self.close(); }, 0);

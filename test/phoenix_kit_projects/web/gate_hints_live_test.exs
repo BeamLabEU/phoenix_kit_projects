@@ -82,7 +82,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       {:ok, view, _} = show(ctx)
 
       # A task not started has Start on the board; its Done is in the menu.
-      assert has_element?(view, "#board-status-#{todo.uuid}-done[disabled]")
+      assert has_element?(view, "#board-status-#{todo.uuid}-done[aria-disabled=true]")
       assert text(view, "#board-status-hint-#{todo.uuid}-done") == "tick 2 conditions"
       assert has_element?(view, "#board-done-#{started.uuid}[disabled]")
       assert text(view, "#board-done-hint-#{started.uuid}") == "tick 1 condition"
@@ -104,10 +104,16 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       {:ok, view, _} = show(ctx)
 
       for prefix <- ~w(row-status board-status status-menu) do
-        assert has_element?(view, "##{prefix}-#{a.uuid}-in_progress[disabled]")
-        assert has_element?(view, "##{prefix}-#{a.uuid}-done[disabled]")
+        # Off, but not `disabled`: the arrow keys reach it and its reason.
+        for status <- ~w(in_progress done todo) do
+          item = "##{prefix}-#{a.uuid}-#{status}"
+          assert has_element?(view, "#{item}[aria-disabled=true]:not([disabled])")
+          refute has_element?(view, "#{item}[phx-click]")
+        end
+
         assert text(view, "##{prefix}-hint-#{a.uuid}-in_progress") == "tick 1 condition"
-        refute has_element?(view, "##{prefix}-#{a.uuid}-waiting[disabled]")
+        refute has_element?(view, "##{prefix}-#{a.uuid}-waiting[aria-disabled]")
+        assert has_element?(view, "##{prefix}-#{a.uuid}-waiting[phx-click=set_status]")
       end
     end
 
@@ -377,7 +383,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       assert has_element?(view, "#board-start-#{inner.uuid}")
       refute has_element?(view, "#board-start-#{inner.uuid}[disabled]")
       assert has_element?(view, "#board-status-#{inner.uuid}-in_progress")
-      refute has_element?(view, "#board-status-#{inner.uuid}-in_progress[disabled]")
+      refute has_element?(view, "#board-status-#{inner.uuid}-in_progress[aria-disabled]")
 
       # The server still says no while the ancestor's row is open; the
       # caption stays where it was.

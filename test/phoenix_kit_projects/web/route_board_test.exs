@@ -468,7 +468,7 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
       for prefix <- ["board-status", "status-menu"] do
         if prefix == "status-menu", do: render_click(view, "switch_tab", %{"tab" => "list"})
         id = &"##{prefix}-#{&1}#{dom(view, ctx.n2)}-#{&2}"
-        assert has_element?(view, id.("", "todo") <> "[disabled]")
+        assert has_element?(view, id.("", "todo") <> "[aria-disabled=true]")
 
         for to <- ~w(todo in_progress done),
             do: assert(has_element?(view, id.("hint-", to), "waiting for: n1"))
@@ -514,7 +514,7 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
     row = task!(ctx.root, "early", [], %{"status" => "waiting"})
     {:ok, _} = Projects.add_dependency(row.uuid, ctx.last.uuid)
     view = board(ctx)
-    refute has_element?(view, "#board-status-#{row.uuid}-todo[disabled]")
+    refute has_element?(view, "#board-status-#{row.uuid}-todo[aria-disabled]")
     view |> element("#board-card-#{row.uuid} [phx-click=ask_ready]") |> render_click()
     view |> element("[phx-submit='next_up_confirm']") |> render_submit()
     assert status(row) == "todo"

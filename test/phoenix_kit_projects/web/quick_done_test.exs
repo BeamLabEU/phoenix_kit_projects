@@ -19,7 +19,7 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
 
   alias PhoenixKit.Users.{Auth, RolePermission, Roles}
   alias PhoenixKit.Users.Auth.Scope
-  alias PhoenixKitProjects.{Checks, Members, Projects, PubSub, QuickDone}
+  alias PhoenixKitProjects.{Checks, Features, Members, Projects, PubSub, QuickDone}
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web.{AssignmentViewLive, ProjectShowLive}
 
@@ -553,6 +553,18 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
 
       assert has_element?(view, dialog(ctx.root))
       refute has_element?(view, held(view, row))
+    end
+
+    test "Done with a comment… is off, but in reach of the arrow keys, while the step is held",
+         ctx do
+      {:ok, _} =
+        Features.set_flags(Projects.get_project(ctx.root.uuid), %{"strict_order" => true})
+
+      row = ctx.root |> step!("held") |> after!(step!(ctx.root, "first"))
+      view = page(ctx)
+      item = "#done-with-comment-#{dom(view, row)}"
+      assert has_element?(view, "#{item}[aria-disabled=true]:not([disabled]):not([phx-click])")
+      refute has_element?(view, "[role=menuitem][disabled]")
     end
 
     test "through Done with a comment… past the subtasks question", ctx do

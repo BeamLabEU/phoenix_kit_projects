@@ -132,16 +132,16 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
     end
   end
 
-  defp assert_marked_waiting(lv, id) do
-    assert has_element?(lv, id <> "-waiting[aria-checked=true][disabled]")
-    assert has_element?(lv, id <> "-todo[aria-checked=false][disabled]")
+  defp assert_marked_waiting(lv, id, off \\ "[aria-disabled=true]") do
+    assert has_element?(lv, id <> "-waiting[aria-checked=true]#{off}")
+    assert has_element?(lv, id <> "-todo[aria-checked=false]#{off}")
     assert has_element?(lv, id <> "-done[aria-checked=false]")
   end
 
   # A block offers only "waiting" and "can be started".
   defp assert_marked_waiting_block(lv, id) do
-    assert has_element?(lv, id <> "-waiting[aria-checked=true][disabled]")
-    assert has_element?(lv, id <> "-todo[aria-checked=false][disabled]")
+    assert has_element?(lv, id <> "-waiting[aria-checked=true][aria-disabled=true]")
+    assert has_element?(lv, id <> "-todo[aria-checked=false][aria-disabled=true]")
   end
 
   describe "a task the strict order holds" do
@@ -176,7 +176,7 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       }
 
       {:ok, window, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
-      assert_marked_waiting(window, "#view-status-#{held.uuid}")
+      assert_marked_waiting(window, "#view-status-#{held.uuid}", "[disabled]")
     end
 
     test "a held block's menus say what its badge says", ctx do

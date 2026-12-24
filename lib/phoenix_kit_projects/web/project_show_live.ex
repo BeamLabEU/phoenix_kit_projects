@@ -4389,20 +4389,27 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # Where Done does not ask, the way to the dialog: a comment, who to tell,
   # what to keep waiting.
   defp commented_done_item(assigns) do
+    hint = assigns.hints["done"]
+    assigns = assign(assigns, off?: hint != nil and hint.disabled?)
+
     ~H"""
-    <.table_row_menu_button
+    <.row_menu_group
       :if={
         MapSet.member?(@quick, @a.project_uuid) and @a.status != "done" and
           "done" in AssignmentStatusBadge.choices(@a, @fx)
       }
-      id={"done-with-comment-#{@dom}"}
-      phx-click="complete"
-      phx-value-uuid={@a.uuid}
-      phx-value-ask="1"
-      disabled={@hints["done"] != nil and @hints["done"].disabled?}
-      icon="hero-chat-bubble-left-ellipsis"
-      label={gettext("Done with a comment…")}
-    />
+      class={
+        @off? &&
+          "[&_button]:opacity-50 [&_button]:cursor-not-allowed [&_button]:hover:bg-transparent"
+      }
+    >
+      <.table_row_menu_button
+        id={"done-with-comment-#{@dom}"}
+        icon="hero-chat-bubble-left-ellipsis"
+        label={gettext("Done with a comment…")}
+        {item_action(@off?, "phx-click": "complete", "phx-value-uuid": @a.uuid, "phx-value-ask": "1")}
+      />
+    </.row_menu_group>
     """
   end
 
@@ -11085,18 +11092,20 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     ~H"""
     <li :for={status <- @choices} role="none">
       <% hint = Map.get(@hints, status) %>
+      <% off? = status in [@a.status, @shown] or (hint != nil and hint.disabled?) %>
       <button
         type="button"
         id={"#{@id_prefix}-#{@dom}-#{status}"}
         role="menuitem"
         aria-checked={to_string(status == @shown)}
         aria-describedby={hint && "#{@id_prefix}-hint-#{@dom}-#{status}"}
-        disabled={status in [@a.status, @shown] or (hint != nil and hint.disabled?)}
-        phx-click="set_status"
-        phx-value-uuid={@a.uuid}
-        phx-value-status={status}
-        phx-value-from={@a.status}
-        class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 transition-colors cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
+        class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 transition-colors cursor-pointer aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
+        {item_action(off?,
+          "phx-click": "set_status",
+          "phx-value-uuid": @a.uuid,
+          "phx-value-status": status,
+          "phx-value-from": @a.status
+        )}
       >
         <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
         <span class="flex-1 min-w-0">
