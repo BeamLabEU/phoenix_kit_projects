@@ -392,6 +392,8 @@ defmodule PhoenixKitProjects.Web.FeatureEnforcementTest do
     test "Add sub-project button hidden on the show page", %{conn: conn, project: project} do
       {:ok, _view, html} = live(conn, show_path(project))
       refute html =~ "Add sub-project"
+      # Its place now: the "Add to project…" menu's item.
+      refute html =~ "kind=subproject"
     end
   end
 

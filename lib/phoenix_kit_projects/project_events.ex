@@ -2,9 +2,8 @@ defmodule PhoenixKitProjects.ProjectEvents do
   @moduledoc """
   Project events (Step 12): CRUD for the V6 `phoenix_kit_project_events`
   table — the Events extension tab's data layer. Every write logs
-  activity and broadcasts on the project topic; there is no notification
-  fan-out yet (events carry no `target_uuid` — deciding who an event
-  should notify is a product call for daylight).
+  activity, tells the project's members through their notification rules
+  (`notify_members/2`) and broadcasts on the project topic.
   """
 
   import Ecto.Query

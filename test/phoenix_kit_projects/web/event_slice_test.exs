@@ -64,12 +64,24 @@ defmodule PhoenixKitProjects.Web.EventSliceTest do
     event
   end
 
+  defp logged?(action, actor_uuid) do
+    import Ecto.Query
+
+    PhoenixKitProjects.Test.Repo.exists?(
+      from(e in PhoenixKit.Activity.Entry,
+        where: e.action == ^action and e.actor_uuid == ^actor_uuid
+      )
+    )
+  end
+
   describe "called off" do
     test "cancel keeps the row, marks it, logs it; restore puts it back", %{project: project} do
       event = past_meeting!(project)
 
-      assert {:ok, cancelled} = ProjectEvents.cancel(event, actor_uuid: Ecto.UUID.generate())
+      actor = Ecto.UUID.generate()
+      assert {:ok, cancelled} = ProjectEvents.cancel(event, actor_uuid: actor)
       assert ProjectEvent.cancelled?(cancelled)
+      assert logged?("projects.event_cancelled", actor)
       assert ProjectEvents.get(project.uuid, event.uuid).cancelled_at
       # Twice is still once.
       assert {:ok, ^cancelled} = ProjectEvents.cancel(cancelled)
@@ -77,8 +89,9 @@ defmodule PhoenixKitProjects.Web.EventSliceTest do
       assert ProjectEvents.list_for_project(project.uuid, cancelled: false) == []
       assert [_] = ProjectEvents.list_for_project(project.uuid)
 
-      assert {:ok, back} = ProjectEvents.restore(cancelled)
+      assert {:ok, back} = ProjectEvents.restore(cancelled, actor_uuid: actor)
       refute ProjectEvent.cancelled?(back)
+      assert logged?("projects.event_restored", actor)
       assert [_] = ProjectEvents.list_for_project(project.uuid, cancelled: false)
     end
 
