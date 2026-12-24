@@ -9,7 +9,7 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias PhoenixKitProjects.{Features, Members, Projects}
-  alias PhoenixKitProjects.Web.ProjectShowLive
+  alias PhoenixKitProjects.Web.{AssignmentViewLive, ProjectShowLive}
 
   setup %{conn: conn} do
     PhoenixKitProjects.Extensions.Registry.refresh()
@@ -196,5 +196,21 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
       {:ok, view, _} = live(ctx.conn, "/en/admin/projects#{path}")
       menus!(view, path)
     end
+  end
+
+  test "so are the statuses in the task's window", ctx do
+    session = %{
+      "project_id" => ctx.root.uuid,
+      "id" => ctx.a.uuid,
+      "current_user_uuid" => ctx.admin.uuid,
+      "mode" => "emit",
+      "pubsub_topic" => "phone-test-#{ctx.a.uuid}",
+      "step_intents" => "1"
+    }
+
+    {:ok, view, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
+    items = classes(view, "#view-status-pop-#{ctx.a.uuid} [role=menuitemradio]")
+    assert length(items) > 1
+    assert Enum.all?(items, &("max-sm:min-h-11" in &1))
   end
 end

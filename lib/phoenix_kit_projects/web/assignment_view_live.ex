@@ -1255,7 +1255,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
             }
             phx-value-step={status_step(@assignment, status)}
             phx-value-to={status}
-            class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 disabled:cursor-default disabled:hover:bg-transparent"
+            class="flex items-center max-sm:min-h-11 gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 disabled:cursor-default disabled:hover:bg-transparent"
           >
             <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
             <span class="flex-1 min-w-0">
