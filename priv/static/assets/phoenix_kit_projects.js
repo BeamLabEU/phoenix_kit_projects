@@ -1873,12 +1873,17 @@
     },
     // The document ended above the window's bottom, or something below the
     // root shrank: the page could not scroll that far. Given a window more it
-    // can; what it did not need of that is taken off again.
+    // can; what it did not need of that is taken off again. Inside a frame that
+    // scrolls by itself the window moves nothing, and nothing is added.
     reach: function () {
       var left = this.el.getBoundingClientRect().top - this.top;
       if (left < 1) return;
       this.el.style.minHeight = this.hold + left + window.innerHeight + "px";
       window.scrollBy(0, left);
+      if (this.el.getBoundingClientRect().top - this.top >= left) {
+        this.el.style.minHeight = this.hold + "px";
+        return;
+      }
       var over = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
       this.hold = Math.ceil(this.hold + left + window.innerHeight - over);
       this.el.style.minHeight = this.hold + "px";

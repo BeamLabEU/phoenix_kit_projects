@@ -132,7 +132,7 @@ function page(view) {
     fn();
     hook.updated();
   };
-  return { hook, box, change, resize: loaded.resize, resizers: loaded.resizers };
+  return { hook, box, change, window: loaded.window, resize: loaded.resize, resizers: loaded.resizers };
 }
 
 test("on a phone a shorter tab does not move the strip", () => {
@@ -206,6 +206,16 @@ test("a short view in a window taller than the document does not move the strip"
     assert.equal(page.top(), 148 - 280);
     assert.equal(page.hook.el.style.minHeight, "");
   }
+});
+
+// In a popup the frame scrolls, not the window: the page cannot move it.
+test("a page inside a frame that scrolls is given no blank screen", () => {
+  const { hook, box, change, window } = page({ width: 390 });
+  window.scrollBy = () => {};
+  change(() => { hook.el.dataset.tab = "gantt"; box.top = 148; box.height = 302; });
+  assert.equal(hook.el.style.minHeight, "550px");
+  change(() => {});
+  assert.equal(hook.el.style.minHeight, "550px");
 });
 
 test("a page not scrolled is given no room by a short view", () => {
