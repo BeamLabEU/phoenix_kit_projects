@@ -505,6 +505,111 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
     end
   end
 
+  # Asked at the press, neither of two steps leaves anything to answer; the
+  # second one written does.
+  describe "a question that comes up while the Done is held" do
+    setup do
+      %{
+        told: fn row ->
+          row |> entries() |> Enum.filter(&(&1.action == "projects.assignment_ready"))
+        end
+      }
+    end
+
+    test "two steps held together: the row stays waiting and the page asks", ctx do
+      passing!(ctx.root, false)
+      [a, b] = for n <- ~w(a b), do: step!(ctx.root, n)
+      c = ctx.root |> step!("c", ctx.olga, "waiting") |> after!(a) |> after!(b)
+      view = page(ctx)
+      done(view, a)
+      done(view, b)
+      assert has_element?(view, held(a))
+      assert has_element?(view, held(b))
+
+      write!(a)
+      refute has_element?(view, dialog(ctx.root))
+      write!(b)
+
+      assert Enum.map([a, b, c], &status/1) == ["done", "done", "waiting"]
+      assert ctx.told.(c) == []
+      assert has_element?(view, dialog(ctx.root), "“b” is done. Start what comes next?")
+      refute has_element?(view, dialog(ctx.root), "Its last task is done")
+      refute has_element?(view, "#flash-info", "Next")
+
+      render_submit(view, "next_up_confirm", %{"uuid" => b.uuid})
+      assert status(c) == "todo"
+      assert [_] = ctx.told.(c)
+    end
+
+    test "closed without an answer, it stays waiting", ctx do
+      passing!(ctx.root, false)
+      [a, b] = for n <- ~w(a b), do: step!(ctx.root, n)
+      c = ctx.root |> step!("c", ctx.olga, "waiting") |> after!(a) |> after!(b)
+      view = page(ctx)
+      done(view, a)
+      done(view, b)
+      write!(a)
+      write!(b)
+      render_click(view, "next_up_close", %{})
+      assert status(c) == "waiting"
+      assert ctx.told.(c) == []
+    end
+
+    test "the turn stopped passing meanwhile", ctx do
+      a = step!(ctx.root, "a")
+      c = ctx.root |> step!("c", ctx.olga, "waiting") |> after!(a)
+      view = page(ctx)
+      done(view, a)
+      passing!(Projects.get_project(ctx.root.uuid), false)
+      write!(a)
+
+      assert {status(a), status(c), ctx.told.(c)} == {"done", "waiting", []}
+      assert has_element?(view, dialog(ctx.root), "c")
+    end
+
+    test "with the page gone it stays waiting", ctx do
+      a = step!(ctx.root, "a")
+      c = ctx.root |> step!("c", ctx.olga, "waiting") |> after!(a)
+      view = page(ctx)
+      done(view, a)
+      GenServer.stop(view.pid)
+      passing!(Projects.get_project(ctx.root.uuid), false)
+      write!(a)
+
+      assert {status(a), status(c), ctx.told.(c)} == {"done", "waiting", []}
+    end
+
+    test "a step of a block open on the page above", ctx do
+      {block, link} = subproject!(ctx.root, "A")
+      [a, b] = for n <- ~w(a b), do: step!(block, n)
+      c = block |> step!("c", ctx.olga, "waiting") |> after!(a)
+      view = page(ctx)
+      render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
+      done(view, a)
+      passing!(Projects.get_project(ctx.root.uuid), false)
+      write!(a)
+
+      assert Enum.map([a, b, c], &status/1) == ["done", "todo", "waiting"]
+      assert has_element?(view, "#{dialog(ctx.root)} #next-up-task-#{c.uuid}")
+      render_submit(view, "next_up_confirm", %{"uuid" => a.uuid})
+      assert status(c) == "todo"
+    end
+
+    test "where the turn passes, two steps held together let it go once", ctx do
+      [a, b] = for n <- ~w(a b), do: step!(ctx.root, n)
+      c = ctx.root |> step!("c", ctx.olga, "waiting") |> after!(a) |> after!(b)
+      view = page(ctx)
+      done(view, a)
+      done(view, b)
+      write!(a)
+      assert status(c) == "waiting"
+      write!(b)
+      assert status(c) == "todo"
+      assert [_] = ctx.told.(c)
+      refute has_element?(view, dialog(ctx.root))
+    end
+  end
+
   test "what it writes and whom it tells is what the untouched dialog does", ctx do
     written = fn quick? ->
       root = %{"start_mode" => "immediate"} |> fixture_project() |> passing!() |> quick!(quick?)

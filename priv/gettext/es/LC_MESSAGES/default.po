@@ -11926,3 +11926,8 @@ msgstr "Mis pasos"
 #, elixir-autogen, elixir-format
 msgid "Waiting: %{count}"
 msgstr "En espera: %{count}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "It is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "Está hecha, así que estas tareas pueden empezar: se avisa a las personas de abajo al confirmar, con tu comentario. Si cancelas, quedan como están."

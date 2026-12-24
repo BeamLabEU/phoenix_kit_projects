@@ -2013,10 +2013,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # anything: whatever the Done lets go goes on at once.
   defp close_held(socket, a, held) do
     opens = Handoffs.opens(a.project_uuid, a.uuid)
+    asked = left_to_answer(socket, a, opens)
 
     {{result, finished}, let_go} =
       Handoffs.holding_blocks(fn ->
-        Projects.collect_finished_subprojects(fn -> confirm_held(socket, a, held) end)
+        Projects.collect_finished_subprojects(fn -> confirm_held(socket, a, held, asked) end)
       end)
 
     Handoffs.enter(let_go)
@@ -2028,7 +2029,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            next: now_open(opens),
            said: said,
            # Only where a person has to answer; the page asks, if it is there.
-           finished: Enum.reject(finished, &Handoffs.passes?(&1.project_uuid))
+           finished:
+             asked_of_page(a, asked) ++ Enum.reject(finished, &Handoffs.passes?(&1.project_uuid))
          }}
 
       {:error, _socket, :stale} ->
@@ -2041,8 +2043,40 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
-  defp confirm_held(socket, a, held) do
-    next_up = next_up_for(socket, a, %{"uuid" => a.uuid, "force" => held.force})
+  # Nothing was left to answer at the press (`holds_done?/2`), but another held
+  # Done or a switch may have changed that since: the waiting rows only a person
+  # lets go, in the step's own project. What lies further up is in `finished`.
+  defp left_to_answer(socket, a, [%{rows: rows} | _further]) do
+    if Handoffs.passes?(a.project_uuid) do
+      :none
+    else
+      scope = socket.assigns.phoenix_kit_current_scope
+      project = next_up_project(socket, a.project_uuid)
+
+      for %{status: "waiting"} = row <- rows,
+          may_release_next_up?(scope, project, Projects.get_assignment(row.uuid)),
+          do: row.uuid
+    end
+  end
+
+  defp asked_of_page(_a, none) when none in [:none, []], do: []
+
+  defp asked_of_page(a, rows),
+    do: [%{link_uuid: a.uuid, project_uuid: a.project_uuid, row_uuids: rows}]
+
+  # Rows left to a person are kept waiting, as "Keep idle" in the dialog does.
+  defp keep_waiting(next_up, _socket, :none), do: next_up
+
+  defp keep_waiting(next_up, socket, _asked) do
+    waiting = for %{status: "waiting"} = row <- next_up_rows_from(socket, next_up), do: row.uuid
+    %{next_up | idle: waiting}
+  end
+
+  defp confirm_held(socket, a, held, asked) do
+    next_up =
+      socket
+      |> next_up_for(a, %{"uuid" => a.uuid, "force" => held.force})
+      |> keep_waiting(socket, asked)
 
     with {:ok, socket, _released} <- confirm_next_up(socket, a, next_up, nil) do
       {socket, _} = after_done(socket, a, next_up)
@@ -10439,6 +10473,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             <%= cond do %>
               <% @next_up.mode == :release -> %>
                 {gettext("The people below are told it is their turn when you confirm — take off anyone who should not be notified, add anyone who should (they are assigned to it too). A comment goes along with the notification.")}
+              <% @next_up.mode == :subproject and not @next_up.subproject? -> %>
+                {gettext("It is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are.")}
               <% @next_up.mode == :subproject -> %>
                 {gettext("Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are.")}
               <% true -> %>

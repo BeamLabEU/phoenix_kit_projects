@@ -11926,3 +11926,8 @@ msgstr "Minu sammud"
 #, elixir-autogen, elixir-format
 msgid "Waiting: %{count}"
 msgstr "Ootel: %{count}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "It is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "See on tehtud, seega saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga. Tühista ja kõik jääb nii, nagu on."
