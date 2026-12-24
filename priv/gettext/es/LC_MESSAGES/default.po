@@ -11955,3 +11955,8 @@ msgstr "%{value} días laborables"
 #, elixir-autogen, elixir-format
 msgid "All tasks of “%{block}” are done."
 msgstr "Todas las tareas de «%{block}» están completadas."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Depends on: %{task}"
+msgstr "Depende de: %{task}"

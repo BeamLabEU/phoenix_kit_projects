@@ -1260,13 +1260,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
             <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
             <span class="flex-1 min-w-0">
               {AssignmentStatusBadge.label(status, Assignment.subproject?(@assignment))}
-              <span
-                :if={hint}
-                id={"view-status-hint-#{@assignment.uuid}-#{status}"}
-                class="block text-xs text-warning whitespace-normal"
-              >
-                {hint.text}
-              </span>
+              <.step_waits :if={hint} id={"view-status-hint-#{@assignment.uuid}-#{status}"} text={hint.text} />
             </span>
           </button>
         </li>

@@ -11952,3 +11952,8 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "All tasks of “%{block}” are done."
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Depends on: %{task}"
+msgstr ""

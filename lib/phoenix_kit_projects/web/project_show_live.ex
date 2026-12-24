@@ -456,6 +456,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               # The rows' conditions (`load_checks/4`) and the rows whose list is open.
               floor_moves: true,
               locked_blocks: %{},
+              strict_projects: MapSet.new(),
               held_done: MapSet.new(),
               held_rows: [],
               held_watch: nil,
@@ -602,6 +603,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> load_gate_hints()
     |> load_open_checks()
     |> load_floor_moves()
+    |> load_strict()
     |> load_locked_blocks()
     |> load_quick_done()
     |> load_ledger()
@@ -718,6 +720,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       rights: :all,
       assignee_only: false,
       locked_blocks: %{},
+      strict_projects: MapSet.new(),
       held_done: MapSet.new(),
       held_rows: [],
       held_watch: nil,
@@ -1262,6 +1265,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> load_open_checks()
     |> load_floor_moves()
     |> load_block_right()
+    |> load_strict()
     |> load_locked_blocks()
     |> load_quick_done()
     |> assign_pending_reviews(project_uuid)
@@ -3514,6 +3518,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # The viewer's held Dones and the projects `quick_done` acts on (`load_quick_done/1`).
   attr(:held_done, :any, default: MapSet.new())
   attr(:quick, :any, default: MapSet.new())
+  # The strict order acts on its project: its status says what it waits for.
+  attr(:strict?, :boolean, default: false)
 
   defp task_body(assigns) do
     assigns =
@@ -3693,6 +3699,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                   data-trace-stop={gettext("Stop tracing")}
                   icon="hero-share"
                   label={gettext("Trace connections")}
+                />
+                <.dependency_menu_items
+                  :if={@strict? and @fx.dependencies}
+                  task={@a}
+                  deps={Map.get(@deps_by_assignment, @a.uuid, [])}
+                  can_edit={@may_edit?}
                 />
                 <.table_row_menu_button
                   :if={@fx.ledger and not @is_template and @may_log?}
@@ -3992,7 +4004,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <%!-- What it depends on, one chip each (× removes the link);
                hovering / tracing shows the rest of the chain (`PkpLinks`). --%>
           <% deps = Map.get(@deps_by_assignment, @a.uuid, []) %>
-          <div :if={@fx.dependencies and deps != []} class="flex flex-wrap gap-1 mt-1">
+          <div :if={@fx.dependencies and deps != [] and not @strict?} class="flex flex-wrap gap-1 mt-1">
             <%= for dep <- deps do %>
               <span class={[
                 "badge badge-outline badge-sm gap-1 max-w-full h-auto min-h-5 whitespace-normal",
@@ -4159,11 +4171,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # left is refused as the menu's pick is.
   defp row_action(assigns) do
     step = unless assigns.is_template, do: next_step(assigns.a, assigns.fx)
+    hint = step && assigns.hints[step]
+    moves? = MapSet.member?(assigns.movable, assigns.a.uuid)
 
     assigns =
       assign(assigns,
-        step: MapSet.member?(assigns.movable, assigns.a.uuid) && step,
-        hint: step && assigns.hints[step]
+        step: moves? && step,
+        # Who may not move it reads what it waits for all the same; what is
+        # left to tick is for who may.
+        hint:
+          if(moves? or (hint && hint.order && not Assignment.subproject?(assigns.a)), do: hint)
       )
 
     ~H"""
@@ -4193,14 +4210,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         class="max-sm:min-h-11 max-sm:px-4"
         hints={@hints}
       />
-      <span
-        :if={@hint}
-        id={"row-step-hint-#{@a.uuid}"}
-        class="order-last basis-full text-xs text-warning [overflow-wrap:anywhere]"
-      >
-        {@hint.text}
-      </span>
     <% end %>
+    <.step_waits
+      :if={@hint}
+      id={"row-step-hint-#{@a.uuid}"}
+      text={@hint.text}
+      class="order-last basis-full"
+    />
     """
   end
 
@@ -4674,6 +4690,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     assign(socket, floor_moves: offer?(rights, project.uuid, :update_status))
   end
 
+  # The projects on the page whose steps go one after another: the strict
+  # order acts on them, set there or above. A template has no order to follow.
+  defp load_strict(%{assigns: %{project: %{is_template: true}}} = socket),
+    do: assign(socket, strict_projects: MapSet.new())
+
+  defp load_strict(socket) do
+    on =
+      for {uuid, true} <- socket |> shown_projects() |> Map.keys() |> Order.enabled_map(),
+          do: uuid
+
+    assign(socket, strict_projects: MapSet.new(on))
+  end
+
   # The block rows on the page that read "can be started" while the strict
   # order holds them: `%{uuid => %{reasons, caption}}`. Display only; the
   # stored status is not touched. The caption names what a viewer may open,
@@ -4689,10 +4718,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       |> Enum.filter(&(Assignment.subproject?(&1) and &1.status == "todo"))
       |> Enum.group_by(& &1.project_uuid)
 
-    strict = Order.enabled_map(Map.keys(groups))
+    strict = socket.assigns.strict_projects
 
     locked =
-      for {project_uuid, rows} <- groups, strict[project_uuid], reduce: %{} do
+      for {project_uuid, rows} <- groups, MapSet.member?(strict, project_uuid), reduce: %{} do
         acc ->
           ctx = %{project_uuid: project_uuid, order: Order.load(project_uuid)}
           Map.merge(acc, Order.blockers(rows, ctx))
@@ -4730,14 +4759,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp block_waits(assigns) do
     ~H"""
-    <span
+    <.step_waits
       :if={@held}
       id={"block-waits-#{@uuid}"}
-      class="inline-flex max-w-full items-start gap-1 text-warning max-sm:basis-full"
-    >
-      <.icon name="hero-lock-closed" class="w-3.5 h-3.5 shrink-0 mt-px" />
-      <span class="min-w-0 [overflow-wrap:anywhere]">{@held.caption}</span>
-    </span>
+      text={@held.caption}
+      class="max-sm:basis-full"
+    />
     """
   end
 
@@ -5183,6 +5210,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:task, :map, required: true)
   attr(:depends_on, :map, default: nil)
   attr(:depends_on_uuid, :string, required: true)
+  attr(:class, :string, default: "hover:text-error")
 
   defp dependency_remove_button(assigns) do
     lang = L10n.current_content_lang()
@@ -5209,12 +5237,44 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           ),
         confirm: gettext("Remove dependency")
       )}
-      class="hover:text-error"
+      class={@class}
       title={gettext("Remove this dependency")}
       aria-label={gettext("Remove this dependency")}
     >
       <.icon name="hero-x-mark" class="w-3 h-3" />
     </button>
+    """
+  end
+
+  attr(:task, :map, required: true)
+  attr(:deps, :list, required: true)
+  attr(:can_edit, :boolean, required: true)
+
+  # What the row depends on, in its menu: where the steps go one after another
+  # the row says what it waits for, and a chip beside it said the same twice.
+  defp dependency_menu_items(assigns) do
+    ~H"""
+    <li
+      :for={dep <- @deps}
+      role="none"
+      data-menu-dependency={dep.depends_on_uuid}
+      class="flex items-center gap-2 pl-3 pr-1 py-1 text-sm max-w-xs"
+    >
+      <.icon
+        name={if(match?(%{depends_on: %{status: "done"}}, dep), do: "hero-check-circle", else: "hero-arrow-right-circle")}
+        class="w-4 h-4 shrink-0 opacity-70"
+      />
+      <span class="flex-1 min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+        {gettext("Depends on: %{task}", task: Assignment.label(dep.depends_on, L10n.current_content_lang()))}
+      </span>
+      <.dependency_remove_button
+        :if={@can_edit}
+        task={@task}
+        depends_on={dep.depends_on}
+        depends_on_uuid={dep.depends_on_uuid}
+        class="btn btn-ghost btn-xs btn-square shrink-0 hover:text-error max-sm:min-h-11 max-sm:min-w-11"
+      />
+    </li>
     """
   end
 
@@ -9343,6 +9403,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                               icon="hero-pencil"
                               label={gettext("Edit")}
                             />
+                            <.dependency_menu_items
+                              :if={MapSet.member?(@strict_projects, a.project_uuid)}
+                              task={a}
+                              deps={Map.get(@deps_by_assignment, a.uuid, [])}
+                              can_edit={offer?(@rights, a.project_uuid, :edit_tasks)}
+                            />
                             <%!-- Out as its own project, or under another one —
                                  keeps it + its tasks, and offers what it takes
                                  along (`Components.MoveProject`). --%>
@@ -9459,7 +9525,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
                       <%!-- This sub-project's own dependencies (on siblings) --%>
                       <% sp_deps = Map.get(@deps_by_assignment, a.uuid, []) %>
-                      <div :if={sp_deps != []} class="flex flex-wrap gap-1 mt-1">
+                      <div :if={sp_deps != [] and not MapSet.member?(@strict_projects, a.project_uuid)} class="flex flex-wrap gap-1 mt-1">
                         <%= for dep <- sp_deps do %>
                           <span class="badge badge-outline badge-sm gap-1 max-w-full h-auto min-h-5 whitespace-normal">
                             <.icon name="hero-arrow-right-circle" class="w-3 h-3" />
@@ -9560,6 +9626,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                       ck_open={@checks_open}
                                       held_done={@held_done}
                                       quick={@quick_projects}
+                                      strict?={MapSet.member?(@strict_projects, ct.project_uuid)}
                                     />
                                   </div>
                                 </div>
@@ -9611,6 +9678,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                       floor_moves={@floor_moves}
                       held_done={@held_done}
                       quick={@quick_projects}
+                      strict?={MapSet.member?(@strict_projects, a.project_uuid)}
                     />
                   <% end %>
                 </div>
@@ -9882,7 +9950,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           >
                             {AssignmentStatusBadge.action_label(:start)}
                           </button>
-                          <.gate_caption :if={start_hint} id={"board-start-hint-#{a.uuid}"} text={start_hint.text} />
+                          <.step_waits :if={start_hint} id={"board-start-hint-#{a.uuid}"} text={start_hint.text} class="basis-full" />
                         <% a.status in ["todo", "in_progress"] -> %>
                           <% done_hint = gate_row(@gate_hints, a)["done"] %>
                           <button
@@ -9898,7 +9966,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           >
                             <.icon name="hero-check" class="w-3.5 h-3.5" />
                           </button>
-                          <.gate_caption :if={done_hint} id={"board-done-hint-#{a.uuid}"} text={done_hint.text} />
+                          <.step_waits :if={done_hint} id={"board-done-hint-#{a.uuid}"} text={done_hint.text} class="basis-full" />
                         <% a.status == "done" -> %>
                           <button phx-click="ask_reopen" phx-value-uuid={a.uuid} class="btn btn-ghost btn-xs">
                             {AssignmentStatusBadge.action_label(:reopen)}
@@ -10532,31 +10600,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
         <span class="flex-1 min-w-0">
           {AssignmentStatusBadge.label(status, Assignment.subproject?(@a))}
-          <span
-            :if={hint}
-            id={"#{@id_prefix}-hint-#{@a.uuid}-#{status}"}
-            class="block text-xs text-warning whitespace-normal"
-          >
-            {hint.text}
-          </span>
+          <.step_waits :if={hint} id={"#{@id_prefix}-hint-#{@a.uuid}-#{status}"} text={hint.text} />
         </span>
         <.icon :if={status == @shown} name="hero-check" class="w-4 h-4 text-primary" />
       </button>
     </li>
-    """
-  end
-
-  attr(:id, :string, required: true)
-  attr(:text, :string, required: true)
-
-  # Why a step is held back, as text under its button: a phone has no hover for
-  # a title. The button may be on all the same (what holds it is in another
-  # project, `Web.GateHints`); the caption stays.
-  defp gate_caption(assigns) do
-    ~H"""
-    <span id={@id} class="basis-full text-right text-xs text-warning [overflow-wrap:anywhere]">
-      {@text}
-    </span>
     """
   end
 

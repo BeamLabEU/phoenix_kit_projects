@@ -12020,3 +12020,8 @@ msgstr "%{value} рабочего дня"
 #, elixir-autogen, elixir-format
 msgid "All tasks of “%{block}” are done."
 msgstr "Все задачи блока «%{block}» выполнены."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Depends on: %{task}"
+msgstr "Зависит от: %{task}"

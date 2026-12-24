@@ -31,6 +31,8 @@ defmodule PhoenixKitProjects.Web.Components do
       import PhoenixKitProjects.Web.Components.QuickAddComposer
       import PhoenixKitProjects.Web.Components.ApiTokenModal
       import PhoenixKitProjects.Web.Components.RefChip
+      # What holds a step back, under its status.
+      import PhoenixKitProjects.Web.Components.StepWaits
       # A task's conditions: the row's counter, the two ticked lists, the form's section.
       import PhoenixKitProjects.Web.Components.CheckList,
         only: [check_counter: 1, check_blocks: 1, checks_editor: 1, checks_forms: 1]
