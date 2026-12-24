@@ -119,11 +119,11 @@ defmodule PhoenixKitProjects.Web.InsertBlockLiveTest do
       {:ok, view, _} = show(ctx.conn, archived)
       refute has_element?(view, "#insert-block-button")
 
-      # A forged event gets the refusal, in the window it opens.
+      # A forged event is refused, saying the project is archived.
       tpl = template!("Into the archive")
       render_click(view, "insert_block_open", %{})
-      render_click(view, "insert_block", %{"template" => tpl.uuid})
-      assert has_element?(view, "#insert-block-error")
+      html = render_click(view, "insert_block", %{"template" => tpl.uuid})
+      assert html =~ "This project is archived. Restore it to change its tasks."
       assert children(archived) == []
     end
 

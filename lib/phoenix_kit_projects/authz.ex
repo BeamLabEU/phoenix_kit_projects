@@ -98,6 +98,11 @@ defmodule PhoenixKitProjects.Authz do
     :delete_project
   ]
 
+  # What changes a project's tasks: refused to everyone while it is
+  # archived. Reading, commenting, time, files and the container actions
+  # (restoring among them) stay.
+  @work_actions ~w(create_tasks edit_tasks delete_tasks assign_tasks update_status set_health)a
+
   @doc "Project roles, strongest first."
   @spec roles() :: [atom()]
   def roles, do: @roles
@@ -116,6 +121,9 @@ defmodule PhoenixKitProjects.Authz do
 
   Fail-closed: nil subject, unknown project, or an unrecognized action for
   a non-admin subject all resolve false.
+
+  An archived project's tasks are read-only (`archived_read_only?/2`):
+  that comes before the admin override.
   """
   @spec can?(term(), map() | binary() | nil, atom(), map() | nil, keyword()) :: boolean()
   def can?(subject, project, action, record \\ nil, opts \\ [])
@@ -127,7 +135,7 @@ defmodule PhoenixKitProjects.Authz do
 
     case context do
       :admin ->
-        not is_nil(project) and
+        not is_nil(project) and not archived_read_only?(project, action) and
           (admin_override?(subject) or member_can?(subject, project, action, record))
 
       # The portal (future) never honors the admin override; until its
@@ -147,11 +155,35 @@ defmodule PhoenixKitProjects.Authz do
   @doc """
   Whether a control for `action` is drawn on a page of `project`: always
   where the `assignee_access` flag does not act (the event refuses as it
-  ever did), else `can?/3`.
+  ever did) and the project is not archived, else `can?/3`.
   """
   @spec offers?(term(), map(), atom()) :: boolean()
   def offers?(subject, project, action),
-    do: assignee_access_state(project) == :off or can?(subject, project, action)
+    do:
+      (not archived?(project) and assignee_access_state(project) == :off) or
+        can?(subject, project, action)
+
+  @doc """
+  Whether `action` is refused because `project` is archived. Only the
+  project's own mark counts, never a parent's. A struct answers by its own
+  `archived_at`, a uuid is read.
+  """
+  @spec archived_read_only?(map() | binary() | nil, atom()) :: boolean()
+  def archived_read_only?(project, action) when action in @work_actions, do: archived?(project)
+  def archived_read_only?(_project, _action), do: false
+
+  defp archived?(%{archived_at: %DateTime{}}), do: true
+
+  # A failed read refuses: this stands before a write.
+  defp archived?(uuid) when is_binary(uuid) do
+    archived?(PhoenixKitProjects.Projects.get_project(uuid))
+  rescue
+    _ -> true
+  catch
+    :exit, _ -> true
+  end
+
+  defp archived?(_), do: false
 
   @admin_all_key "projects.admin_all"
 
@@ -516,6 +548,9 @@ defmodule PhoenixKitProjects.Authz do
 
   def can_each(subject, project, action, rows) when is_atom(action) and is_list(rows) do
     cond do
+      archived_read_only?(project, action) ->
+        MapSet.new()
+
       can?(subject, project, action) ->
         MapSet.new(rows, & &1.uuid)
 
@@ -540,8 +575,12 @@ defmodule PhoenixKitProjects.Authz do
   @spec assignee_may?(term(), map() | binary() | nil, atom(), map() | nil) :: boolean()
   def assignee_may?(subject, project, action, record) when is_atom(action) do
     case subject_user_uuid(subject) do
-      nil -> false
-      user_uuid -> assignee_grant?(user_uuid, project, action, record)
+      nil ->
+        false
+
+      user_uuid ->
+        not archived_read_only?(project, action) and
+          assignee_grant?(user_uuid, project, action, record)
     end
   end
 
@@ -557,6 +596,7 @@ defmodule PhoenixKitProjects.Authz do
   @spec assignee_each(term(), map() | nil, atom(), [map()]) :: MapSet.t(binary())
   def assignee_each(subject, project, action, rows) do
     with true <- action in AssigneeAccess.task_actions(),
+         false <- archived_read_only?(project, action),
          user_uuid when is_binary(user_uuid) <- subject_user_uuid(subject) do
       AssigneeAccess.tasks_among(user_uuid, project, rows)
     else

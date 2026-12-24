@@ -299,7 +299,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   # A bar's "Edit" is drawn only where the viewer may edit that task's
   # project and this one.
   defp offered_actions(events, scope, project) do
-    if Authz.assignee_access_state(project) == :off do
+    if Authz.assignee_access_state(project) == :off and is_nil(project.archived_at) do
       events
     else
       editable = editable_projects(events, scope, project)

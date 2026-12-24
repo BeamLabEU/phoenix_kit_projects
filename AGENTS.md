@@ -694,7 +694,11 @@ orthogonal to "may this caller use it"). Roles are ordered
 `:comment`, `:upload_files`, `:manage_members`, `:manage_modules`,
 `:edit_settings`, `:set_health`, `:archive_project`, `:delete_project`, plus
 whatever an extension declares in `permission_actions`. Unknown actions resolve
-fail-closed for non-admin callers. `opts[:context]` is `:admin` (default) or
+fail-closed for non-admin callers. An archived project's tasks are read-only:
+`:create_tasks`, `:edit_tasks`, `:delete_tasks`, `:assign_tasks`,
+`:update_status` and `:set_health` are false for everyone, the admin override
+included, on the project's own `archived_at` only (`archived_read_only?/2`;
+context functions and `can_role?/3` do not ask it). `opts[:context]` is `:admin` (default) or
 `:public`; the admin override does NOT apply under `:public` — a site admin
 browsing the public portal is a visitor.
 

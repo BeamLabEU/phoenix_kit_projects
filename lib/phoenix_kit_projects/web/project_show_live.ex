@@ -4116,7 +4116,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                     archive_project manage_members update_status log_time)a
 
   # What the page may draw for this viewer, by project uuid: everything where
-  # the flag does not act, else `Authz.can?/3` asked action by action. A
+  # the flag does not act and nothing shown is archived, else
+  # `Authz.can?/3` asked action by action. A
   # block's rows need the page's right and the block's own, as their events
   # do. A block not open has only what its row's menu asks of it.
   # `assignee_only`: here through their own tasks and nothing else.
@@ -4124,12 +4125,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     %{project: project, assignments: assignments} = socket.assigns
     scope = socket.assigns[:phoenix_kit_current_scope]
 
-    if Authz.assignee_access_state(project) == :off do
+    shown = shown_projects(socket)
+    blocks = for %{child_project: %Project{} = c} <- assignments, into: %{}, do: {c.uuid, c}
+
+    if Authz.assignee_access_state(project) == :off and
+         Enum.all?([project | Map.values(blocks)], &is_nil(&1.archived_at)) do
       assign(socket, rights: :all, assignee_only: false)
     else
       page = granted(scope, project, @drawn_actions)
-      shown = shown_projects(socket)
-      blocks = for %{child_project: %Project{} = c} <- assignments, into: %{}, do: {c.uuid, c}
 
       rights =
         Map.new(Map.merge(blocks, shown), fn
@@ -4143,7 +4146,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
       assign(socket,
         rights: rights,
-        assignee_only: :update_status not in page and is_nil(Authz.effective_role(project, scope))
+        # An archived page grants a site admin no move either.
+        assignee_only:
+          :update_status not in page and not Authz.admin_all?(scope) and
+            is_nil(Authz.effective_role(project, scope))
       )
     end
   end
@@ -4185,6 +4191,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     do: assign(socket, insert_block: %{window | error: message})
 
   defp put_block_error(socket, message), do: put_flash(socket, :error, message)
+
+  defp block_refusal(socket) do
+    if Authz.archived_read_only?(socket.assigns.project, :create_tasks),
+      do: archived_refusal(),
+      else: gettext("You don't have permission to do that here.")
+  end
 
   # The project the block goes into — the page's own, read afresh, never
   # one a client names — when the viewer may insert into it now.
@@ -4662,16 +4674,29 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
-  # Someone who moves only their own tasks is told that, not just "no".
+  # Why, where there is more to say than "no": the project is archived, or
+  # the viewer moves only their own tasks.
   defp refusal_for(action, event, params, socket) do
     uuid = record_param(event, params)
+    row = if is_binary(uuid), do: scoped_assignment(socket, uuid)
 
-    if action == :update_status and task_event?(event) and is_binary(uuid) and
-         socket.assigns[:floor_moves] == false and
-         match?(%Assignment{child_project_uuid: nil}, scoped_assignment(socket, uuid)),
-       do: gettext("Only the people on this task can move it."),
-       else: gettext("You don't have permission to do that here.")
+    cond do
+      Authz.archived_read_only?(socket.assigns.project, action) or
+          (row && Authz.archived_read_only?(record_project(socket, row), action)) ->
+        archived_refusal()
+
+      action == :update_status and task_event?(event) and
+        socket.assigns[:floor_moves] == false and
+          match?(%Assignment{child_project_uuid: nil}, row) ->
+        gettext("Only the people on this task can move it.")
+
+      true ->
+        gettext("You don't have permission to do that here.")
+    end
   end
+
+  defp archived_refusal,
+    do: gettext("This project is archived. Restore it to change its tasks.")
 
   # A step the person took here. When it finished a sub-project by itself
   # (its last task done, `subproject_auto`), what that unlocks is offered
@@ -5784,7 +5809,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          assign(socket, insert_block: %{items: InsertBlock.candidates(target), error: nil})}
 
       nil ->
-        {:noreply, put_block_error(socket, gettext("You don't have permission to do that here."))}
+        {:noreply, put_block_error(socket, block_refusal(socket))}
     end
   end
 
@@ -5807,7 +5832,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         end
 
       nil ->
-        {:noreply, put_block_error(socket, gettext("You don't have permission to do that here."))}
+        {:noreply, put_block_error(socket, block_refusal(socket))}
     end
   end
 
@@ -5943,8 +5968,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           {:noreply, put_flash(socket, :error, gettext("Could not update the health."))}
       end
     else
-      {:noreply,
-       put_flash(socket, :error, gettext("You don't have permission to set the health."))}
+      message =
+        if Authz.archived_read_only?(socket.assigns.project, :set_health),
+          do: archived_refusal(),
+          else: gettext("You don't have permission to set the health.")
+
+      {:noreply, put_flash(socket, :error, message)}
     end
   end
 

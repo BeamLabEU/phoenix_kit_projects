@@ -11801,3 +11801,8 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "The next step opens by itself"
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "This project is archived. Restore it to change its tasks."
+msgstr ""
