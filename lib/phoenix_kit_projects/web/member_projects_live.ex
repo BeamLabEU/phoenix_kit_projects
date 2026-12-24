@@ -491,8 +491,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
       role={if @kind == :error, do: "alert", else: "status"}
     >
       <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <span :if={@title} class="block font-medium">{@title}</span>
-        {@text}
+        <span :if={@title}><strong>{@title}</strong> — </span>{@text}
       </span>
       <button
         type="button"

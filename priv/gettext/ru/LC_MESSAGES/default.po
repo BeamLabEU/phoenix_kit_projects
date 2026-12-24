@@ -2186,6 +2186,7 @@ msgstr "Непрозрачность"
 #: lib/phoenix_kit_projects/web/project_events_live.ex:666
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7600
 #, elixir-autogen, elixir-format
+msgctxt "button"
 msgid "Open"
 msgstr "Открыть"
 
@@ -12014,3 +12015,8 @@ msgstr[2] "%{count} рабочих дней"
 msgctxt "fractional amount"
 msgid "%{value} working days"
 msgstr "%{value} рабочего дня"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "All tasks of “%{block}” are done."
+msgstr "Все задачи блока «%{block}» выполнены."

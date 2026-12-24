@@ -2172,8 +2172,9 @@ msgstr "Läbipaistmatus"
 #: lib/phoenix_kit_projects/web/project_events_live.ex:666
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7600
 #, elixir-autogen, elixir-format
+msgctxt "button"
 msgid "Open"
-msgstr "Avatud"
+msgstr "Ava"
 
 #: lib/phoenix_kit_projects/web/project_gantt_live.ex:456
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7613
@@ -11949,3 +11950,8 @@ msgstr[1] "%{count} tööpäeva"
 msgctxt "fractional amount"
 msgid "%{value} working days"
 msgstr "%{value} tööpäeva"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "All tasks of “%{block}” are done."
+msgstr "Kõik ploki „%{block}“ ülesanded on tehtud."

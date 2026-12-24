@@ -217,6 +217,10 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
 
       assert has_element?(lv, "[data-view-status]", "Waiting")
       refute has_element?(lv, "[data-view-status]", "Can be started")
+      # Edit takes its own room beside the status: laid over the corner, it
+      # was covered by a status as long as this one.
+      assert has_element?(lv, "[data-view-status] button[phx-click='edit']")
+      refute has_element?(lv, "button.absolute[phx-click='edit']")
     end
 
     test "does not include one that only has a held subtask", ctx do

@@ -46,6 +46,12 @@ defmodule PhoenixKitProjects.Web.MyProjectsHeldDoneTest do
     view
   end
 
+  # The project's page inside the popup host of an open project.
+  defp inside(view, project) do
+    host = find_live_child(view, "member-project-host-#{project.uuid}")
+    host |> live_children() |> List.first()
+  end
+
   # As the project page holds it.
   defp press!(ctx, row) do
     {:ok, view, _} =
@@ -111,6 +117,43 @@ defmodule PhoenixKitProjects.Web.MyProjectsHeldDoneTest do
     assert has_element?(view, row(next), "Can be started")
     view |> element("#my-steps-said-close") |> render_click()
     refute has_element?(view, "#my-steps-said")
+  end
+
+  test "the step's name stands apart from what is said of it", ctx do
+    press!(ctx, ctx.a)
+    view = list(ctx)
+    {:ok, _} = QuickDone.write_now(ctx.a.uuid)
+
+    assert has_element?(view, "#my-steps-said strong", "Cut boards")
+    text = view |> element("#my-steps-said") |> render() |> LazyHTML.from_fragment()
+    assert text |> LazyHTML.text() |> String.replace(~r/\s+/, " ") =~ "Cut boards — "
+  end
+
+  test "the last step of a block, pressed where the block's own page is open", ctx do
+    {block, _} = subproject!(ctx.root, "Contract")
+    row = mine!(block, "Sign", ctx.person)
+    view = list(ctx, "?open=#{block.uuid}")
+
+    inside = inside(view, block)
+
+    render_click(inside, "complete", %{"uuid" => row.uuid})
+    {:ok, {:done, _}} = QuickDone.write_now(row.uuid)
+
+    html = render(inside)
+    name = Projects.get_project(block.uuid).name
+    assert html =~ "All tasks of “#{name}” are done."
+    refute html =~ "project completed"
+    refute Projects.get_project(ctx.root.uuid).completed_at
+  end
+
+  test "the last step of the whole project says the project is completed", ctx do
+    view = list(ctx, "?open=#{ctx.root.uuid}")
+
+    inside = inside(view, ctx.root)
+
+    render_click(inside, "complete", %{"uuid" => ctx.a.uuid})
+    {:ok, {:done, _}} = QuickDone.write_now(ctx.a.uuid)
+    assert render(inside) =~ "All tasks done — project completed!"
   end
 
   test "a refusal stays until it is closed, whatever else happens", ctx do

@@ -891,20 +891,18 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
              out, never "None". --%>
         <aside class="relative @2xl:col-start-2 @2xl:row-start-1">
           <%!-- Edit, at the corner of the facts it edits (the boss,
-               2026-11-02: not beside the name, not a row of its own). --%>
-          <button
-            :if={@can_edit?}
-            type="button"
-            phx-click="edit"
-            class="btn btn-ghost btn-xs gap-1 absolute top-2 right-2 @2xl:top-0 @2xl:right-0"
-          >
-            <.icon name="hero-pencil-square" class="w-3.5 h-3.5" /> {gettext("Edit")}
-          </button>
+               2026-11-02: not beside the name, not a row of its own): at the
+               end of the status line, under it where the two do not fit. A
+               template's task has no status, there it lies over the corner. --%>
+          <.edit_button
+            :if={@can_edit? and @project.is_template}
+            class="absolute top-2 right-2 @2xl:top-0 @2xl:right-0"
+          />
           <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm rounded-box border border-base-200 p-3 @2xl:border-0 @2xl:p-0">
             <%!-- The status as a row of the details, a press away from the
                  others (the boss, 2026-11-02); no "Mark done" button. --%>
             <dt :if={not @project.is_template} class="text-base-content/60">{gettext("Status")}</dt>
-            <dd :if={not @project.is_template} data-view-status class="flex flex-wrap items-center gap-2 min-w-0 pr-16">
+            <dd :if={not @project.is_template} data-view-status class="flex flex-wrap items-center gap-2 min-w-0">
               <.view_status
                 shown={@shown_status}
                 assignment={@assignment}
@@ -912,6 +910,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
                 can_step?={@can_step? and @step_intents?}
                 hints={@gate_hints}
               />
+              <.edit_button :if={@can_edit?} class="ml-auto" />
               <span
                 :if={@assignment.status == "in_progress" and Enum.any?(@waits_on, &(&1.status != "done"))}
                 class="badge badge-warning badge-sm gap-1"
@@ -1189,6 +1188,16 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         </main>
       </div>
     </div>
+    """
+  end
+
+  attr(:class, :string, required: true)
+
+  defp edit_button(assigns) do
+    ~H"""
+    <button type="button" phx-click="edit" class={["btn btn-ghost btn-xs gap-1 shrink-0", @class]}>
+      <.icon name="hero-pencil-square" class="w-3.5 h-3.5" /> {gettext("Edit")}
+    </button>
     """
   end
 

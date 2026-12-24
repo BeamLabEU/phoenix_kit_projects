@@ -3414,7 +3414,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
         socket
         |> assign(project: project)
-        |> put_flash(:info, gettext("All tasks done — project completed!"))
+        |> put_flash(:info, completed_text(project))
 
       {:reopened, project} ->
         Activity.log("projects.project_reopened",
@@ -3431,6 +3431,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
       _ ->
         socket
+    end
+  end
+
+  # A block that ends is not the project ending.
+  defp completed_text(project) do
+    case Projects.parent_chain(project.uuid) do
+      [] ->
+        gettext("All tasks done — project completed!")
+
+      _above ->
+        gettext("All tasks of “%{block}” are done.",
+          block: Project.localized_name(project, L10n.current_content_lang())
+        )
     end
   end
 
@@ -9304,7 +9317,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             popup={false}
                             class="btn btn-ghost btn-xs gap-1"
                           >
-                            <.icon name="hero-arrow-right-circle" class="w-3.5 h-3.5" /> {gettext("Open")}
+                            <.icon name="hero-arrow-right-circle" class="w-3.5 h-3.5" /> {pgettext("button", "Open")}
                           </.smart_link>
                           <.table_row_menu id={"assignment-menu-#{a.uuid}"}>
                             <%= if not @is_template and not held_done?(@held_done, a) and offers_moves?(@floor_moves, @movable, a) and a.status in ~w(waiting todo in_progress done) do %>
