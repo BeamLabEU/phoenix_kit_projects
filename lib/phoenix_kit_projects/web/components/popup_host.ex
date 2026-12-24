@@ -306,7 +306,7 @@ defmodule PhoenixKitProjects.Web.Components.PopupHost do
         <div class="skeleton h-5 w-14 rounded"></div>
         <div class="skeleton h-5 w-56"></div>
       </div>
-      <div class="mt-5 grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_18rem]">
+      <div class="mt-5 grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_18rem] @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div class="flex flex-col gap-3">
           <div class="skeleton h-4 w-24"></div>
           <div class="skeleton h-10 w-full"></div>
