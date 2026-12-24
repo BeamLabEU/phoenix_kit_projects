@@ -9126,6 +9126,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         </.empty_state>
       <% end %>
 
+      <%!-- A Done held where this view draws no row for it, on every tab of the
+           project. In sight wherever a phone's page is scrolled: it is there
+           for a few seconds. --%>
+      <div
+        id={"held-strips-#{@project.uuid}"}
+        class="empty:hidden flex flex-col gap-2 max-sm:sticky max-sm:top-18 max-sm:z-20"
+      ><div
+          :for={a <- held_elsewhere(assigns)}
+          id={"held-elsewhere-#{dom(@project, a)}"}
+          class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200 px-3 py-2 text-sm min-w-0"
+        >
+          <span class="min-w-0 [overflow-wrap:anywhere]">{Assignment.label(a, L10n.current_content_lang())}</span>
+          <.held_done a={a} id={"strip-held-#{dom(@project, a)}"} />
+        </div></div>
+
       <%!-- ── The Tasks tab ──
            Everything task-derived lives here: the add actions, the lifecycle
            bar, health, the schedule / progress / effort card, and the task
@@ -9351,20 +9366,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         aria-hidden="true"
       ></div>
       </div>
-
-      <%!-- A Done held where this view draws no row for it. In sight wherever
-           a phone's page is scrolled: it is there for a few seconds. --%>
-      <div
-        id={"held-strips-#{@project.uuid}"}
-        class="empty:hidden flex flex-col gap-2 mb-2 max-sm:sticky max-sm:top-18 max-sm:z-20"
-      ><div
-          :for={a <- held_elsewhere(assigns)}
-          id={"held-elsewhere-#{dom(@project, a)}"}
-          class="flex flex-wrap items-center gap-2 rounded-lg bg-base-200 px-3 py-2 text-sm min-w-0"
-        >
-          <span class="min-w-0 [overflow-wrap:anywhere]">{Assignment.label(a, L10n.current_content_lang())}</span>
-          <.held_done a={a} id={"strip-held-#{dom(@project, a)}"} />
-        </div></div>
 
       <%!-- Tabs never jump (the panel, 2026-10-31): the views are ONE
            scroll area under their strip, filling the window from where it

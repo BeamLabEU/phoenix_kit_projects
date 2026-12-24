@@ -196,6 +196,30 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       view |> element("#strip-held-#{dom(view, row)}-undo") |> render_click()
       refute has_element?(view, "#held-elsewhere-#{dom(view, row)}")
     end
+
+    test "and on the other tabs of the project, one strip on each", ctx do
+      row = step!(ctx.root, "first")
+      view = page(ctx)
+      done(view, row)
+      strip = "#held-elsewhere-#{dom(view, row)}"
+      refute has_element?(view, strip)
+
+      tabs =
+        for tab <- ~w(history all_comments comments ext:tasks:hours),
+            has_element?(view, "[phx-click=switch_tab][phx-value-tab='#{tab}']"),
+            do: tab
+
+      assert "history" in tabs and length(tabs) > 1
+
+      for tab <- tabs ++ ["calendar"] do
+        render_click(view, "switch_tab", %{"tab" => tab})
+        assert {tab, has_element?(view, strip, "first")} == {tab, true}
+        refute has_element?(view, ".hidden #{strip}")
+      end
+
+      view |> element("#strip-held-#{dom(view, row)}-undo") |> render_click()
+      refute has_element?(view, strip)
+    end
   end
 
   describe "when the time is up" do
