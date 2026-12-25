@@ -135,14 +135,14 @@ defmodule PhoenixKitProjects.Web.ApiExtTest do
 
     assert %{"widget" => %{"colour" => "red"}, "by" => "ai_agent", "person" => person} =
              c
-             |> post("#{@base}/ext/widgets", Jason.encode!(%{colour: "red"}))
+             |> post("#{@base}/ext/widgets", JSON.encode!(%{colour: "red"}))
              |> json_response(201)
 
     assert person == user.uuid
 
     assert %{"widget" => %{"uuid" => "w1", "colour" => "blue"}} =
              c
-             |> patch("#{@base}/ext/widgets/w1", Jason.encode!(%{colour: "blue"}))
+             |> patch("#{@base}/ext/widgets/w1", JSON.encode!(%{colour: "blue"}))
              |> json_response(200)
 
     # A key without the provider's scope is refused by name.

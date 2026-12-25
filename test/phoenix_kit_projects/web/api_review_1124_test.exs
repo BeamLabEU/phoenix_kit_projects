@@ -128,7 +128,7 @@ defmodule PhoenixKitProjects.Web.ApiReview1124Test do
       assert %{"error" => %{"code" => "validation_failed", "details" => %{"title" => [_]}}} =
                conn
                |> api(token)
-               |> post("#{@base}/tasks", Jason.encode!(%{"title" => "Pay\u0000roll"}))
+               |> post("#{@base}/tasks", JSON.encode!(%{"title" => "Pay\u0000roll"}))
                |> json_response(422)
 
       assert %{"error" => %{"details" => %{"labels.1" => [_]}}} =
@@ -136,7 +136,7 @@ defmodule PhoenixKitProjects.Web.ApiReview1124Test do
                |> api(token)
                |> post(
                  "#{@base}/tasks",
-                 Jason.encode!(%{"title" => "Fine", "labels" => ["ok", "b\u0000d"]})
+                 JSON.encode!(%{"title" => "Fine", "labels" => ["ok", "b\u0000d"]})
                )
                |> json_response(422)
     end
@@ -164,7 +164,7 @@ defmodule PhoenixKitProjects.Web.ApiReview1124Test do
       me = conn |> api(token) |> get("#{@base}/me") |> json_response(200)
       name = me["acting_for"]["name"]
       refute is_binary(name) and String.contains?(name, "@")
-      refute Jason.encode!(me) =~ nameless.email
+      refute JSON.encode!(me) =~ nameless.email
     end
   end
 

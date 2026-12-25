@@ -51,7 +51,7 @@ defmodule PhoenixKitProjects.Web.ApiUsageTest do
 
     api(token)
     |> put_req_header("idempotency-key", "u1")
-    |> post("#{@base}/usage", Jason.encode!(%{tokens: 1500, cost_cents: 4}))
+    |> post("#{@base}/usage", JSON.encode!(%{tokens: 1500, cost_cents: 4}))
     |> json_response(201)
 
     # a refusal: the key's access no longer covers tasks there
@@ -94,7 +94,7 @@ defmodule PhoenixKitProjects.Web.ApiUsageTest do
 
     api(token)
     |> put_req_header("idempotency-key", "t1")
-    |> post("#{@base}/tasks/#{a.uuid}/usage", Jason.encode!(%{tokens: 900, cost_cents: 12}))
+    |> post("#{@base}/tasks/#{a.uuid}/usage", JSON.encode!(%{tokens: 900, cost_cents: 12}))
     |> json_response(201)
 
     conn = put_test_scope(conn, fake_scope(user_uuid: user.uuid, permissions: ["projects"]))

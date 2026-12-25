@@ -37,8 +37,8 @@ defmodule PhoenixKitProjects.Web.ApiSubtasksTest do
     |> put_req_header("content-type", "application/json")
   end
 
-  defp post_json(conn, path, body), do: post(conn, path, Jason.encode!(body))
-  defp patch_json(conn, path, body), do: patch(conn, path, Jason.encode!(body))
+  defp post_json(conn, path, body), do: post(conn, path, JSON.encode!(body))
+  defp patch_json(conn, path, body), do: patch(conn, path, JSON.encode!(body))
 
   defp set_policy(project, policy) do
     settings = Map.put(project.settings || %{}, "agents", policy)

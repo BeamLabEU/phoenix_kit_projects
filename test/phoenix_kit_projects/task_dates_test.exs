@@ -366,7 +366,7 @@ defmodule PhoenixKitProjects.TaskDatesTest do
     defp create(conn, body) do
       conn
       |> put_req_header("idempotency-key", Ecto.UUID.generate())
-      |> post("#{@base}/tasks", Jason.encode!(body))
+      |> post("#{@base}/tasks", JSON.encode!(body))
     end
 
     test "create with dates, read them back, change and clear them", %{conn: conn} do
@@ -378,11 +378,11 @@ defmodule PhoenixKitProjects.TaskDatesTest do
       assert t["end_date"] == "2027-03-03"
       assert t["overdue"] == false
 
-      resp = patch(conn, "#{@base}/tasks/#{uuid}", Jason.encode!(%{end_date: "2027-03-09"}))
+      resp = patch(conn, "#{@base}/tasks/#{uuid}", JSON.encode!(%{end_date: "2027-03-09"}))
       assert json_response(resp, 200)["task"]["end_date"] == "2027-03-09"
 
       resp =
-        patch(conn, "#{@base}/tasks/#{uuid}", Jason.encode!(%{start_date: nil, end_date: ""}))
+        patch(conn, "#{@base}/tasks/#{uuid}", JSON.encode!(%{start_date: nil, end_date: ""}))
 
       assert %{"start_date" => nil, "end_date" => nil} = json_response(resp, 200)["task"]
     end
@@ -405,7 +405,7 @@ defmodule PhoenixKitProjects.TaskDatesTest do
         patch(
           conn,
           "#{@base}/tasks/#{a.uuid}",
-          Jason.encode!(%{waiting_on: "the client", end_date: "2027-03-01"})
+          JSON.encode!(%{waiting_on: "the client", end_date: "2027-03-01"})
         )
 
       assert json_response(resp, 422)

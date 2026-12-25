@@ -44,10 +44,10 @@ defmodule PhoenixKitProjects.Web.ApiTest do
 
   defp post_json(conn, path, body, headers \\ []) do
     conn = Enum.reduce(headers, conn, fn {k, v}, c -> put_req_header(c, k, v) end)
-    post(conn, path, Jason.encode!(body))
+    post(conn, path, JSON.encode!(body))
   end
 
-  defp patch_json(conn, path, body), do: patch(conn, path, Jason.encode!(body))
+  defp patch_json(conn, path, body), do: patch(conn, path, JSON.encode!(body))
 
   defp idem, do: [{"idempotency-key", Ecto.UUID.generate()}]
 

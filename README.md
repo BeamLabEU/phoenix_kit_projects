@@ -37,7 +37,7 @@ Add to your parent PhoenixKit app's `mix.exs`:
 {:phoenix_kit_projects, "~> 0.38"}
 ```
 
-Version 0.38 requires PhoenixKit `>= 3.12.0 and < 4.0.0`. When upgrading from
+This module requires PhoenixKit `>= 3.13.0 and < 4.0.0`. When upgrading from
 0.37, update `phoenix_kit_projects`, `phoenix_kit` and `leaf` together. Rebuild
 the host's assets so the browser loads the matching `leaf.js`.
 

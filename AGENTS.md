@@ -11,14 +11,14 @@ dependency chains within a project, sub-projects, workflow statuses, a
 per-project extension hub (files, whiteboards, events, discussions, a public
 portal), dashboard widgets and a public issue portal.
 
-- **Depends on:** `phoenix_kit` `>= 3.12.0 and < 4.0.0` (Hex — floor 3.12.0,
-  the first core whose admin header shows an edit page's `page_heading`
-  (`Web.Crumbs.edit_titles/2`), whose `Languages` has `native_display_name/2`
-  (the language tabs) and whose Leaf is 0.15; it also carries `PeoplePicker`
+- **Depends on:** `phoenix_kit` `>= 3.13.0 and < 4.0.0` (Hex — floor 3.13.0,
+  the core this module is built and tested against. It carries the admin
+  header's `page_heading` (`Web.Crumbs.edit_titles/2`),
+  `Languages.native_display_name/2` (the language tabs) and Leaf 0.15 (3.12.0), `PeoplePicker`
   (3.7.0), `PhoenixKitWeb.CSP` and `<.person_chip>` (3.10.0), the Settings
   overview reading `settings_tabs/0`'s `metadata` and `Leaf.Markdown.to_html/2`
-  (3.11.0), all called with no fallback. Match a floor to the version that ships
-  what it is for; the compound form keeps the ceiling open across later 3.x
+  (3.11.0), all called with no fallback. Never set a floor below the version
+  that ships what the code calls; the compound form keeps the ceiling open across later 3.x
   minors and `core_pin_conformance_test.exs` guards it),
   `phoenix_kit_ai` `~> 0.28` (hard — the AI-translation pipeline),
   `phoenix_kit_comments` `~> 0.5` (hard — `ProjectShowLive` does
@@ -420,7 +420,7 @@ core's `guides/content-security-policy.md`). Templates read the nonce through
   `script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script) || ""}` and
   `style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}`; a new render does
   the same. `style_nonce` is Leaf 0.13.5; this module requires no Leaf
-  version of its own, but its core floor (3.12.0) admits only Leaf 0.15 and
+  version of its own, but its core floor (3.13.0) admits only Leaf 0.15 and
   later, so both attributes are always there (`leaf_csp_test.exs` asserts
   it). With a style nonce Leaf hands its `style`
   attributes to the hook as `data-leaf-style`, so the `leaf.js` the page
@@ -1825,7 +1825,20 @@ working directory, not git, so gitignoring is not enough; `mix.exs` carries an
 
 - Commit messages start with an action verb (`Add`, `Update`, `Fix`, `Remove`, `Merge`).
 - Version bumps and CHANGELOG entries land with the release commit on upstream, not in feature PRs.
-- Review files live in `dev_docs/pull_requests/{year}/{pr_number}-{slug}/{AGENT}_REVIEW.md`, one file per reviewing agent, never edited by another agent; `FOLLOW_UP.md` records how each finding was resolved. Severities: `BUG - CRITICAL/HIGH/MEDIUM`, `IMPROVEMENT - HIGH/MEDIUM`, `NITPICK`.
+- **Review files** (same rule as `phoenix_kit` core). Where a review goes depends on what was reviewed:
+
+  | What was reviewed | Where the review goes |
+  |---|---|
+  | One pull request | `dev_docs/pull_requests/{year}/{pr_number}-{slug}/{AGENT}_REVIEW.md` |
+  | A release (everything since the last release, before the next) | `dev_docs/release_reviews/{version}/{AGENT}_REVIEW.md` |
+  | Anything else (direct commits, a batch of merges, a topic, a week) | `dev_docs/reviews/{YYYY-MM-DD}-{topic}/{AGENT}_REVIEW.md` |
+
+- ⚠️ **`dev_docs/pull_requests/` holds pull requests only.** Every folder in it starts with a real PR number. A review of anything that is not one PR goes to `release_reviews/` or `reviews/`. A review of several PRs at once writes one file per PR there and its summary in `reviews/`.
+- **Only `pull_requests/` has a `{year}/` level.** `release_reviews/` is by version (`1.2.0`, no `v`), `reviews/` by the day of the review and a topic (`2026-11-05-direct-commits`).
+- **A release review is filed under the version it is for**, not under a date. The folder is made when the first review is written, and is used by every agent reviewing that release.
+- **Each agent writes its own file** (`CLAUDE_REVIEW.md`, `CODEX_REVIEW.md`, `GEMINI_REVIEW.md`, …) and never edits another agent's. A second review of the same thing by the same agent is a new section in its own file, or a file with the date in its name (`CODEX_REVIEW_2026-11-21.md`). `FOLLOW_UP.md` beside the reviews records how each finding was resolved.
+- **A review is written to its file, not only said in the chat.** A review that fixed things names the commits.
+- **Severities:** `BUG - CRITICAL/HIGH/MEDIUM`, `IMPROVEMENT - HIGH/MEDIUM`, `NITPICK`.
 
 Module-local additions to that convention:
 

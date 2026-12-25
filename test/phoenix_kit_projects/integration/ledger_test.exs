@@ -202,7 +202,12 @@ defmodule PhoenixKitProjects.Integration.LedgerTest do
 
       # Request's JSON encoder omits endpoint_uuid; the live sink receives
       # the struct, which retains the actor identity.
-      json = request |> Jason.encode!() |> Jason.decode!()
+      # Its fields as a map: the released PhoenixKitAI has no `JSON.Encoder` yet.
+      json =
+        request
+        |> Map.take([:uuid, :total_tokens, :cost, :metadata])
+        |> JSON.encode!()
+        |> JSON.decode!()
 
       for {payload, actor_uuid} <- [{request, request.endpoint_uuid}, {json, nil}] do
         assert {:ok, [%{kind: "tokens"} = tokens, %{kind: "cost"} = cost]} =
