@@ -5880,7 +5880,7 @@ msgstr "darf nicht vor dem Startdatum liegen"
 #: lib/phoenix_kit_projects/web/project_events_live.ex:944
 #, elixir-autogen, elixir-format
 msgid "Cancelled"
-msgstr "Abgebrochen"
+msgstr "Abgesagt"
 
 #: lib/phoenix_kit_projects/web/components/move_project.ex:180
 #, elixir-autogen, elixir-format
