@@ -2084,9 +2084,27 @@
     var subStyle = adoptStyle(document.createElement("style"));
     subStyle.textContent = "[data-row-menu-content]:has([data-pkp-submenu]){overflow:visible}";
     document.head.appendChild(subStyle);
+    // An update of the row while its menu is open puts fresh items into the
+    // menu (core's RowMenu), the list shut among them, and the focus falls to
+    // the page: the open one is opened again, the focus back on its item.
+    var subWatch = null, subFocus = null;
     var openSubmenu = function (item, open) {
+      if (subWatch) subWatch.disconnect();
+      subWatch = null;
       item.toggleAttribute("data-open", open);
       item.querySelector("[data-pkp-submenu-toggle]").setAttribute("aria-expanded", open ? "true" : "false");
+      var menu = open && item.closest("[data-row-menu-content]");
+      if (!menu) return;
+      var at = Array.prototype.indexOf.call(menu.querySelectorAll("[data-pkp-submenu]"), item);
+      subWatch = new MutationObserver(function () {
+        if (menu.contains(item)) return;
+        var fresh = menu.querySelectorAll("[data-pkp-submenu]")[at];
+        if (!fresh) return;
+        openSubmenu(fresh, true);
+        var last = document.activeElement === document.body && subFocus && document.getElementById(subFocus);
+        if (last) last.focus({ preventScroll: true });
+      });
+      subWatch.observe(menu, { childList: true });
     };
     // The keyboard's focus opens it, and it stays open while the focus is in
     // it. By CSS alone (`:focus-visible`) it closed between two items, as the
@@ -2097,6 +2115,7 @@
       Array.prototype.forEach.call(document.querySelectorAll("[data-pkp-submenu][data-open]"), function (other) {
         if (other !== item) openSubmenu(other, false);
       });
+      subFocus = item ? e.target.id : null;
       if (item && e.target.matches(":focus-visible")) openSubmenu(item, true);
     });
     document.addEventListener("click", function (e) {
