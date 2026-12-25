@@ -323,7 +323,9 @@ Repo-local aliases:
   reloads on its messages asks `:view` again first
   (`WebHelpers.while_viewable/3`; the task view in its own `load/3`) and
   renders `refused_frame/1` while refused. One question is several reads: fold
-  a burst before it, as the project page does. Those checks trust the uuid: the
+  a burst before it, as the project page does. A comment box on such a page is
+  named in `WebHelpers.comment_boxes/2`: the browser keeps its component for a
+  moment, and it would go on answering. Those checks trust the uuid: the
   **host** must source it from its own trusted server-side scope, never request
   params. Pass a string UUID, never a `%User{}`
   struct — a struct serializes the password hash into the client-readable
@@ -2081,9 +2083,11 @@ reference:
   `:create_tasks` on the project the row sits in (an expanded sub-project's
   task is converted in ITS project), and, back to a task, `:edit_tasks` in
   BOTH the project the row sits in and the sub-project (Max, 2026-10-31:
-  "Go with B"); the sub-project is archived as part of the conversion under
-  that rule, not the owner-level `:archive_project`, and its tasks move
-  into the list.
+  "Go with B"). What waited on an open subtask waits on the new sub-project
+  where the order is strict or the turn passes (`wait_on_block/3`), and keeps
+  waiting on the row on the way back. The sub-project is archived as part of
+  the conversion under that rule, not the owner-level `:archive_project`, and
+  its tasks move into the list.
 - **A task's files** (`Attachments.store_task_file/…`, V27,
   `Web.Components.TaskFiles`, registered in `FileReferences`): stored through
   core Storage in a folder per task; each upload, paste and removal re-checks

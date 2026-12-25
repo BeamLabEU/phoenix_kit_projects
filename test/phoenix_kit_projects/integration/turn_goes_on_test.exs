@@ -283,6 +283,30 @@ defmodule PhoenixKitProjects.Integration.TurnGoesOnTest do
       assert waits_on(c) == [other.uuid]
     end
 
+    @tag strict: true
+    test "is not waited on for a task under it that is out of the list", ctx do
+      c = ctx.project |> waiting!("c") |> after!(ctx.under)
+
+      from(a in Assignment, where: a.uuid == ^ctx.under.uuid)
+      |> Repo.update_all(set: [review_status: "removed"])
+
+      {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))
+      assert waits_on(c) == []
+    end
+
+    test "holds the steps under a parent somebody started early", ctx do
+      parent = task!(ctx.project, "parent")
+      inner = waiting!(ctx.project, "inner", on(ctx.person))
+      {:ok, _} = Outline.move(fresh(inner), parent.uuid)
+      after!(parent, ctx.under)
+      start!(parent)
+
+      {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))
+      assert waits_on(parent) == [ctx.row.uuid]
+      assert status(inner) == "waiting"
+      assert told(ctx.person) == []
+    end
+
     test "is waited on once by a step that waited on both", ctx do
       c = ctx.project |> waiting!("c") |> after!(ctx.under) |> after!(ctx.row)
       {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))

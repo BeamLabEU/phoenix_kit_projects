@@ -70,7 +70,7 @@ defmodule PhoenixKitProjects.TaskConversion do
     # put the child past the depth the tree reads walk).
     result =
       Projects.with_subproject_links_lock(fn ->
-        case convert_in_lock(row, Keyword.put(opts, :held, held)) do
+        case convert_in_lock(row, opts) do
           {:ok, done} -> done
           {:error, reason} -> RepoHelper.repo().rollback(reason)
         end
@@ -97,7 +97,7 @@ defmodule PhoenixKitProjects.TaskConversion do
         rows = project_rows(parent.uuid)
         moving = Outline.descendants(rows, row.uuid)
 
-        waited = waited_on(moving, opts[:held])
+        waited = waited_on(moving)
 
         child = insert_child!(parent, row, opts)
         move_rows!(moving, child.uuid, under: {row.uuid, nil}, after_position: 0)
@@ -137,25 +137,30 @@ defmodule PhoenixKitProjects.TaskConversion do
   end
 
   # The rows that stay and wait on an open one that goes down: that work is
-  # there still, one level lower, so they wait on the block instead. All of them
-  # where the strict order acts, the ones the turn would reach (`held`) where it
-  # passes; elsewhere the dependency goes, as ever.
-  defp waited_on([%Assignment{project_uuid: project_uuid} | _] = moving, held) do
-    uuids = Enum.map(moving, & &1.uuid)
-    open = for %{status: status, uuid: uuid} <- moving, status != "done", do: uuid
+  # there still, one level lower, so they wait on the block instead. Only where
+  # the strict order acts or the turn passes; elsewhere the dependency goes, as
+  # ever. A row out of the list (removed, not accepted yet) holds nobody.
+  defp waited_on([%Assignment{project_uuid: project_uuid} | _] = moving) do
+    if Order.enabled?(project_uuid) or Handoffs.passes?(project_uuid) do
+      uuids = Enum.map(moving, & &1.uuid)
 
-    waiting =
+      open =
+        for %{status: status, review_status: "accepted", uuid: uuid} <- moving,
+            status != "done",
+            do: uuid
+
       from(d in Dependency,
         where: d.depends_on_uuid in ^open and d.assignment_uuid not in ^uuids,
         distinct: true,
         select: d.assignment_uuid
       )
       |> repo().all()
-
-    if Order.enabled?(project_uuid), do: waiting, else: Enum.filter(waiting, &(&1 in held))
+    else
+      []
+    end
   end
 
-  defp waited_on([], _held), do: []
+  defp waited_on([]), do: []
 
   # A sub-project's row has no conditions (V31); the ones the task holds
   # are the person's to remove first. The rows moved down keep theirs.

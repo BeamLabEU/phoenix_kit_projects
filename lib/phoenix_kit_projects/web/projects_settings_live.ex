@@ -863,7 +863,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
             <p
               :if={flag.note}
               id={"site-flag-note-#{flag.key}"}
-              class="ms-11 text-xs opacity-60"
+              class="ms-10 text-xs opacity-60"
               data-flag-note={flag.key}
             >
               {WebHelpers.translate_catalog(flag.note)}
