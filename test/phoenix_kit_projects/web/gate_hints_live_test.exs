@@ -254,6 +254,62 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
 
       assert n.many_with - n.many_without == n.few_with - n.few_without, inspect(n)
     end
+
+    # What a reload of a page with `n` open sub-projects reads, by table.
+    defp reload_reads(ctx, flags, n) do
+      project = project!(flags)
+
+      links =
+        for i <- 1..n do
+          {:ok, %{assignment: link, child_project: child}} =
+            Projects.create_subproject(project.uuid, %{"name" => "Block #{i}"})
+
+          first = task!(child, "First #{i}", [c("start", "Keys")])
+          second = task!(child, "Second #{i}")
+          {:ok, _} = Projects.add_dependency(second.uuid, first.uuid)
+
+          # A block of the block, held too: its row says what it waits for.
+          {:ok, %{assignment: inner}} =
+            Projects.create_subproject(child.uuid, %{"name" => "Inner #{i}"})
+
+          {:ok, _} = Projects.add_dependency(inner.uuid, second.uuid)
+          link
+        end
+
+      {:ok, view, _} = show(ctx, project)
+
+      for l <- links,
+          not MapSet.member?(
+            :sys.get_state(view.pid).socket.assigns.expanded_subprojects,
+            l.uuid
+          ),
+          do: render_click(view, "toggle_subproject", %{"uuid" => l.uuid})
+
+      statements =
+        QueryCounter.statements(fn ->
+          send(view.pid, {:projects, :assignment_updated, %{project_uuid: project.uuid}})
+          render(view)
+        end)
+
+      # The page did reload its rows.
+      assert Enum.any?(statements, &String.contains?(&1, "phoenix_kit_project_assignments"))
+
+      for table <-
+            ~w(project_assignment_checks project_dependencies project_modules projects),
+          into: %{} do
+        {table, Enum.count(statements, &String.contains?(&1, ~s("phoenix_kit_#{table}")))}
+      end
+    end
+
+    test "open sub-projects do not each add reads of the conditions, the order or the switches",
+         ctx do
+      assert reload_reads(ctx, %{}, 1) == reload_reads(ctx, %{}, 4)
+    end
+
+    test "nor where the strict order acts", ctx do
+      flags = %{"strict_order" => true}
+      assert reload_reads(ctx, flags, 1) == reload_reads(ctx, flags, 4)
+    end
   end
 
   describe "the hint is the server's answer" do
@@ -335,6 +391,46 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
         # Waits on its descendant to start; closed together with it, it does not.
         assert Map.has_key?(hints.rows[elder.uuid], "in_progress")
         refute Map.has_key?(hints.rows[elder.uuid], "done")
+      end
+    end
+  end
+
+  describe "several projects judged at once" do
+    test "a page and its open blocks read as each would alone", ctx do
+      for flags <- [%{}, %{"strict_order" => true}] do
+        project = project!(flags)
+        base = task!(project, "Base")
+
+        {:ok, %{assignment: link, child_project: child}} =
+          Projects.create_subproject(project.uuid, %{"name" => "Kid"})
+
+        {:ok, _} = Projects.add_dependency(link.uuid, base.uuid)
+        keyed = task!(child, "Keyed", [c("start", "Keys"), c("finish", "Paid")])
+        free = task!(child, "Free")
+        after_free = task!(child, "After free")
+        {:ok, _} = Projects.add_dependency(after_free.uuid, free.uuid)
+
+        # A parent held by its subtask's condition, and one waiting to be released.
+        parent = task!(child, "Parent")
+        below = task!(child, "Below", [c("finish", "Photo")])
+        {:ok, _} = Outline.move(Projects.get_assignment(below.uuid), parent.uuid, :last)
+        task!(child, "Idle", [], "waiting")
+
+        {:ok, view, _} = show(ctx, project)
+        assigns = fn -> :sys.get_state(view.pid).socket.assigns end
+
+        unless MapSet.member?(assigns.().expanded_subprojects, link.uuid),
+          do: render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
+
+        # What the write would answer, asked project by project.
+        alone =
+          for p <- [project, child], into: %{} do
+            {p.uuid, GateHints.build(p, Projects.list_assignments(p.uuid), :unrestricted).rows}
+          end
+
+        assert assigns.().gate_hints.rows == Map.merge(alone[project.uuid], alone[child.uuid])
+        assert Map.has_key?(assigns.().gate_hints.rows, keyed.uuid)
+        assert Map.has_key?(assigns.().gate_hints.rows, parent.uuid)
       end
     end
   end

@@ -605,11 +605,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> hear_blocks()
     |> load_movable()
     |> load_checks()
-    |> load_gate_hints()
+    |> load_order()
     |> load_open_checks()
     |> load_floor_moves()
-    |> load_strict()
-    |> load_locked_blocks()
     |> load_quick_done()
     |> load_ledger()
   end
@@ -1308,12 +1306,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> hear_blocks()
     |> load_movable()
     |> load_checks()
-    |> load_gate_hints()
+    |> load_order()
     |> load_open_checks()
     |> load_floor_moves()
     |> load_block_right()
-    |> load_strict()
-    |> load_locked_blocks()
     |> load_quick_done()
     |> assign_pending_reviews(project_uuid)
     |> apply_list_lens()
@@ -3791,7 +3787,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               <% a_tokens = Map.get(@ledger_tokens, @a.uuid, 0) %>
               <%!-- The row stays simple (the boss, 2026-10-29): the next step
                    and the agent's notes are in the ⋮ menu; the status badge
-                   on the left says where the task is. A waiting task is
+                   on the left says where the task is. The step has a button
+                   on the row only where the strict order or Done without
+                   questions acts (`row_action/1`). A waiting task is
                    released first — "Ready to start" asks who to tell and
                    takes a comment; a released one is started or done. A
                    status outside the vocabulary (legacy or hand-edited data)
@@ -3956,7 +3954,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 <.held_done a={@a} id={"row-held-#{@dom}"} />
               <% else %>
               <.row_status a={@a} dom={@dom} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate, @a)} />
-            <.row_action a={@a} dom={@dom} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate, @a)} />
+            <.row_action a={@a} dom={@dom} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate, @a)} next?={next_on_row?(@strict?, @quick, @a)} />
               <% end %>
               <.check_counter
                 :if={@ck}
@@ -4323,10 +4321,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:movable, :any, required: true)
   attr(:is_template, :boolean, default: false)
   attr(:hints, :map, default: %{})
+  # Whether the row's project wants its next step on the row (`next_on_row?/3`).
+  attr(:next?, :boolean, required: true)
 
   # The row's next step as a button of its own beside the status chip: the
   # chip menu's own event, so a button drawn from a status the task has
-  # left is refused as the menu's pick is.
+  # left is refused as the menu's pick is. An optional step's way past it and
+  # the reason a step is held back do not depend on the button.
   defp row_action(assigns) do
     step = unless assigns.is_template, do: next_step(assigns.a, assigns.fx)
     hint = step && assigns.hints[step]
@@ -4347,6 +4348,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     ~H"""
     <%= if @step do %>
       <button
+        :if={@next?}
         type="button"
         id={"row-#{if @step == "in_progress", do: "start", else: "done"}-#{@dom}"}
         phx-click="set_status"
@@ -4381,6 +4383,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     />
     """
   end
+
+  # The next step stands on the row only where the project is worked step by
+  # step: the strict order or Done without questions acts on it, there or
+  # above. Elsewhere the row stays simple and the step is in its menus.
+  defp next_on_row?(strict?, quick, %{project_uuid: uuid}),
+    do: strict? or MapSet.member?(quick, uuid)
 
   # What the ids of a row, of its card and of what is in them end with: its
   # uuid, and for a row of a block under this page the page's project as well.
@@ -4818,33 +4826,69 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> MapSet.new()
   end
 
-  # What holds each row's start and close back: one context for the page, from
-  # the rows it already holds. The server judges the step all the same.
-  defp load_gate_hints(socket) do
+  # Where the strict order acts on the page and what it holds back there: its
+  # rows and dependencies are read once for all the projects shown.
+  defp load_order(socket) do
+    strict = strict_projects(socket)
+    order = if MapSet.size(strict) > 0, do: strict |> MapSet.to_list() |> Order.load_many()
+
+    socket
+    |> assign(strict_projects: strict)
+    |> load_gate_hints(order)
+    |> load_locked_blocks(order)
+  end
+
+  # The projects on the page whose steps go one after another: the strict
+  # order acts on them, set there or above. A template has no order to follow.
+  defp strict_projects(%{assigns: %{project: %{is_template: true}}}), do: MapSet.new()
+  defp strict_projects(%{assigns: %{assignments: []}}), do: MapSet.new()
+
+  defp strict_projects(socket) do
+    %{project: project, assignments: rows, page_order: page_order} = socket.assigns
+    shown = socket |> shown_projects() |> Map.keys()
+
+    cond do
+      # It acts on everything below the page's project.
+      page_order != nil ->
+        MapSet.new(shown)
+
+      # The page's own project was asked about with its blocks.
+      Enum.any?(rows, &Assignment.subproject?/1) ->
+        acting_on(shown -- [project.uuid])
+
+      true ->
+        acting_on(shown)
+    end
+  end
+
+  defp acting_on(uuids),
+    do: for({uuid, true} <- Order.enabled_map(uuids), into: MapSet.new(), do: uuid)
+
+  # What holds each row's start and close back, from the rows and conditions
+  # the page holds. The server judges the step all the same.
+  defp load_gate_hints(socket, order) do
     %{project: project, assignments: assignments, subproject_child_tasks: child_tasks} =
       socket.assigns
 
-    scope = socket.assigns[:phoenix_kit_current_scope]
     projects = shown_projects(socket)
 
-    hints =
-      child_tasks
-      |> Map.values()
-      |> Enum.reduce(GateHints.build(project, assignments, scope), fn
-        [%{project_uuid: uuid} | _] = rows, acc ->
-          case Map.get(projects, uuid) do
-            %Project{} = child ->
-              %{rows: Map.merge(acc.rows, GateHints.build(child, rows, scope).rows)}
+    blocks =
+      for [%{project_uuid: uuid} | _] = rows <- Map.values(child_tasks),
+          %Project{} = child <- [Map.get(projects, uuid)],
+          do: {child, rows}
 
-            _ ->
-              acc
-          end
-
-        _, acc ->
-          acc
-      end)
-
-    assign(socket, gate_hints: hints)
+    assign(socket,
+      gate_hints:
+        GateHints.build_many(
+          [{project, assignments} | blocks],
+          names_viewer(socket),
+          %{
+            checks: socket.assigns.check_view.rows,
+            strict: socket.assigns.strict_projects,
+            order: order
+          }
+        )
+    )
   end
 
   # The page's project and the sub-projects whose steps it holds, by uuid: the projects
@@ -4938,38 +4982,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     if(in_work == [], do: List.wrap(next), else: in_work) |> MapSet.new(& &1.uuid)
   end
 
-  # The projects on the page whose steps go one after another: the strict
-  # order acts on them, set there or above. A template has no order to follow,
-  # and neither have rows that depend on nothing: then it is not asked.
-  defp load_strict(%{assigns: %{page_order: %{}}} = socket),
-    do: assign(socket, strict_projects: socket |> shown_projects() |> Map.keys() |> MapSet.new())
-
-  defp load_strict(socket) do
-    %{project: project, assignments: rows, deps_by_assignment: deps} = socket.assigns
-    # The page's own project was asked about with its blocks.
-    asked_page? = Enum.any?(rows, &Assignment.subproject?/1)
-    shown = socket |> shown_projects() |> Map.keys()
-
-    asked =
-      cond do
-        project.is_template -> []
-        asked_page? -> shown -- [project.uuid]
-        deps == %{} -> []
-        true -> shown
-      end
-
-    on = for {uuid, true} <- Order.enabled_map(asked), do: uuid
-    assign(socket, strict_projects: MapSet.new(on))
-  end
-
   # The block rows on the page that read "can be started" while the strict
   # order holds them: `%{uuid => %{reasons, caption}}`. Display only; the
   # stored status is not touched. The caption names what a viewer may open,
   # in their language, as a held step's does.
-  defp load_locked_blocks(%{assigns: %{project: %{is_template: true}}} = socket),
+  defp load_locked_blocks(%{assigns: %{project: %{is_template: true}}} = socket, _order),
     do: assign(socket, locked_blocks: %{})
 
-  defp load_locked_blocks(socket) do
+  defp load_locked_blocks(socket, order) do
     %{subproject_child_tasks: child_tasks, page_order: page_order} = socket.assigns
 
     # The page's own blocks were judged with `load_blocks/2`.
@@ -4987,8 +5007,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           MapSet.member?(strict, project_uuid),
           reduce: (page_order || %{held: %{}}).held do
         acc ->
-          ctx = %{project_uuid: project_uuid, order: Order.load(project_uuid)}
-          Map.merge(acc, Order.blockers(rows, ctx))
+          Map.merge(acc, Order.blockers(rows, %{project_uuid: project_uuid, order: order}))
       end
 
     assign(socket, locked_blocks: held_captions(socket, locked))
@@ -5003,12 +5022,28 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       reasons
       |> Map.values()
       |> Enum.concat()
-      |> Projects.open_projects(socket.assigns[:phoenix_kit_current_scope])
+      |> Projects.open_projects(names_viewer(socket))
 
     Map.new(reasons, fn {uuid, list} ->
       caption = list |> Projects.localize_refusals() |> GateHints.caption(open)
       {uuid, %{reasons: list, caption: caption}}
     end)
+  end
+
+  # Whose steps a caption may name (`Projects.open_projects/2`): a project whose
+  # rows are on the page is not asked about, their names are read there; one
+  # above it is asked by the viewer's right to see it.
+  defp names_viewer(socket) do
+    scope = socket.assigns[:phoenix_kit_current_scope]
+    shown = shown_projects(socket)
+
+    fn uuid ->
+      Map.has_key?(shown, uuid) or
+        match?(
+          %{^uuid => true},
+          Projects.open_projects([%{kind: :order, project_uuid: uuid}], scope)
+        )
+    end
   end
 
   defp order_reason(blocker), do: Map.put(blocker, :kind, :order)
@@ -10042,7 +10077,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           <.row_status a={a} dom={dom(@project, a)} shown={read_status(@locked_blocks, a)} fx={@fx} is_template={@is_template} movable={@movable} floor_moves={@floor_moves} hints={gate_row(@gate_hints, a)} />
                         </span>
                         <.block_waits uuid={a.uuid} held={@locked_blocks[a.uuid]} />
-                        <.row_action :if={not held_done?(@held_done, a)} a={a} dom={dom(@project, a)} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} />
+                        <.row_action :if={not held_done?(@held_done, a)} a={a} dom={dom(@project, a)} fx={@fx} is_template={@is_template} movable={@movable} hints={gate_row(@gate_hints, a)} next?={next_on_row?(MapSet.member?(@strict_projects, a.project_uuid), @quick_projects, a)} />
                         <span class="badge badge-secondary badge-sm gap-1 shrink-0 max-sm:hidden">
                           <.icon name="hero-folder" class="w-3 h-3" /> {gettext("Sub-project")}
                         </span>

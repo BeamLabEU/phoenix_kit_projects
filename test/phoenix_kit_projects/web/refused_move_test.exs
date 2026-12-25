@@ -20,12 +20,15 @@ defmodule PhoenixKitProjects.Web.RefusedMoveTest do
 
   test "another's task offers no moves, one's own does", %{conn: conn} do
     ctx = tree!(:department)
+    # Where a row has its next step as a button.
+    quick!(ctx.route)
     conn = put_test_scope(conn, worker_scope(ctx.user))
     {:ok, lv, _} = live(conn, "/en/admin/projects/#{ctx.block.uuid}")
 
     assert menus(lv, ctx.mine) == {true, true}
     assert menus(lv, ctx.others) == {false, false}
-    refute has_element?(lv, "#row-done-#{ctx.others.uuid}")
+    assert has_element?(lv, "#row-start-#{ctx.mine.uuid}")
+    refute has_element?(lv, "#row-start-#{ctx.others.uuid}")
   end
 
   test "a move refused is said, in an embed too", %{conn: conn} do

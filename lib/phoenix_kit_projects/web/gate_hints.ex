@@ -4,12 +4,15 @@ defmodule PhoenixKitProjects.Web.GateHints do
   from — **start** and **done** (`PhoenixKitProjects.Gate`): the caption that
   stands under a button or a menu entry.
 
-  Everything comes from one `Gate.context/2` per page load, built from the
-  rows the page already holds; the rows are judged in memory, as the write
-  judges them (`Gate.transition_refusals/3`: a row closes with the open tasks
-  under it, and the rows closed together count as done for the order). A
-  project with no condition left to tick and no strict order has an inactive
-  context, and there is nothing to say (`empty/0`).
+  The rows are judged in memory, as the write judges them
+  (`Gate.transition_refusals/3`: a row closes with the open tasks under it, and
+  the rows closed together count as done for the order). A project with no
+  condition left to tick and no strict order has nothing to say (`empty/0`).
+
+  The task window asks for its one project (`build/4`, one `Gate.context/2`).
+  The project page draws the rows of its open sub-projects too, each judged by
+  its own project's rules: it hands over all of them at once with what it has
+  read already (`build_many/3`), so the reads do not grow with their number.
 
   A hint says `disabled?` when something in this project holds the step: a
   condition of the row, or a row of this project it waits on. The page and the
@@ -18,9 +21,6 @@ defmodule PhoenixKitProjects.Web.GateHints do
   order), the button stays on and only the caption is shown: the blocker may
   have been closed since, and the page would not be told. The server judges
   the step in any case.
-
-  The page's rows only: the tasks of an expanded sub-project belong to another
-  project's context and are not judged in advance.
 
   Names of the rows a task waits on are said as `Projects.refusal_text/2`
   says them: a task of a project the viewer cannot open is not named
@@ -74,10 +74,51 @@ defmodule PhoenixKitProjects.Web.GateHints do
           uuid -> Enum.filter(rows, &(&1.uuid == uuid))
         end
 
-      judged |> judge(ctx, rows) |> render(project, scope)
+      render([{project.uuid, judge(judged, ctx, rows)}], scope)
     else
       empty()
     end
+  end
+
+  @doc """
+  `build/4` for a page: the rows of several projects, `[{project, rows}]`, with
+  what the page has read for all of them: `checks` — the conditions of the
+  rows, by row (`Checks.list_many/1`; the ticked ones are left out here),
+  `strict` — the projects the strict order acts on, `order` —
+  `Order.load_many/1`'s answer for those.
+  """
+  @spec build_many([{Project.t(), [Assignment.t()]}], term(), %{
+          checks: %{binary() => [map()]},
+          strict: MapSet.t(binary()),
+          order: map() | nil
+        }) :: t()
+  def build_many(groups, scope, %{checks: checks, strict: strict, order: order}) do
+    judged =
+      for {%Project{} = project, rows} <- groups,
+          project.is_template != true,
+          ctx =
+            Gate.known_context(
+              project.uuid,
+              to_tick(rows, checks),
+              if(MapSet.member?(strict, project.uuid), do: order)
+            ),
+          ctx.active?,
+          do: {project, ctx, rows}
+
+    auto = judged |> Enum.map(&elem(&1, 0)) |> Features.on_many("subproject_auto")
+
+    judged
+    |> Enum.map(fn {%{uuid: uuid}, ctx, rows} ->
+      {uuid, judge(rows, Map.put(ctx, :subproject_auto, auto[uuid]), rows)}
+    end)
+    |> render(scope)
+  end
+
+  defp to_tick(rows, checks) do
+    for %{uuid: uuid} <- rows,
+        [_ | _] = open <- [checks |> Map.get(uuid, []) |> Enum.filter(&is_nil(&1.checked_at))],
+        into: %{},
+        do: {uuid, open}
   end
 
   @doc """
@@ -133,32 +174,37 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   # ── What is said ────────────────────────────────────────────────────
 
-  defp render(reasons, project, scope) do
-    all = reasons |> Map.values() |> Enum.flat_map(&Map.values/1) |> List.flatten()
+  # `judged`: `[{project_uuid, what judge/3 answered for its rows}]`.
+  defp render(judged, scope) do
+    all =
+      for {_project, rows} <- judged,
+          {_row, steps} <- rows,
+          {_step, list} <- steps,
+          reason <- list,
+          do: reason
+
     open = Projects.open_projects(all, scope)
     # The words of every reason in the viewer's language, read once.
     words = all |> Projects.localize_refusals() |> Map.new(&{reason_id(&1), &1})
 
-    reasons =
-      Map.new(reasons, fn {uuid, steps} ->
-        {uuid,
-         Map.new(steps, fn {step, list} -> {step, Enum.map(list, &words[reason_id(&1)])} end)}
-      end)
-
-    texts =
-      for {uuid, steps} <- reasons,
+    rows =
+      for {project_uuid, rows} <- judged,
+          {uuid, steps} <- rows,
           held = Map.reject(steps, fn {_step, list} -> list == [] end),
           held != %{},
           into: %{} do
-        {uuid, Map.new(held, fn {step, list} -> {step, hint(list, project, open)} end)}
+        {uuid,
+         Map.new(held, fn {step, list} ->
+           {step, list |> Enum.map(&words[reason_id(&1)]) |> hint(project_uuid, open)}
+         end)}
       end
 
-    %{rows: texts}
+    %{rows: rows}
   end
 
   defp reason_id(%{kind: kind, uuid: uuid}), do: {kind, uuid}
 
-  defp hint(reasons, %Project{uuid: project_uuid}, open),
+  defp hint(reasons, project_uuid, open),
     do: %{
       text: caption(reasons, open),
       disabled?: Enum.any?(reasons, &own?(&1, project_uuid)),

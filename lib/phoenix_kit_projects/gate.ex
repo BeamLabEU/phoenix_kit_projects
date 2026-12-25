@@ -95,22 +95,31 @@ defmodule PhoenixKitProjects.Gate do
     order? = Keyword.get(opts, :order, true) and Order.enabled?(project_uuid)
 
     if (checks? or order?) and not template?(project_uuid) do
-      %{
-        project_uuid: project_uuid,
-        active?: true,
-        checks: if(checks?, do: Checks.pending(project_uuid), else: %{}),
-        order: if(order?, do: Order.load(project_uuid)),
-        closing: MapSet.new()
-      }
+      known_context(
+        project_uuid,
+        if(checks?, do: Checks.pending(project_uuid), else: %{}),
+        if(order?, do: Order.load(project_uuid))
+      )
     else
-      %{
-        project_uuid: project_uuid,
-        active?: false,
-        checks: %{},
-        order: nil,
-        closing: MapSet.new()
-      }
+      known_context(project_uuid, %{}, nil)
     end
+  end
+
+  @doc """
+  `context/2` from what a caller judging several projects has read for all of
+  them at once: the conditions left to tick, by task, and what
+  `Order.load_many/1` answered (`nil` where the strict order does not act on
+  this project). Reads nothing; a template is the caller's to leave out.
+  """
+  @spec known_context(binary(), map(), map() | nil) :: map()
+  def known_context(project_uuid, checks, order) do
+    %{
+      project_uuid: project_uuid,
+      active?: checks != %{} or order != nil,
+      checks: checks,
+      order: order,
+      closing: MapSet.new()
+    }
   end
 
   defp template?(project_uuid) do

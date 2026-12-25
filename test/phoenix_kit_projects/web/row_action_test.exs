@@ -1,5 +1,8 @@
 defmodule PhoenixKitProjects.Web.RowActionTest do
-  @moduledoc "The Start / Done button on a task's row."
+  @moduledoc """
+  The Start / Done button on a task's row: drawn only where the strict order
+  or Done without questions acts on the row's project, there or above.
+  """
 
   use PhoenixKitProjects.LiveCase, async: false
 
@@ -11,9 +14,96 @@ defmodule PhoenixKitProjects.Web.RowActionTest do
 
   defp status(row), do: Projects.get_assignment(row.uuid).status
 
+  defp flags!(project, flags) do
+    {:ok, project} = Features.set_flags(project, flags)
+    project
+  end
+
+  defp button?(view, row),
+    do:
+      has_element?(view, "#row-start-#{dom(view, row)}") or
+        has_element?(view, "#row-done-#{dom(view, row)}")
+
   setup %{conn: conn} do
-    project = fixture_project(%{"start_mode" => "immediate"})
+    project =
+      %{"start_mode" => "immediate"} |> fixture_project() |> flags!(%{"strict_order" => true})
+
     %{conn: put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid)), project: project}
+  end
+
+  describe "where it is drawn" do
+    test "with every switch off a row has no button; its status opens the choices", ctx do
+      project = fixture_project(%{"start_mode" => "immediate"})
+      # Else a block's row follows its tasks and never has a button.
+      project = flags!(project, %{"subproject_auto" => false})
+      todo = task!(project, "Plain")
+      started = task!(project, "Started", [], %{"status" => "in_progress"})
+      {block, link} = subproject!(project, "Block")
+      inside = task!(block, "Inside")
+      {:ok, view, _} = show(ctx.conn, project)
+      render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
+
+      for row <- [todo, started, link, inside], do: refute(button?(view, row))
+      assert has_element?(view, "#row-status-pop-#{dom(view, todo)}")
+    end
+
+    test "conditions alone bring no button, only what is left to tick", ctx do
+      project = fixture_project(%{"start_mode" => "immediate"})
+
+      row =
+        task!(project, "Measure", [], %{}, checks: [%{"phase" => "start", "title" => "Keys"}])
+
+      {:ok, view, _} = show(ctx.conn, project)
+
+      refute button?(view, row)
+      assert has_element?(view, "#row-step-hint-#{dom(view, row)}", "tick 1 condition")
+    end
+
+    for flag <- ~w(strict_order quick_done) do
+      test "#{flag} draws it, on a project where no task waits on another too", ctx do
+        project =
+          %{"start_mode" => "immediate"}
+          |> fixture_project()
+          |> flags!(%{unquote(flag) => true})
+
+        row = task!(project, "Alone")
+        {:ok, view, _} = show(ctx.conn, project)
+
+        assert button?(view, row)
+      end
+
+      test "#{flag} of the project above draws it on an open block's rows, and on the block's page",
+           ctx do
+        project =
+          %{"start_mode" => "immediate"}
+          |> fixture_project()
+          |> flags!(%{unquote(flag) => true})
+
+        {block, link} = subproject!(project, "Block")
+        row = task!(block, "Inside")
+
+        {:ok, view, _} = show(ctx.conn, project)
+        render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
+        assert button?(view, row)
+
+        {:ok, view, _} = show(ctx.conn, block)
+        assert button?(view, row)
+      end
+
+      test "#{flag} of a block draws it on the block's rows only", ctx do
+        project = fixture_project(%{"start_mode" => "immediate"})
+        outside = task!(project, "Outside")
+        {block, link} = subproject!(project, "Block")
+        flags!(block, %{unquote(flag) => true})
+        inside = task!(block, "Inside")
+
+        {:ok, view, _} = show(ctx.conn, project)
+        render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
+
+        assert button?(view, inside)
+        refute button?(view, outside)
+      end
+    end
   end
 
   test "Start moves a task to in progress, then the row offers Done", ctx do
@@ -66,6 +156,7 @@ defmodule PhoenixKitProjects.Web.RowActionTest do
 
   test "drawn only on the rows the viewer may move, expanded blocks included", %{conn: conn} do
     ctx = tree!(:person, flag: :route)
+    flags!(ctx.route, %{"strict_order" => true})
     conn = put_test_scope(conn, worker_scope(ctx.user))
     {:ok, view, _} = show(conn, ctx.route)
     render_click(view, "toggle_subproject", %{"uuid" => ctx.block_link.uuid})
