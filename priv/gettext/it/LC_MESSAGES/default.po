@@ -11761,6 +11761,11 @@ msgstr "Da: %{app}"
 msgid "Assignees can open and work their tasks"
 msgstr "Gli assegnatari possono aprire e svolgere le proprie attività"
 
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments, files, hours and history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
+msgstr "Chi ha un’attività qui legge tutto ciò che legge un osservatore, in questo progetto e in quelli sottostanti: tutte le attività, i commenti, i file, le ore e la cronologia. Può lavorare solo alle proprie attività. L’accesso resta anche quando l’attività è completata. Termina quando la persona viene tolta dall’attività, quando il suo account o la sua scheda del personale viene disattivata, o quando questa funzione viene disattivata."
+
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Can start next: %{tasks}"

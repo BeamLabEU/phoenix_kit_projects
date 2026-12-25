@@ -54,6 +54,19 @@ defmodule PhoenixKitProjects.Web.ProjectModulesLiveTest do
     refute Features.on?(project.uuid, "assignees")
   end
 
+  # Who switches it on opens the whole project to everybody on a task in it.
+  test "a flag says under its label what the label cannot", %{conn: conn, project: project} do
+    {:ok, modules, _html} = live(conn, "/en/admin/projects/#{project.uuid}/modules")
+    {:ok, form, _html} = live(conn, "/en/admin/projects/new")
+
+    for view <- [modules, form] do
+      note = "[data-flag-note=assignee_access]"
+      assert has_element?(view, note, "all tasks, comments, files, hours and history")
+      assert has_element?(view, note, "Access stays after the task is done.")
+      refute has_element?(view, "[data-flag-note=assignees]")
+    end
+  end
+
   test "dependency matrix disables dependents and explains", %{conn: conn, project: project} do
     {:ok, _} = Features.set_flags(project, %{"scheduling" => false})
 

@@ -49,7 +49,8 @@ defmodule PhoenixKitProjects.Authz do
 
   With the `assignee_access` feature (off by default) the people on a task
   also get `:view` on the flagged project's tree and `:update_status`,
-  `:log_time` and `:comment` on their own tasks — never a role
+  `:log_time` and `:comment` on their own tasks — never a role. It lasts for
+  as long as they are on a task there, a done one too
   (`PhoenixKitProjects.AssigneeAccess`).
 
   ## Context

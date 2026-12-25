@@ -15,10 +15,16 @@ defmodule PhoenixKitProjects.AssigneeAccess do
 
   Nothing else, and it is **not a role**: `Authz.effective_role/2`, member
   lists and every other action are as without it. Asked only by
-  `PhoenixKitProjects.Authz` (and never for the `:public` context). Every
-  answer is read from the database as stored now, so taking someone off a
-  task takes their access with it. An account that is not active, and a
-  staff record that is not, get nothing; any failed read answers no.
+  `PhoenixKitProjects.Authz` (and never for the `:public` context).
+
+  `:view` is a viewer's: somebody with one task in the tree reads all its
+  tasks, comments, files, hours and history.
+
+  The access does not end with the work: somebody whose task is done keeps
+  it, to reopen the task or to hear that it is on hold again. It ends when
+  they are taken off the task, when their account or staff record is no
+  longer active, and when the flag is switched off. Every answer is read
+  from the database as stored now; any failed read answers no.
 
   The API does not read this flag, on purpose: a personal key reaches what
   its owner's **role** reaches, and this is not a role. Such a key is refused
@@ -108,6 +114,28 @@ defmodule PhoenixKitProjects.AssigneeAccess do
     e -> failed(e, [])
   catch
     :exit, _ -> []
+  end
+
+  @doc """
+  Whether being on the task `assignment_uuid` may be new to `projects_for/1`:
+  the user is on it, themselves or through a team or department.
+  """
+  @spec on_task?(binary(), binary()) :: boolean()
+  def on_task?(user_uuid, assignment_uuid) do
+    case People.keys_of_user(user_uuid) do
+      [] ->
+        false
+
+      keys ->
+        keys
+        |> assigned()
+        |> where([a], a.uuid == ^assignment_uuid)
+        |> RepoHelper.repo().exists?()
+    end
+  rescue
+    e -> failed(e, false)
+  catch
+    :exit, _ -> false
   end
 
   defp tops_of(worked) do

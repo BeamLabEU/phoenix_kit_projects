@@ -319,7 +319,11 @@ Repo-local aliases:
   router-mounted admin pages — never for an off-router `live_render`. So every
   embeddable page asks its own rights (`Authz`) of the viewer it rebuilds from
   `session["current_user_uuid"]`, at mount and at its events, and an embed
-  without the uuid is refused what needs one. Those checks trust the uuid: the
+  without the uuid is refused what needs one. A page that shows a project and
+  reloads on its messages asks `:view` again first
+  (`WebHelpers.while_viewable/3`; the task view in its own `load/3`) and
+  renders `refused_frame/1` while refused. One question is several reads: fold
+  a burst before it, as the project page does. Those checks trust the uuid: the
   **host** must source it from its own trusted server-side scope, never request
   params. Pass a string UUID, never a `%User{}`
   struct — a struct serializes the password hash into the client-readable
@@ -678,7 +682,8 @@ These gates are checked against the embed's reconstructed scope too, so an
 embed of `TasksLive` (writes), `TaskFormLive` or `ProjectsSettingsLive` must
 pass a `current_user_uuid` holding the sub-key. `TemplatesLive`, the list of
 `TasksLive` and the new-project form ask the module key: without it they show
-the refusal and read no template and no library task.
+the refusal and read no template and no library task, and `OverviewLive` counts
+0 on its Task Library and Templates tiles.
 
 Comment moderation (`phoenix_kit_comments`' `moderatable_resources/2`, on
 `ResourceLinks` and `CommentNotices`, answered by `CommentModeration`):
@@ -2023,12 +2028,20 @@ reference:
   nothing is released. Under `turn_passing` the turn passes all the same:
   the blocks behind the finished one are entered at once (no dialog lists
   them), and the waiting steps go on wherever no dialog holds them.
+- **Access by a task** (`assignee_access`, opt-in, `AssigneeAccess`): someone
+  with one task in the tree reads all of it as a viewer does and works their
+  own tasks. It stays after the task is done; it ends when they are taken off
+  the task, when the account or the staff record is not active, or when the
+  flag goes off. The flag's `note` says the same to whoever switches it on:
+  change both together. The project page and the task window ask `:view`
+  again before every click there (`Web.ViewGuard`).
 - **"My steps"** (`MySteps`, the top of My Projects): the viewer's open steps
   in `Members.listed_projects/1` and the blocks inside, counted as
   `AssigneeAccess.tasks_among/3` counts them, with the SHOWN status (a step
   the strict order holds waits). Everything is read for all projects at once;
-  keep it so, the page reloads on every burst of changes. What is under way
-  and what a step reads as is one rule, `OpenSteps` (over `Order.blockers/2`
+  keep it so, the page reloads on every burst of changes in or above its
+  projects (`MySteps.around/1`), and on what can list another one. What is
+  under way and what a step reads as is one rule, `OpenSteps` (over `Order.blockers/2`
   and `Handoffs.under_way/1`); a host asks `OpenSteps.by_root/1` for the
   steps that can be worked now in many projects. It checks no rights. A Done
   the viewer holds reads as held there, with Undo, and its outcome is said

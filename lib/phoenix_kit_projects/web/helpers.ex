@@ -37,12 +37,13 @@ defmodule PhoenixKitProjects.Web.Helpers do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKit.Utils.RecipientLocale
-  alias PhoenixKitProjects.{Authz, Extensions, Projects}
-  import Phoenix.Component, only: [sigil_H: 2]
-
+  alias PhoenixKitComments.Web.CommentsComponent
+  alias PhoenixKitProjects.{Authz, Extensions, Paths, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Web.WriteGate
   alias PhoenixKitWeb.Components.Core.Input
+
+  import Phoenix.Component, only: [sigil_H: 2]
 
   require Logger
 
@@ -930,23 +931,49 @@ defmodule PhoenixKitProjects.Web.Helpers do
 
   A refusal at mount is final. One after the page opened lasts only while
   the right is missing: a page that asks again calls `lift_refusal/1` when
-  the answer is yes. `Web.ViewGuard` does not come through here: its own
-  event hook halts and asks again at every event.
+  the answer is yes.
 
   The seal halts the page's own events only. A component's events and the
   messages it sends the page run past it, so a page whose markup holds
-  components renders `refused_frame/1` instead when `refused?` is set.
-  Hooks attached before the refusal still run first (`open_embed`, the AI
-  translate gate).
+  components renders `refused_frame/1` instead when `refused?` is set, and
+  names its comment boxes (`comment_boxes/2`): one that is not drawn any more
+  is still there until the browser lets it go. Hooks attached before the
+  refusal still run first (`open_embed`, the AI translate gate).
   """
   @spec close_refused(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
           Phoenix.LiveView.Socket.t()
   def close_refused(socket, message, fallback_path) do
+    empty_comment_boxes(socket)
+
     socket
     |> Phoenix.LiveView.put_flash(:error, message)
     |> Phoenix.Component.assign(:refused?, true)
     |> WriteGate.seal()
     |> close_or_navigate(fallback_path)
+  end
+
+  @doc """
+  Names the comment boxes the page may draw (their component ids), for
+  `close_refused/3` to empty.
+
+  LiveView removes a component on the server only when the browser says that
+  it has let it go, and answers it until then. A client that never says so
+  would go on reading the thread, and posting to it as the viewer the box was
+  given.
+  """
+  @spec comment_boxes(Phoenix.LiveView.Socket.t(), [String.t()]) :: Phoenix.LiveView.Socket.t()
+  def comment_boxes(socket, ids), do: Phoenix.Component.assign(socket, :comment_boxes, ids)
+
+  # Nobody to post as, on a record nobody has written about. Drawn again, a
+  # box gets both from the page.
+  defp empty_comment_boxes(socket) do
+    for id <- socket.assigns[:comment_boxes] || [] do
+      Phoenix.LiveView.send_update(CommentsComponent,
+        id: id,
+        current_user: nil,
+        resource_uuid: Ecto.UUID.generate()
+      )
+    end
   end
 
   @doc "Undoes `close_refused/3` on a page that was given the right back."
@@ -959,6 +986,36 @@ defmodule PhoenixKitProjects.Web.Helpers do
   end
 
   def lift_refusal(socket), do: socket
+
+  @doc """
+  Asks an open page's viewer again before `reload` reads `project` for
+  them, as its mount did (`template_or_viewable?/2`). Somebody who may not
+  view it any more is refused, once, however many changes follow; a refusal
+  is lifted when the answer is yes again. Give it the project as it is now
+  where the change may be to the project itself.
+  """
+  @spec while_viewable(
+          Phoenix.LiveView.Socket.t(),
+          map(),
+          (Phoenix.LiveView.Socket.t() -> Phoenix.LiveView.Socket.t())
+        ) :: Phoenix.LiveView.Socket.t()
+  def while_viewable(socket, project, reload) do
+    if template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]),
+      do: socket |> lift_refusal() |> reload.(),
+      else: refuse_view(socket)
+  end
+
+  @doc "Refuses an open page whose viewer may not view its project any more, once."
+  @spec refuse_view(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def refuse_view(%{assigns: %{refused?: true}} = socket), do: socket
+
+  def refuse_view(socket) do
+    close_refused(
+      socket,
+      gettext("You no longer have access to this project."),
+      Paths.projects()
+    )
+  end
 
   @doc "What a refused page renders: the reason, and nothing to send events to."
   def refused_frame(assigns) do

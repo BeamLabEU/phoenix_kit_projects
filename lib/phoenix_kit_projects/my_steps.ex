@@ -39,12 +39,13 @@ defmodule PhoenixKitProjects.MySteps do
           steps: [step()],
           more: non_neg_integer(),
           waiting: [step()],
-          waiting_count: non_neg_integer()
+          waiting_count: non_neg_integer(),
+          around: MapSet.t(binary()) | nil
         }
 
-  @empty %{steps: [], more: 0, waiting: [], waiting_count: 0}
+  @empty %{steps: [], more: 0, waiting: [], waiting_count: 0, around: nil}
 
-  @doc "No steps."
+  @doc "No steps, and nothing known of what they hang on."
   @spec empty() :: t()
   def empty, do: @empty
 
@@ -52,12 +53,12 @@ defmodule PhoenixKitProjects.MySteps do
   The steps of `user_uuid` in `projects` and the blocks inside them: those in
   progress, then those that can be started, each by deadline and then the
   oldest first; `waiting` apart, in the same order. At most #{@limit} of each,
-  with how many there are. A failed read is an empty list.
+  with how many there are. `around` is `around/1`'s answer, read anyway. A
+  failed read is `empty/0`.
   """
   @spec list(binary(), [Project.t()]) :: t()
   def list(user_uuid, projects) when is_binary(user_uuid) and is_list(projects) do
-    seen = projects |> Enum.map(& &1.uuid) |> Projects.viewable_subtrees_uuids()
-    lines = Projects.lines(seen)
+    {seen, lines} = trees(projects)
 
     tasks =
       user_uuid
@@ -73,7 +74,8 @@ defmodule PhoenixKitProjects.MySteps do
       steps: steps,
       more: length(open) - length(steps),
       waiting: folded,
-      waiting_count: length(waiting)
+      waiting_count: length(waiting),
+      around: projects_in(lines)
     }
   rescue
     e ->
@@ -82,6 +84,31 @@ defmodule PhoenixKitProjects.MySteps do
   catch
     :exit, _ -> @empty
   end
+
+  @doc """
+  The projects a change in which can change what is said of `projects`: they
+  themselves, the blocks inside them, and the projects above, whose order can
+  hold a step back. Nil when that cannot be read: any project may be one.
+  """
+  @spec around([Project.t()]) :: MapSet.t(binary()) | nil
+  def around(projects) when is_list(projects) do
+    {_seen, lines} = trees(projects)
+    projects_in(lines)
+  rescue
+    e ->
+      Logger.warning("[Projects.MySteps] failed: #{Exception.message(e)}")
+      nil
+  catch
+    :exit, _ -> nil
+  end
+
+  defp trees(projects) do
+    seen = projects |> Enum.map(& &1.uuid) |> Projects.viewable_subtrees_uuids()
+    {seen, Projects.lines(seen)}
+  end
+
+  defp projects_in(lines),
+    do: for({_uuid, line} <- lines, project <- line, into: MapSet.new(), do: project.uuid)
 
   # A number sorts before an atom: a step with no deadline comes last.
   defp order(task) do

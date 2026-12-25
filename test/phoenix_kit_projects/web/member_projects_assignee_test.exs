@@ -9,7 +9,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
 
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{AssigneeAccess, Authz, Members, Notices, Paths, Projects}
+  alias PhoenixKitProjects.{AssigneeAccess, Authz, Features, Members, Notices, Paths, Projects}
   alias PhoenixKitProjects.QueryCounter
   alias PhoenixKitProjects.Test.Access
   alias PhoenixKitProjects.Web.{PopupHostLive, ProjectShowLive}
@@ -205,6 +205,225 @@ defmodule PhoenixKitProjects.Web.MemberProjectsAssigneeTest do
 
       assert opened(view) == []
       refute has_element?(view, entry(ctx.route))
+    end
+
+    test "ends in the open page too, and says why", %{conn: conn} do
+      ctx = tree!(:person)
+      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.block.uuid}")
+      assert [show] = opened(view)
+      assert render(show) =~ "Others "
+
+      unassign(ctx.mine)
+      _ = :sys.get_state(view.pid)
+
+      assert_patch(view)
+      assert opened(view) == []
+
+      assert has_element?(
+               view,
+               "#my-step-refused-#{ctx.block.uuid}",
+               "You no longer have access to this project."
+             )
+
+      refute has_element?(view, entry(ctx.route))
+    end
+
+    test "also in the middle of a burst", %{conn: conn} do
+      ctx = tree!(:person)
+      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.block.uuid}")
+
+      task!(ctx.block, "One more")
+      _ = :sys.get_state(view.pid)
+      unassign(ctx.mine)
+      send(view.pid, :reload_settled)
+      _ = :sys.get_state(view.pid)
+
+      assert_patch(view)
+      assert opened(view) == []
+    end
+
+    test "a member who is removed, too", %{conn: conn} do
+      project = fixture_project(%{"start_mode" => "immediate"})
+      member = user!("member")
+      {:ok, _} = Members.add_member(project, member.uuid, role: "member")
+
+      {:ok, view, _} =
+        live(plain(conn, member), "/en/dashboard/projects?open=#{project.uuid}")
+
+      {:ok, _} = Members.remove_member(project, member.uuid)
+      _ = :sys.get_state(view.pid)
+
+      assert_patch(view)
+      assert has_element?(view, "#my-step-refused-#{project.uuid}", project.name)
+    end
+
+    test "a deleted project says that it was deleted", %{conn: conn} do
+      project = fixture_project(%{"start_mode" => "immediate"})
+      member = user!("member")
+      {:ok, _} = Members.add_member(project, member.uuid, role: "member")
+
+      {:ok, view, _} =
+        live(plain(conn, member), "/en/dashboard/projects?open=#{project.uuid}")
+
+      {:ok, _} = Projects.delete_project(project)
+      _ = :sys.get_state(view.pid)
+
+      assert_patch(view)
+      assert has_element?(view, "#my-step-refused-#{project.uuid}", "This project was deleted.")
+    end
+
+    test "the page stays while the project may be viewed", %{conn: conn} do
+      ctx = tree!(:person)
+      {:ok, view, _} = page(ctx, conn, "?open=#{ctx.route.uuid}")
+
+      unassign(ctx.others)
+      send(view.pid, :reload_settled)
+      _ = :sys.get_state(view.pid)
+      assert [_] = opened(view)
+
+      # Archived it leaves the list, but may still be viewed.
+      {:ok, _} = Projects.archive_project(ctx.route)
+      send(view.pid, :reload_settled)
+      _ = :sys.get_state(view.pid)
+      assert [_] = opened(view)
+    end
+  end
+
+  describe "what the page reads the list again for" do
+    # The list is read through the viewer's staff record's tasks and seats.
+    defp lists_again?(view, message) do
+      send(view.pid, :reload_settled)
+      send(view.pid, :reload_settled)
+      _ = :sys.get_state(view.pid)
+
+      QueryCounter.statements(fn ->
+        send(view.pid, message)
+        _ = :sys.get_state(view.pid)
+      end)
+      |> Enum.any?(&(&1 =~ "phoenix_kit_project_members"))
+    end
+
+    test "not a change in a project that has nothing to do with it", %{conn: conn} do
+      ctx = tree!(:person)
+      {:ok, view, _} = page(ctx, conn)
+      foreign = fixture_project(%{"start_mode" => "immediate"})
+      row = task!(foreign, "Theirs", [{"person", ctx.other.uuid}])
+      at = %{uuid: row.uuid, project_uuid: foreign.uuid}
+
+      again =
+        for {event, payload} <- [
+              {:assignment_created, at},
+              {:assignment_updated, at},
+              {:assignment_deleted, at},
+              {:assignment_reordered, %{project_uuid: foreign.uuid}},
+              {:dependency_added, at},
+              {:work_logged, %{uuid: foreign.uuid}},
+              {:project_labels_changed, %{uuid: foreign.uuid}},
+              {:project_completed, %{uuid: foreign.uuid}},
+              {:project_updated, %{uuid: Ecto.UUID.generate(), is_template: true}},
+              {:task_created, %{uuid: Ecto.UUID.generate()}},
+              {:task_updated, %{uuid: row.task_uuid}}
+            ],
+            lists_again?(view, {:projects, event, payload}),
+            do: event
+
+      assert again == []
+    end
+
+    test "a change in a listed tree, or to a task it names", %{conn: conn} do
+      ctx = tree!(:person)
+      for p <- [ctx.top, ctx.route, ctx.block], do: Projects.start_project(p)
+      {:ok, view, _} = page(ctx, conn)
+      in_block = %{uuid: ctx.others.uuid, project_uuid: ctx.block.uuid}
+
+      missed =
+        for {event, payload} <- [
+              {:assignment_created, in_block},
+              {:assignment_updated, in_block},
+              {:assignment_deleted, in_block},
+              {:assignment_reordered, %{project_uuid: ctx.route.uuid}},
+              {:dependency_removed, in_block},
+              {:project_completed, %{uuid: ctx.block.uuid}},
+              {:project_archived, %{uuid: ctx.route.uuid}},
+              {:project_deleted, %{uuid: ctx.block.uuid}},
+              {:task_updated, %{uuid: ctx.mine.task_uuid}}
+            ],
+            not lists_again?(view, {:projects, event, payload}),
+            do: event
+
+      assert missed == []
+    end
+
+    test "what lists a project it did not list", %{conn: conn} do
+      ctx = tree!(:person)
+      {:ok, view, _} = page(ctx, conn)
+
+      shows? = fn project ->
+        send(view.pid, :reload_settled)
+        _ = :sys.get_state(view.pid)
+        has_element?(view, entry(project))
+      end
+
+      # Put on a task there.
+      flagged = flag!(fixture_project(%{"start_mode" => "immediate"}))
+      row = task!(flagged, "Yours soon")
+      refute shows?.(flagged)
+      {:ok, _} = Projects.update_assignment_form(row, %{"assignees" => [ctx.key]})
+      assert shows?.(flagged)
+
+      # The flag comes on where they have a task; without it they had a seat.
+      later = fixture_project(%{"start_mode" => "immediate"})
+      task!(later, "Theirs already", [ctx.key])
+      {:ok, _} = Members.remove_member(later, ctx.user.uuid)
+      refute shows?.(later)
+      flag!(later)
+      assert shows?.(later)
+
+      # The project with their task is made a block of a flagged one.
+      within = fixture_project(%{"start_mode" => "immediate"})
+      task!(within, "Theirs already", [ctx.key])
+      {:ok, _} = Members.remove_member(within, ctx.user.uuid)
+      whole = flag!(fixture_project(%{"start_mode" => "immediate"}))
+      refute shows?.(whole)
+      {:ok, _} = Projects.link_subproject(whole.uuid, within.uuid)
+      assert shows?.(whole)
+
+      # A seat.
+      seated = fixture_project(%{"start_mode" => "immediate"})
+      refute shows?.(seated)
+      {:ok, _} = Members.add_member(seated, ctx.user.uuid, role: "member")
+      assert shows?.(seated)
+
+      # Out of the archive.
+      {:ok, archived} = Projects.archive_project(flagged)
+      refute shows?.(flagged)
+      {:ok, _} = Projects.unarchive_project(archived)
+      assert shows?.(flagged)
+    end
+
+    # The order of the blocks holds a step from a project the viewer may not
+    # open: what happens there changes what the step reads as.
+    test "a change in a project above a listed one", %{conn: conn} do
+      ctx = tree!(:person)
+      {:ok, _} = Features.set_flags(ctx.top, %{"strict_order" => true})
+      gate = task!(ctx.top, "Before the route")
+
+      link =
+        Enum.find(
+          Projects.list_assignments(ctx.top.uuid),
+          &(&1.child_project_uuid == ctx.route.uuid)
+        )
+
+      {:ok, _} = Projects.add_dependency(link.uuid, gate.uuid)
+      for p <- [ctx.top, ctx.route, ctx.block], do: Projects.start_project(p)
+      {:ok, view, _} = page(ctx, conn)
+      refute has_element?(view, "#my-step-#{ctx.mine.uuid}")
+
+      {:ok, _} = Projects.complete_assignment(gate, nil)
+      send(view.pid, :reload_settled)
+      _ = :sys.get_state(view.pid)
+
+      assert has_element?(view, "#my-step-#{ctx.mine.uuid}")
     end
   end
 

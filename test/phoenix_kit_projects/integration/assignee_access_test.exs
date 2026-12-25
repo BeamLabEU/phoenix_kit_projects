@@ -7,7 +7,7 @@ defmodule PhoenixKitProjects.Integration.AssigneeAccessTest do
 
   use PhoenixKitProjects.DataCase, async: false
 
-  alias PhoenixKitProjects.{Authz, Features, Members, Projects}
+  alias PhoenixKitProjects.{AssigneeAccess, Authz, Features, Members, Projects}
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitStaff.Schemas.Person
 
@@ -111,6 +111,24 @@ defmodule PhoenixKitProjects.Integration.AssigneeAccessTest do
         # asked with the row as it was read before: the stored one decides
         refute Authz.can?(s, ctx.block, :comment, ctx.mine)
         refute Authz.can?(s, ctx.block, :update_status, Projects.get_assignment(ctx.mine.uuid))
+      end
+
+      # They may have to reopen it, and hear when it is on hold.
+      test "keeps it when their only task is done, until they are taken off it", ctx do
+        for uuid <- [ctx.sub_inherits.uuid, ctx.mine.uuid],
+            do: {:ok, _} = uuid |> Projects.get_assignment() |> Projects.complete_assignment(nil)
+
+        done = Projects.get_assignment(ctx.mine.uuid)
+        assert done.status == "done"
+        s = scope(ctx.user)
+
+        for project <- [ctx.route, ctx.block], do: assert(Authz.can?(s, project, :view))
+        for action <- @granted, do: assert(Authz.can?(s, ctx.block, action, done))
+        assert [%{uuid: listed}] = AssigneeAccess.projects_for(ctx.user.uuid)
+        assert listed == ctx.route.uuid
+
+        set_assignees!(done, [{"person", ctx.other.uuid}])
+        refute Authz.can?(s, ctx.route, :view)
       end
 
       test "an inactive account gets nothing", ctx do

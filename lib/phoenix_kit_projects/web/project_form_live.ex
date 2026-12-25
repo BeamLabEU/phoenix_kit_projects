@@ -91,8 +91,6 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
         wrapper_class: wrapper_class,
         embed_redirect_to: redirect_to,
         live_action: live_action,
-        statuses_available: Statuses.available?(),
-        status_entities: status_entity_options(),
         # Seeded here, before apply_action: it is what decides them for a
         # real project, and assign_creation_state runs afterwards — a
         # default set there would clobber the answer.
@@ -103,6 +101,7 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
       |> WebHelpers.assign_embed_user(session)
       |> WebHelpers.attach_open_embed_hook()
       |> apply_action(live_action, resolved_params)
+      |> assign_status_options()
       |> assign_fx_and_presets()
       |> assign_creation_state()
       |> assign_assignee_state()
@@ -769,7 +768,11 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
     end
   end
 
-  # Staff option lists for the members/participants pickers, loaded once.
+  # Staff option lists for the members/participants pickers, loaded once;
+  # none for a refused form.
+  defp assign_assignee_state(%{assigns: %{refused?: true}} = socket),
+    do: assign(socket, participant_people: [], team_options: [], department_options: [])
+
   defp assign_assignee_state(socket) do
     assign(socket,
       participant_people: load_participant_people(),
@@ -817,6 +820,17 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
     e in [Postgrex.Error, DBConnection.ConnectionError, Ecto.QueryError] ->
       Logger.warning("[Projects] load_participant_people failed: #{Exception.message(e)}")
       []
+  end
+
+  # None for a refused form, like the staff lists.
+  defp assign_status_options(%{assigns: %{refused?: true}} = socket),
+    do: assign(socket, statuses_available: false, status_entities: [])
+
+  defp assign_status_options(socket) do
+    assign(socket,
+      statuses_available: Statuses.available?(),
+      status_entities: status_entity_options()
+    )
   end
 
   # Grouped status-source entities for the selector (status catalogs first,
