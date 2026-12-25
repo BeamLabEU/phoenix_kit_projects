@@ -1541,10 +1541,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           class="inline-flex items-center gap-1 shrink-0 max-sm:shrink max-sm:min-w-11 max-sm:order-last max-sm:ml-auto max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11"
           data-header-end
         >
+        <%!-- Writes at once: a reconnect must not send the old value again, over a
+             newer one. --%>
         <form
           :if={workflow_select?(assigns)}
           id={"project-status-#{@project.uuid}"}
           phx-change="change_workflow_status"
+          phx-auto-recover="ignore"
           class="flex items-center min-w-0"
         >
           <.select
@@ -4030,7 +4033,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 {@a.progress_pct}%
               </span>
               <%= if @a.track_progress and @may_progress? do %>
-                <.form for={%{}} id={"progress-#{@dom}"} phx-change="update_progress" class="flex items-center gap-1">
+                <%!-- Writes at once: a reconnect must not send the old value again, over a
+                     newer one. --%>
+                <.form for={%{}} id={"progress-#{@dom}"} phx-change="update_progress" phx-auto-recover="ignore" class="flex items-center gap-1">
                   <input type="hidden" name="uuid" value={@a.uuid} />
                   <input type="range" name="progress_pct" value={@a.progress_pct} min="0" max="100" step="5" phx-debounce="300" class="range range-xs range-primary w-20" />
                   <span class="text-xs text-base-content/60 w-8">{@a.progress_pct}%</span>

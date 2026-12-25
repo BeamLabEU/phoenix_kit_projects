@@ -36,6 +36,8 @@ function browser() {
   return b;
 }
 
+const TYPED_FORM = 'form[phx-change]:not([phx-auto-recover="ignore"])';
+
 const page = () => ({ parentElement: null });
 
 // A popup host in `root`: `frames` are its open windows, `typed` the title in
@@ -44,9 +46,9 @@ function host(b, root, id, frames, typed = []) {
   const view = { parentElement: { closest: () => root } };
   const dialogs = typed.map((value) => {
     const field = { name: "title", type: "text", value, getAttribute: () => null };
-    const attrs = { "data-pkp-version": value === "versioned" ? "v1" : null };
+    const attrs = { "data-pkp-version": value === "versioned" ? "v1" : null, "phx-auto-recover": value === "writes" ? "ignore" : undefined };
     const form = { elements: [field], attrs, getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; } };
-    return { closest: () => view, querySelector: (s) => (s === "form[phx-change]" ? form : null), querySelectorAll: () => [] };
+    return { closest: () => view, querySelector: (s) => (s === "form[phx-change]" || (s === TYPED_FORM && attrs["phx-auto-recover"] !== "ignore") ? form : null), querySelectorAll: () => [] };
   });
   view.querySelectorAll = () => dialogs;
   const hook = Object.create(b.hook);
@@ -196,4 +198,18 @@ test("a form with its record's version is left out of LiveView's own recovery", 
   hook.destroyed();
   assert.equal(hook.forms[0].attrs["phx-auto-recover"], "ignore");
   assert.equal(hook.forms[1].attrs["phx-auto-recover"], undefined);
+});
+
+// The project page in a window: its first form is the status picker, which
+// writes on a change. Sent back, it puts an old status over a newer one.
+test("a form that writes at once is not kept, its window still comes back", () => {
+  const b = browser();
+  const root = page();
+  const first = host(b, root, "k", ["project"], ["writes"]);
+  first.destroyed();
+  assert.equal(first.kept.values[0].length, 0);
+  const next = host(b, root, "k", []);
+  b.tick();
+  assert.deepEqual(next.sent, given("project"));
+  assert.deepEqual(next.replayed, [undefined]);
 });

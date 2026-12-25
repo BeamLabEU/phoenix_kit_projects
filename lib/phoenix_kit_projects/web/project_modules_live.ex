@@ -727,9 +727,12 @@ defmodule PhoenixKitProjects.Web.ProjectModulesLive do
                   <h4 class="mb-1 text-xs font-semibold uppercase opacity-50">
                     {gettext("Who can take part")}
                   </h4>
+                  <%!-- Writes at once: a reconnect must not send the old value again, over a
+                       newer one. --%>
                   <form
                     id={"portal-participation-form-#{@project.uuid}"}
                     phx-change="set_portal_participation"
+                    phx-auto-recover="ignore"
                     class="flex flex-wrap gap-3"
                   >
                     <.select

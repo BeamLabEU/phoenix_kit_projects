@@ -718,7 +718,9 @@ defmodule PhoenixKitProjects.Web.ProjectMembersLive do
                 size="sm"
                 class="grow text-sm font-medium"
               />
-              <form id={"member-role-#{member.user_uuid}"} phx-change="change_role" class="shrink-0">
+              <%!-- Writes at once: a reconnect must not send the old value again, over a
+                   newer one. --%>
+              <form id={"member-role-#{member.user_uuid}"} phx-change="change_role" phx-auto-recover="ignore" class="shrink-0">
                 <input type="hidden" name="user" value={member.user_uuid} />
                 <.role_select name="role" value={member.role} />
               </form>

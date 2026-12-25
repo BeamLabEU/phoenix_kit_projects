@@ -2673,6 +2673,11 @@
     return left.href === window.location.href && Date.now() - left.at <= KEPT_MS ? left.kept : null;
   }
 
+  // A window's form that holds what was typed. One that writes at once is left
+  // out: a project's page starts with its status picker, and an old status
+  // must not go back over a newer one.
+  var TYPED_FORM = 'form[phx-change]:not([phx-auto-recover="ignore"])';
+
   var KeepStack = {
     mounted: function () {
       watchSyncInputs();
@@ -2690,7 +2695,7 @@
       // LiveView recovers a form of the same id by itself on the rejoin,
       // whatever its record has become; these go back by `replayFrame`.
       this.dialogs().forEach(function (dialog) {
-        var form = dialog.querySelector("form[phx-change]");
+        var form = dialog.querySelector(TYPED_FORM);
         if (versionOf(form)) form.setAttribute("phx-auto-recover", "ignore");
       });
     },
@@ -2728,10 +2733,10 @@
         rich: dialogs.map(keepRich),
         // The record's version as the form had it (`data-pkp-version`).
         versions: dialogs.map(function (dialog) {
-          return versionOf(dialog.querySelector("form[phx-change]"));
+          return versionOf(dialog.querySelector(TYPED_FORM));
         }),
         values: dialogs.map(function (dialog) {
-          var form = dialog.querySelector("form[phx-change]");
+          var form = dialog.querySelector(TYPED_FORM);
           if (!form) return [];
           return Array.prototype.slice
             .call(form.elements)
@@ -2802,7 +2807,7 @@
       for (var i = 0; i < values.length; i++) {
         if (done[i]) continue;
         var d = dialogs[i];
-        var formReady = d && (!values[i] || values[i].length === 0 || d.querySelector(".phx-connected form[phx-change]"));
+        var formReady = d && (!values[i] || values[i].length === 0 || d.querySelector(".phx-connected " + TYPED_FORM));
         var richOk = d && richReady(d, rich[i] || []);
         if (formReady && (richOk || last)) {
           // At the deadline: the editors that are there.
@@ -2828,7 +2833,7 @@
   // 2026-11-26: codex, zai, grok — a reconnect must never write a stale
   // draft over a newer save by itself; a per-field guard could not tell).
   function replayFrame(dialog, saved, kept, version) {
-    var form = dialog.querySelector("form[phx-change]");
+    var form = dialog.querySelector(TYPED_FORM);
     var now = versionOf(form);
     if (version && now && version !== now) {
       offerKept(dialog, form, saved, kept);
@@ -2872,7 +2877,7 @@
   }
 
   function applyKept(dialog, saved, kept, force) {
-    var form = dialog.querySelector("form[phx-change]");
+    var form = dialog.querySelector(TYPED_FORM);
     var restoredRich = restoreRich(dialog, kept, force);
     if (!form || (saved.length === 0 && !restoredRich)) return;
     // The input event goes out from a field the FORM's `phx-change`

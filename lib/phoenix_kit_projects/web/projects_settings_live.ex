@@ -934,9 +934,12 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
 
           <%!-- Default status list: the entity a project's "Shared default"
                draws from. Pick any entity, or generate a starter list. --%>
+          <%!-- Writes at once: a reconnect must not send the old value again, over a
+               newer one. --%>
           <form id="default-status-entity-form"
             :if={@statuses_available}
             phx-change="select_default_status_entity"
+            phx-auto-recover="ignore"
             class="flex flex-col gap-2"
           >
             <.select
@@ -1001,7 +1004,9 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
             )}
           </p>
 
-          <form id="list-controls-form" phx-change="set_list_controls" class="grid gap-3 sm:grid-cols-2">
+          <%!-- Writes at once: a reconnect must not send the old value again, over a
+               newer one. --%>
+          <form id="list-controls-form" phx-change="set_list_controls" phx-auto-recover="ignore" class="grid gap-3 sm:grid-cols-2">
             <.select
               name="controls_mode"
               label={gettext("Show the controls")}
@@ -1062,9 +1067,12 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
                overflow / fit / opacity) appear for the chosen style. --%>
           <section class="flex flex-col gap-2">
             <.section_header icon="hero-tag" title={gettext("Labels")} />
+            <%!-- Writes at once: a reconnect must not send the old value again, over a
+                 newer one. --%>
             <form
               id="gantt-labels-form"
               phx-change="set_gantt_label"
+              phx-auto-recover="ignore"
               class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
             >
               <.select
@@ -1123,9 +1131,12 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
           <%!-- Bars --%>
           <section class="flex flex-col gap-2">
             <.section_header icon="hero-bars-3-bottom-left" title={gettext("Bars")} />
+            <%!-- Writes at once: a reconnect must not send the old value again, over a
+                 newer one. --%>
             <form
               id="gantt-bars-form"
               phx-change="set_gantt_label"
+              phx-auto-recover="ignore"
               class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
             >
               <.select
@@ -1192,7 +1203,9 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
                 label={gettext("Route around bars")}
                 on={@gantt_display.avoid_collisions}
               />
-              <form id="gantt-deps-form" phx-change="set_gantt_label" class="min-w-48">
+              <%!-- Writes at once: a reconnect must not send the old value again, over a
+                   newer one. --%>
+              <form id="gantt-deps-form" phx-change="set_gantt_label" phx-auto-recover="ignore" class="min-w-48">
                 <.select
                   name="bus_attach_mode"
                   label={gettext("Arrow attachment")}
@@ -1287,7 +1300,9 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
             />
           </div>
 
-          <form id="calendar-anim-form" phx-change="set_calendar_anim" class="flex flex-col gap-3">
+          <%!-- Writes at once: a reconnect must not send the old value again, over a
+               newer one. --%>
+          <form id="calendar-anim-form" phx-change="set_calendar_anim" phx-auto-recover="ignore" class="flex flex-col gap-3">
             <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <label class="flex flex-col gap-1">
                 <span class="text-sm font-medium">
