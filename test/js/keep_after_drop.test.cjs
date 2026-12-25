@@ -241,13 +241,14 @@ test("a window that came back and was closed is not handed on by the next drop",
 });
 
 // LiveView recovers a form of the same id by itself, whatever the record is
-// by then; one with a version is put back by this hook, against that version.
-test("a form with its record's version is left out of LiveView's own recovery", () => {
+// by then: an older text over a newer save; a new record's without its
+// description; and one it still remembers into every window opened later.
+test("a window's form is left out of LiveView's own recovery, a new record's too", () => {
   const b = browser();
   const hook = host(b, page(), "k", ["t1", "t2"], ["versioned", "plain"]);
   hook.destroyed();
   assert.equal(hook.forms[0].attrs["phx-auto-recover"], "ignore");
-  assert.equal(hook.forms[1].attrs["phx-auto-recover"], undefined);
+  assert.equal(hook.forms[1].attrs["phx-auto-recover"], "ignore");
 });
 
 // The project page in a window: its first form is the status picker, which
@@ -1252,4 +1253,213 @@ test("a condition's box left in focus shows the server's value after the return"
   assert.equal(back(box("SELECT", null, "manual")), "manual");
   assert.equal(back(box("INPUT", "50", null), false), "typed");
   assert.equal(back({ tagName: "INPUT", value: "typed", form: null, getAttribute: () => null }), "typed");
+});
+
+// ── What was picked for a new record: hidden fields the server draws ──
+
+const WHO = "assignment[assignees][]";
+
+// The picker's hidden fields: an empty one, then one per assignee. `hears`:
+// what the form would send, taken at each of its events.
+function picker(view, name = WHO) {
+  const own = [];
+  const draw = (...values) => {
+    own.splice(0).forEach((el) => view.drop(el));
+    ["", ...values].forEach((value) => own.push(hidden(view, name, value)));
+  };
+  const shown = () => view.form.elements.filter((el) => el.name === name).map((el) => el.value);
+  return { draw, shown };
+}
+
+function hidden(view, name, value) {
+  const el = Object.assign(view.add(name, value), { type: "hidden" });
+  const plainEvent = el.dispatchEvent;
+  el.dispatchEvent = () => {
+    view.heard = (view.heard || []).concat([view.form.elements.filter((e) => e.type === "hidden").map((e) => [e.name, e.value])]);
+    plainEvent();
+  };
+  el.cloneNode = () => { const copy = hidden(view, name, el.value); view.drop(copy); return copy; };
+  el.remove = () => view.drop(el);
+  view.form.appendChild = (node) => { view.form.elements.push(node); return node; };
+  const [one, all] = [view.form.querySelector, view.form.querySelectorAll];
+  const ending = (s) => (s.match(/^input\[type="hidden"\]\[name\$="(.+)"\]$/) || [])[1];
+  if (!view.hiddens) {
+    view.hiddens = true;
+    const found = (end) => view.form.elements.filter((e) => e.type === "hidden" && e.name.endsWith(end));
+    view.form.querySelector = (s) => (ending(s) ? found(ending(s))[0] || null : one(s));
+    view.form.querySelectorAll = (s) => (ending(s) ? found(ending(s)) : all(s));
+  }
+  return el;
+}
+
+function picked(b, root, version, ...who) {
+  const hook = host(b, root, "k", ["t"], [saved("server", version)]);
+  const view = drawn(b, hook, version);
+  view.who = picker(view);
+  view.who.draw(...who);
+  return Object.assign(view, { hook });
+}
+
+const withPicker = (v) => { v.who = picker(v); v.who.draw(); };
+const sentWho = (view) => (view.heard || []).map((form) => form.filter(([name, value]) => name === WHO && value).map(([, value]) => value));
+const wait = (b) => { for (let i = 0; i < 40; i++) b.tick(); };
+
+test("a new record's assignees go back, all of them, in their order, once", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, picked(b, root, null, "person:b", "team:a").hook, null, withPicker);
+  assert.deepEqual(sentWho(view), [["person:b", "team:a"]]);
+  // Sent, not left in the page: what stands there is the server's.
+  assert.deepEqual(view.who.shown(), [""]);
+  view.who.draw("person:b", "team:a");
+  wait(b);
+  assert.equal(view.heard.length, 1);
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("an assignee removed before the drop stays removed", () => {
+  const b = browser();
+  const root = page();
+  const first = picked(b, root, null, "person:a", "person:b");
+  first.who.draw("person:b");
+  assert.deepEqual(sentWho(bringBack(b, root, first.hook, null, withPicker)), [["person:b"]]);
+  const none = picked(b, root, null, "person:a");
+  none.who.draw();
+  assert.equal(bringBack(b, root, none.hook, null, withPicker).heard, undefined);
+});
+
+test("a saved record's assignees are not sent back over it", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, picked(b, root, "v1", "person:a").hook, "v1", withPicker);
+  wait(b);
+  assert.equal(view.heard, undefined);
+});
+
+test("no other hidden field is carried", () => {
+  const b = browser();
+  const root = page();
+  const first = picked(b, root, null, "person:a");
+  hidden(first, "assignment[description]", "words");
+  hidden(first, "_csrf_token", "secret");
+  first.hook.destroyed();
+  const names = first.hook.kept.values[0].map((field) => field.name);
+  assert.deepEqual(JSON.parse(JSON.stringify(names)), ["[assignees][]"]);
+});
+
+test("after Add & next the first task's assignees do not go to the second", () => {
+  const b = browser();
+  const root = page();
+  const first = picked(b, root, null, "person:a");
+  first.who.draw();
+  b.changed(first.form, "data-pkp-entry");
+  const view = bringBack(b, root, first.hook, null, withPicker);
+  wait(b);
+  assert.equal(view.heard, undefined);
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("Add & next while the assignees go back: not to the second task, now or after a drop", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, picked(b, root, null, "person:a").hook, null, withPicker);
+  b.changed(view.form, "data-pkp-entry");
+  wait(b);
+  assert.equal(view.heard.length, 1);
+  assert.equal(view.d.note.hidden, true);
+  assert.equal(bringBack(b, root, view.hook, null, withPicker).heard, undefined);
+});
+
+// The page still shows the first task, whole: it comes back as that task,
+// title and assignees together.
+test("a drop right on Add brings the first task's assignees with its own title only", () => {
+  const b = browser();
+  const root = page();
+  const first = picked(b, root, null, "person:a");
+  type(b, first.d.field, "First");
+  save(b, first, null);
+  const view = bringBack(b, root, first.hook, null, withPicker);
+  assert.equal(view.d.field.value, "First");
+  assert.deepEqual(sentWho(view), [["person:a"]]);
+});
+
+test("a window closed, another new one opened: the first one's assignees stay out of it", () => {
+  const b = browser();
+  const root = page();
+  const first = picked(b, root, null, "person:a");
+  first.hook.now([], []);
+  first.hook.now(["t"], [saved("", null)]);
+  const other = drawn(b, first.hook, null);
+  picker(other).draw();
+  const view = bringBack(b, root, first.hook, null, withPicker);
+  wait(b);
+  assert.equal(view.heard, undefined);
+  // And closed while they were on their way.
+  const again = bringBack(b, root, picked(b, root, null, "person:a").hook, null, withPicker);
+  again.d.isConnected = false;
+  wait(b);
+  assert.equal(again.heard.length, 1);
+  assert.equal(again.d.note.hidden, true);
+});
+
+test("Save waits for the assignees, though the person types on", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, picked(b, root, null, "person:a").hook, null, withPicker);
+  const sent = [];
+  view.form.requestSubmit = (by) => sent.push(by);
+  type(b, view.d.field, "typed on");
+  assert.equal(view.d.note.hidden, true);
+  assert.equal(save(b, view, null), false);
+  b.tick();
+  assert.deepEqual(sent, []);
+  view.who.draw("person:a");
+  b.tick();
+  assert.deepEqual(sent, [null]);
+});
+
+test("assignees the server does not take: the note, and its button sends them again", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, picked(b, root, null, "person:a").hook, null, withPicker);
+  wait(b);
+  assert.equal(view.d.note.hidden, false);
+  view.d.button.onclick();
+  assert.deepEqual(sentWho(view), [["person:a"], ["person:a"]]);
+});
+
+test("dropped again while the assignees go back: they go on", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, picked(b, root, null, "person:a").hook, null, withPicker);
+  assert.deepEqual(sentWho(bringBack(b, root, view.hook, null, withPicker)), [["person:a"]]);
+});
+
+test("the From library tab of a new task is open again", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", null)]);
+  hidden(drawn(b, hook, null), "task_mode", "existing");
+  const view = bringBack(b, root, hook, null, (v) => { v.mode = hidden(v, "task_mode", "new"); });
+  // The last of a name is the one the server takes.
+  assert.deepEqual(view.heard, [[["task_mode", "new"], ["task_mode", "existing"]]]);
+  assert.equal(view.mode.value, "new");
+});
+
+test("a new task nobody touched keeps nothing: its first tab is not a choice", () => {
+  const b = browser();
+  const hook = host(b, page(), "k", ["t"], [saved("", null)]);
+  const view = drawn(b, hook, null);
+  hidden(view, "task_mode", "new");
+  picker(view).draw();
+  hook.destroyed();
+  assert.equal(hook.kept.values[0].length, 0);
+});
+
+test("one more picked while the first goes back, dropped again: both go, once", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, picked(b, root, null, "person:a").hook, null, withPicker);
+  view.who.draw("person:a", "person:b");
+  assert.deepEqual(sentWho(bringBack(b, root, view.hook, null, withPicker)), [["person:a", "person:b"]]);
 });

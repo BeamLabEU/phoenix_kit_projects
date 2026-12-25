@@ -2645,6 +2645,38 @@
     });
   }
 
+  // A new record's assignees, and the tab its task comes from, are pressed and
+  // not typed: hidden fields the server draws. Only these two are carried, and
+  // never to a saved record, where another person's choice may be newer.
+  var PICKED = ["[assignees][]", "task_mode"];
+
+  function picksOf(form, name) {
+    var els = form.querySelectorAll('input[type="hidden"][name$="' + name + '"]');
+    // A new record starts with nobody and with "new": nobody's choice.
+    return Array.prototype.filter.call(els, function (el) { return el.value && el.value !== "new"; }).map(function (el) { return el.value; });
+  }
+
+  function keepPicked(form) {
+    if (!form || versionOf(form)) return [];
+    return PICKED.map(function (name) {
+      return { name: name, own: true, lang: null, checked: null, picked: picksOf(form, name) };
+    }).filter(function (field) { return field.picked.length > 0; });
+  }
+
+  // Sends one the way the form itself posts it. True while the server has not
+  // drawn it yet: Save waits for that (`later`).
+  function putPicked(form, field, later) {
+    var shown = picksOf(form, field.name);
+    if (field.picked.every(function (value) { return shown.indexOf(value) >= 0; })) return false;
+    var place = form.querySelector('input[type="hidden"][name$="' + field.name + '"]');
+    if (!place || later.sent[field.name]) return true;
+    later.sent[field.name] = true;
+    var ours = field.picked.map(function (value) { return form.appendChild(Object.assign(place.cloneNode(), { value: value })); });
+    announce(ours[0]);
+    ours.forEach(function (el) { el.remove(); });
+    return true;
+  }
+
   // What is still going back into a form (`applyKept`).
   var waiting = typeof WeakMap === "function" ? new WeakMap() : null;
 
@@ -2655,9 +2687,11 @@
     var form = mainOf(el.form || (typeof el.closest === "function" && el.closest("form")));
     if (!form) return;
     var later = waiting.get(form);
+    // Only the server's answer about what was picked is out: typing on is fine.
+    var answers = later && later.rich.length === 0 && later.saved.length > 0 && later.saved.every(function (field) { return later.sent[field.name]; });
     // Another choice than the kept one: the note offers that one again, with
     // the fields it draws.
-    if (later) later.stop(el.tagName === "SELECT" ? touchKey(el.name, part) : null);
+    if (later && !answers) later.stop(el.tagName === "SELECT" ? touchKey(el.name, part) : null);
     if (el.form && el.name) touch(form, el.name, langOf(el), el.value, part);
   }
 
@@ -2855,10 +2889,11 @@
       this.disconnected();
       leaveKept(this.el, this.kept);
       // LiveView recovers a form of the same id by itself on the rejoin,
-      // whatever its record has become; these go back by `replayFrame`.
+      // whatever its record has become, without a new record's description,
+      // and into every window opened later; these go back by `replayFrame`.
       this.dialogs().forEach(function (dialog) {
         var form = dialog.querySelector(TYPED_FORM);
-        if (versionOf(form)) form.setAttribute("phx-auto-recover", "ignore");
+        if (form) form.setAttribute("phx-auto-recover", "ignore");
       });
     },
     read: function () {
@@ -2915,7 +2950,9 @@
           var form = dialog.querySelector(TYPED_FORM);
           var later = form && waiting && waiting.get(form);
           var own = (form && touched && touched.get(form)) || (later && {});
-          if (!own) return [];
+          var picked = keepPicked(form);
+          if (!own) return picked;
+          var still = later ? later.saved.filter(function (field) { return !picked.some(function (p) { return p.name === field.name; }); }) : [];
           var lang = shownLang(dialog);
           var tabs = Object.keys(own).map(function (key) { return own[key]; }).filter(function (field) {
             return field.lang && field.lang !== lang;
@@ -2938,7 +2975,7 @@
                 value: el.value,
                 checked: el.type === "checkbox" || el.type === "radio" ? el.checked : null
               };
-            }).concat(tabs, keptParts(form, own), later ? later.saved : []);
+            }).concat(tabs, keptParts(form, own), still, picked);
         })
       };
       if (giving && this.shows(giving)) {
@@ -3123,7 +3160,7 @@
     var shown = shownLang(dialog);
     var asked = null;
     var tries = 0;
-    var later = { saved: saved, rich: kept, lang: lang };
+    var later = { saved: saved, rich: kept, lang: lang, sent: {} };
     var ended = false;
     function end() {
       ended = true;
@@ -3190,6 +3227,7 @@
     // form's, so announcing on the "Add dependency" select sent that event
     // and the server never heard the restored values.
     later.saved = later.saved.filter(function (field) {
+      if (field.picked) return true;
       var els = placesOf(form, field);
       if (els.length === 0) return field.own === true;
       if (field.own && touched) touch(form, field.name, field.lang, field.value, field.part);
@@ -3210,6 +3248,7 @@
       return false;
     });
     if (last) announce(last);
+    later.saved = later.saved.filter(function (field) { return !field.picked || putPicked(form, field, later); });
   }
 
   // A debounced field sends on blur, at once: before its tab is left, and

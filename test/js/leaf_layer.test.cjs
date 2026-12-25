@@ -80,7 +80,7 @@ test("nothing happens without an open dialog, or for a part already inside it", 
 
 test("reconnect captures only forms owned by this popup host", () => {
   const title = { name: "title", value: "Mine" };
-  const form = { elements: [title] };
+  const form = { elements: [title], querySelectorAll: () => [] };
   title.form = form;
   bundle.PhoenixKitProjectsInternals.noteTouch({ target: title });
   const own = {
