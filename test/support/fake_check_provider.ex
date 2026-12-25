@@ -65,6 +65,18 @@ defmodule PhoenixKitProjects.Test.FakeCheckProvider do
   def set_degraded(value) when is_boolean(value),
     do: Application.put_env(:phoenix_kit_projects, :fake_provider_degraded, value)
 
+  @doc "Lets the pause between two builds of a degraded catalog be over."
+  def end_pause do
+    key = {CheckCatalog, :degraded}
+
+    with {catalog, _built_at} <- :persistent_term.get(key, nil) do
+      long_ago = System.monotonic_time(:millisecond) - :timer.hours(1)
+      :persistent_term.put(key, {catalog, long_ago})
+    end
+
+    :ok
+  end
+
   @doc "An answer: yes to every question."
   def yes(questions), do: Map.new(questions, &{&1.ref, {:ok, true}})
 

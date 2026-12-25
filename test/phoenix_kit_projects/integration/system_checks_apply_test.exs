@@ -334,6 +334,36 @@ defmodule PhoenixKitProjects.Integration.SystemChecksApplyTest do
     end
   end
 
+  # Between the question and its answer the check was switched off, and a
+  # person ticked what the system no longer answers.
+  describe "apply_system/2: the check was switched off meanwhile" do
+    test "a person's tick in a system condition is theirs, whatever the answer", %{project: p} do
+      for off <- [:disabled, :undeclared],
+          outcome <- [{:ok, false, "awaiting_payment"}, {:ok, true}] do
+        FakeCheckCatalog.set_states(%{"host.paid" => :enabled})
+        {a, check} = cond!(p, "system", :open)
+        answer = answer_now(a, check, outcome)
+
+        FakeCheckCatalog.set_states(%{"host.paid" => off})
+        assert {:ok, %{checked_by_uuid: by}} = tick(a, check)
+        assert by
+
+        assert %{ticks: [], hints: []} = apply!(answer)
+        assert %{checked_by_uuid: ^by, checked_by_system: false} = reload(check)
+      end
+    end
+
+    test "nor is one taken while the application's list could not be had", %{project: p} do
+      {a, check} = cond!(p, "system", :person)
+      answer = answer_now(a, check, {:ok, false, "awaiting_payment"})
+      FakeCheckCatalog.set_states(%{"host.paid" => :unavailable})
+
+      # Not known to be off: the condition is still the system's.
+      assert %{ticks: [_]} = apply!(answer)
+      assert reload(check).checked_at == nil
+    end
+  end
+
   describe "apply_system/2: no answer" do
     test "keeps the tick and writes the host_unavailable hint", %{project: p} do
       {a, check} = cond!(p, "system", :system)
@@ -412,7 +442,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksApplyTest do
       assert %{checked_by_system: true} = reload(check)
     end
 
-    test "a closed task, a task under a done one, a template, a deleted condition", %{
+    test "a closed task, a task under a done one, a template, an archive, a deleted condition", %{
       a: a,
       check: check,
       project: p
@@ -438,7 +468,13 @@ defmodule PhoenixKitProjects.Integration.SystemChecksApplyTest do
       assert %{ticks: []} = apply!(answer)
 
       Repo.update_all(from(x in PhoenixKitProjects.Schemas.Project, where: x.uuid == ^p.uuid),
-        set: [is_template: false]
+        set: [is_template: false, archived_at: ~U[2026-12-21 10:00:00Z]]
+      )
+
+      assert %{ticks: [], hints: []} = apply!(answer)
+
+      Repo.update_all(from(x in PhoenixKitProjects.Schemas.Project, where: x.uuid == ^p.uuid),
+        set: [archived_at: nil]
       )
 
       Repo.delete!(reload(check))

@@ -9,7 +9,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksRefreshTest do
 
   import ExUnit.CaptureLog
 
-  alias PhoenixKitProjects.{CheckCatalog, Checks, Projects, SystemChecks}
+  alias PhoenixKitProjects.{CheckCatalog, Checks, Projects, QueryCounter, SystemChecks}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, AssignmentCheck}
   alias PhoenixKitProjects.Test.FakeCheckProvider
@@ -181,6 +181,69 @@ defmodule PhoenixKitProjects.Integration.SystemChecksRefreshTest do
     end
   end
 
+  # Found under its name and gone when it is asked for a task.
+  defp stop_when_called(name) do
+    test = self()
+
+    spawn(fn ->
+      Process.register(self(), name)
+      send(test, :registered)
+
+      receive do
+        _call -> :ok
+      end
+    end)
+
+    assert_receive :registered
+  end
+
+  describe "the supervisor of the questions stops" do
+    setup %{project: p} do
+      {a, check} = cond!(p, "system")
+      update!(check, checked_at: ~U[2026-12-21 10:00:00Z], checked_by_system: true)
+
+      on_exit(fn ->
+        Supervisor.restart_child(
+          PhoenixKitProjects.TestChildren,
+          PhoenixKitProjects.AskSupervisor
+        )
+      end)
+
+      %{a: a, check: check}
+    end
+
+    test "between the look and the question: no answer, the caller lives", ctx do
+      :ok =
+        Supervisor.terminate_child(
+          PhoenixKitProjects.TestChildren,
+          PhoenixKitProjects.AskSupervisor
+        )
+
+      stop_when_called(PhoenixKitProjects.AskSupervisor)
+
+      capture_log(fn -> assert {:ok, %{ticks: []}} = refresh(ctx.project) end)
+      assert %{checked_by_system: true, system_hint: "host_unavailable"} = reload(ctx.check)
+    end
+
+    test "while the application thinks: the same", ctx do
+      FakeCheckProvider.set_fun(fn questions ->
+        spawn(fn ->
+          Supervisor.terminate_child(
+            PhoenixKitProjects.TestChildren,
+            PhoenixKitProjects.AskSupervisor
+          )
+        end)
+
+        receive do
+          :never -> FakeCheckProvider.yes(questions)
+        end
+      end)
+
+      capture_log(fn -> assert {:ok, %{ticks: []}} = refresh(ctx.project) end)
+      assert %{checked_by_system: true, system_hint: "host_unavailable"} = reload(ctx.check)
+    end
+  end
+
   describe "the catalog" do
     test "an unknown key in a condition is not asked", %{project: p} do
       {_a, check} = cond!(p, "system")
@@ -205,7 +268,8 @@ defmodule PhoenixKitProjects.Integration.SystemChecksRefreshTest do
         assert CheckCatalog.state("host.paid") == :unavailable
 
         FakeCheckProvider.set_degraded(false)
-        # Nothing refreshed it: the failure was not kept.
+        # Nothing refreshed it: the failure is kept for a moment only.
+        FakeCheckProvider.end_pause()
         refute CheckCatalog.degraded?()
         assert CheckCatalog.state("host.paid") == :enabled
       end)
@@ -312,6 +376,22 @@ defmodule PhoenixKitProjects.Integration.SystemChecksRefreshTest do
       refute reload(bc).checked_by_system
     end
 
+    test "an archived project, by a signal or a door; asked again once it is restored", %{
+      project: p
+    } do
+      {a, check} = cond!(p, "system")
+      {:ok, archived} = Projects.archive_project(p)
+
+      assert {:ok, %{ticks: []}} = refresh(p)
+      assert :ok = SystemChecks.before_move(a, "in_progress")
+      refute_received {:asked, _}
+      assert %{checked_at: nil, system_asked_at: nil} = reload(check)
+
+      {:ok, _} = Projects.unarchive_project(archived)
+      assert {:ok, %{ticks: [_]}} = refresh(p)
+      assert reload(check).checked_by_system
+    end
+
     test "only and phases narrow the choice", %{project: p} do
       {a1, c1} = cond!(p, "system")
       {_a2, c2} = cond!(p, "system")
@@ -328,6 +408,19 @@ defmodule PhoenixKitProjects.Integration.SystemChecksRefreshTest do
       assert {:ok, %{ticks: [], hints: [], failed: []}} = SystemChecks.refresh([])
       refute_received {:asked, _}
     end
+  end
+
+  # `Checks.apply_system/2` takes the rows by uuid too: two orders would let a
+  # page's question and a person's Done wait for each other.
+  test "the conditions are taken for the question in the order of their uuids", %{project: p} do
+    for _ <- 1..2, do: cond!(p, "system")
+
+    assert [taken] =
+             fn -> refresh(p) end
+             |> QueryCounter.statements()
+             |> Enum.filter(&(&1 =~ ~r/^UPDATE .*clock_timestamp/s))
+
+    assert taken =~ ~r/ORDER BY \w+\."uuid" FOR NO KEY UPDATE/
   end
 
   describe "the transaction guard" do
