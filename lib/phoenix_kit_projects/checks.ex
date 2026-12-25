@@ -32,7 +32,9 @@ defmodule PhoenixKitProjects.Checks do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKitProjects.Activity
+  alias PhoenixKitProjects.AssigneeAccess
   alias PhoenixKitProjects.CheckCatalog
+  alias PhoenixKitProjects.Features
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, AssignmentCheck, Project, Task}
 
@@ -548,6 +550,23 @@ defmodule PhoenixKitProjects.Checks do
       nil -> :error
       match -> {:ok, match, List.delete(library, match)}
     end
+  end
+
+  @doc """
+  What a task made in the project takes of its library task's conditions
+  (`Task.checks`): all of them where the project's `conditions` switch is on,
+  there or above it, else none. Only for a copy from the library: a row copied
+  from a template or another project keeps the conditions it has.
+  """
+  @spec from_library(Task.t(), binary() | nil) :: [map()]
+  def from_library(%Task{checks: checks}, project_uuid) when checks == [] or is_nil(project_uuid),
+    do: []
+
+  def from_library(%Task{checks: checks}, project_uuid) do
+    if Features.on?(project_uuid, "conditions") or
+         AssigneeAccess.acting(project_uuid, "conditions") == :on,
+       do: checks,
+       else: []
   end
 
   @doc """

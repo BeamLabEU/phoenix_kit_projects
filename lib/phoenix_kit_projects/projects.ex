@@ -3775,7 +3775,8 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
-  # The row and its conditions in one write. With none, the plain insert in
+  # The row and its conditions in one write, for a task only: a sub-project's
+  # row has none of its own (`Checks.replace/3`). With none, the plain insert in
   # no transaction of its own: a caller already inside one (the clone, the
   # closure) rolls back on the error as it always did.
   defp insert_with_checks(changeset, checks, _opts) when checks in [nil, []],
@@ -3787,7 +3788,7 @@ defmodule PhoenixKitProjects.Projects do
       library: library_defaults(changeset)
     ]
 
-    case Checks.normalize(checks, check_opts) do
+    case normalize_new_checks(changeset, checks, check_opts) do
       {:ok, _} ->
         repo().transaction(fn ->
           with {:ok, a} <- repo().insert(changeset),
@@ -3809,6 +3810,12 @@ defmodule PhoenixKitProjects.Projects do
       {:error, reason} ->
         {:error, checks_error(changeset, reason)}
     end
+  end
+
+  defp normalize_new_checks(changeset, checks, check_opts) do
+    if Ecto.Changeset.get_field(changeset, :child_project_uuid),
+      do: {:error, :not_a_task},
+      else: Checks.normalize(checks, check_opts)
   end
 
   # The defaults of the library task the row is made from: what a row takes
@@ -3862,18 +3869,23 @@ defmodule PhoenixKitProjects.Projects do
       else: Map.put(attrs, Atom.to_string(field), value)
   end
 
-  # `checks:` in a caller's options. `nil` or no option is "not sent": the
-  # caller's default (the library task's conditions where there is one).
+  # `checks:` in a caller's options. `nil` or no option is "not sent": what
+  # the project takes of the library task's conditions where there is one.
   # `[]` is "none". Anything else that is not a list is refused by
   # `Checks.normalize/1` (`:invalid`).
-  defp checks_or(opts, default) do
+  defp checks_or_library(opts, %Task{} = task, project_uuid) do
     case Keyword.get(opts, :checks) do
-      nil -> default
+      nil -> Checks.from_library(task, project_uuid)
       checks -> checks
     end
   end
 
-  defp given_checks(opts), do: checks_or(opts, [])
+  defp given_checks(opts) do
+    case Keyword.get(opts, :checks) do
+      nil -> []
+      checks -> checks
+    end
+  end
 
   # The changeset the form shows for a list of conditions that was refused:
   # the text is about the conditions, and it stays an insert's.
@@ -4998,7 +5010,9 @@ defmodule PhoenixKitProjects.Projects do
           Defaults to `MapSet.new()`.
         - `:checks` — the conditions (V31) of the root assignment, as for
           `create_assignment/2`; without it the root takes its library
-          task's. Pulled-in rows always take their own task's.
+          task's, and pulled-in rows always take their own task's: both only
+          where the project's `conditions` switch is on
+          (`Checks.from_library/2`).
 
   Returns `{:ok, %{root: assignment, extras: [assignment, ...]}}` on
   success or `{:error, reason}` on failure. The transaction rolls back
@@ -5089,7 +5103,7 @@ defmodule PhoenixKitProjects.Projects do
             # `:assignment_created` events after commit.
             # The conditions (V31) go in `opts`, not in `attrs` — `cast` would
             # drop the key: the caller's own list, else the library task's.
-            checks = checks_or(opts, tree.task.checks)
+            checks = checks_or_library(opts, tree.task, project_uuid)
 
             case create_assignment(full_attrs,
                    broadcast: false,
@@ -5261,7 +5275,8 @@ defmodule PhoenixKitProjects.Projects do
   Creates an assignment pre-populated from the task template's defaults
   (description, duration, default assignee, conditions). The caller's attrs
   override any template values; `checks:` in `opts` replaces the task's
-  default conditions (`checks: []` means none).
+  default conditions (`checks: []` means none). Without it they are taken
+  only where the project's `conditions` switch is on (`Checks.from_library/2`).
   """
   @spec create_assignment_from_template(uuid(), map(), keyword()) ::
           {:ok, Assignment.t()}
@@ -5294,8 +5309,10 @@ defmodule PhoenixKitProjects.Projects do
         merged = Map.merge(defaults, attrs)
 
         # The library task's conditions (V31) are the new row's, copied
-        # without ticks — unless the caller names its own.
-        opts = Keyword.put(opts, :checks, checks_or(opts, task.checks))
+        # without ticks — unless the caller names its own, or the project
+        # adds none.
+        opts =
+          Keyword.put(opts, :checks, checks_or_library(opts, task, merged["project_uuid"]))
 
         create_assignment(merged, opts)
     end
@@ -6009,8 +6026,11 @@ defmodule PhoenixKitProjects.Projects do
   tasks under it too: they close with it.
 
   `status: "done"` with `skipped: true` marks an `optional` task as not
-  needed: the order is asked, the conditions are not. Refused (a changeset)
-  for any other row, a done one, or one with open tasks under it.
+  needed: the order is asked, the conditions are not — work that is not done
+  has nothing to meet. So whoever may mark a task as optional and move it can
+  close it past a condition, one the system answers included; the task then
+  says that it was not needed (`skipped`). Refused (a changeset) for any other
+  row, a done one, or one with open tasks under it.
   """
   @spec update_assignment_status(Assignment.t(), map(), keyword()) ::
           {:ok, Assignment.t()}
