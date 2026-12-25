@@ -262,6 +262,57 @@ defmodule PhoenixKitProjects.Web.HubPermissionEnforcementTest do
     end
   end
 
+  describe "the assignee exception is about the task, not the project" do
+    setup ctx do
+      PhoenixKitProjects.StatusFixtures.seed_shared_status_entity!()
+      {:ok, _} = Projects.start_project(ctx.project)
+      {:ok, project} = Authz.set_overrides(ctx.project, %{"update_status" => "managers"})
+
+      {:ok, person} =
+        Staff.create_person(%{
+          "user_uuid" => ctx.viewer.user.uuid,
+          "name" => "Vera Viewer",
+          "employment_type" => "full_time"
+        })
+
+      {:ok, mine} =
+        Projects.create_assignment(%{
+          "project_uuid" => project.uuid,
+          "task_uuid" => fixture_task().uuid,
+          "status" => "todo",
+          "assigned_person_uuid" => person.uuid
+        })
+
+      {:ok, mine: mine}
+    end
+
+    defp opened(ctx, scope) do
+      {:ok, lv, _} = ctx.conn |> put_test_scope(scope) |> live(show_path(ctx.project))
+      lv
+    end
+
+    test "their task's uuid does not change the project's workflow status", ctx do
+      params = %{"status_slug" => "backlog", "uuid" => ctx.mine.uuid}
+
+      html = ctx |> opened(ctx.viewer) |> render_click("change_workflow_status", params)
+
+      assert Projects.get_project(ctx.project.uuid).current_status_slug == nil
+      assert html =~ "You don&#39;t have permission to do that here."
+
+      # The one the floor asks for still does, with the same event.
+      ctx |> opened(ctx.owner) |> render_click("change_workflow_status", params)
+      assert Projects.get_project(ctx.project.uuid).current_status_slug == "backlog"
+    end
+
+    test "whether their task is tracked in percent stays the floor's to say", ctx do
+      ctx |> opened(ctx.viewer) |> render_click("toggle_tracking", %{"uuid" => ctx.mine.uuid})
+      refute Projects.get_assignment(ctx.mine.uuid).track_progress
+
+      ctx |> opened(ctx.owner) |> render_click("toggle_tracking", %{"uuid" => ctx.mine.uuid})
+      assert Projects.get_assignment(ctx.mine.uuid).track_progress
+    end
+  end
+
   describe "the assignee exception survives the gate" do
     test "the assignee moves their own task despite a managers-only floor", ctx do
       # The interceptor resolves the task and passes it to can?/5 — without

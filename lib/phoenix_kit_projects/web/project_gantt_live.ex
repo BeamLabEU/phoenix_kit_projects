@@ -161,10 +161,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
              :project_archived,
              :project_unarchived
            ] do
-    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
-      nil -> {:noreply, socket}
-      project -> {:noreply, socket |> assign(project: project) |> load_gantt()}
-    end
+    {:noreply, reload(socket)}
   end
 
   # This tab listens on every project of the tree it draws: only THIS
@@ -181,10 +178,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   end
 
   def handle_info({:projects, :project_deleted, _payload}, socket) do
-    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
-      nil -> {:noreply, socket}
-      project -> {:noreply, socket |> assign(project: project) |> load_gantt()}
-    end
+    {:noreply, reload(socket)}
   end
 
   # Announced for consumers outside the page; its own reloads follow
@@ -276,6 +270,20 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   end
 
   # ── Data loading ────────────────────────────────────────────────
+
+  # Asked again on every reload, as the calendar does: somebody taken off
+  # the project stops seeing its schedule with the next change.
+  defp reload(socket) do
+    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
+      nil ->
+        socket
+
+      project ->
+        WebHelpers.while_viewable(socket, project, fn socket ->
+          socket |> assign(project: project) |> load_gantt()
+        end)
+    end
+  end
 
   defp load_gantt(socket) do
     project = socket.assigns.project
@@ -641,6 +649,8 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   # ── Render ──────────────────────────────────────────────────────
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>

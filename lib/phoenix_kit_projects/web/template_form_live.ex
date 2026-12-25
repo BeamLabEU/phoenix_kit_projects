@@ -85,7 +85,7 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
   # status-source list its cloned projects inherit. Shared logic via
   # `WorkflowStatusFields` (imported through `use ...Web.Components`).
   defp assign_status_init(socket) do
-    available = available?()
+    available = socket.assigns[:refused?] != true and available?()
 
     socket
     |> assign(

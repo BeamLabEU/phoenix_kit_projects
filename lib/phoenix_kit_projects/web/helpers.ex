@@ -37,12 +37,12 @@ defmodule PhoenixKitProjects.Web.Helpers do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKit.Utils.RecipientLocale
-  alias PhoenixKitProjects.{Authz, Extensions, Projects}
-  import Phoenix.Component, only: [sigil_H: 2]
-
+  alias PhoenixKitProjects.{Authz, Extensions, Paths, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Web.WriteGate
   alias PhoenixKitWeb.Components.Core.Input
+
+  import Phoenix.Component, only: [sigil_H: 2]
 
   require Logger
 
@@ -959,6 +959,35 @@ defmodule PhoenixKitProjects.Web.Helpers do
   end
 
   def lift_refusal(socket), do: socket
+
+  @doc """
+  Asks an open page's viewer again before `reload` reads `project` for
+  them, as its mount did (`template_or_viewable?/2`). Somebody who may not
+  view it any more is refused, once, however many changes follow; a refusal
+  is lifted when the answer is yes again. Give it the project as it is now
+  where the change may be to the project itself.
+  """
+  @spec while_viewable(
+          Phoenix.LiveView.Socket.t(),
+          map(),
+          (Phoenix.LiveView.Socket.t() -> Phoenix.LiveView.Socket.t())
+        ) :: Phoenix.LiveView.Socket.t()
+  def while_viewable(socket, project, reload) do
+    cond do
+      template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]) ->
+        socket |> lift_refusal() |> reload.()
+
+      socket.assigns[:refused?] ->
+        socket
+
+      true ->
+        close_refused(
+          socket,
+          gettext("You no longer have access to this project."),
+          Paths.projects()
+        )
+    end
+  end
 
   @doc "What a refused page renders: the reason, and nothing to send events to."
   def refused_frame(assigns) do
