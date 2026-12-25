@@ -60,7 +60,9 @@ Tasks / ProjectShow / ProjectGantt):
    id: "embedded-projects-overview",
    session: %{
      "wrapper_class" => "flex flex-col w-full px-4 py-6 gap-6",
-     # Viewer identity — needed for the comments composer + activity actor.
+     # Viewer identity — what the page's rights are asked of, besides the
+     # comments composer + activity actor. Templates and Tasks list nothing
+     # without a viewer who may enter the module.
      # Source from the host's own authenticated scope, never request params.
      "current_user_uuid" => @phoenix_kit_current_scope.user.uuid
    })}
@@ -157,7 +159,8 @@ live_render(@socket, PhoenixKitProjects.Web.PopupHostLive,
   struct — a struct would serialize the password hash into the
   client-readable signed `live_render` session. Absent / unknown / inactive
   uuid degrades to an anonymous scope (composer disabled), never crashes.
-  Backward-compatible. The reconstructed scope is a mount-time snapshot
+  A page that needs a right refuses an anonymous viewer. The
+  reconstructed scope is a mount-time snapshot
   with no live refresh hook, so a mid-session permission change isn't
   reflected until remount. `PopupHostLive` forwards this key into every
   child session, so a host using it passes the uuid once.

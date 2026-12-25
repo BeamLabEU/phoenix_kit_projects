@@ -530,6 +530,19 @@ defmodule PhoenixKitProjects.Web.EmbeddingTest do
       assert html =~ "host-specific-class"
       refute html =~ "flex flex-col w-full px-4 pt-2 pb-4 gap-4"
     end
+
+    test "with no viewer it shows the refusal, not the templates", %{conn: conn} do
+      template = fixture_template(%{"name" => "Hidden template"})
+
+      {:ok, view, html} =
+        live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive, session: %{})
+
+      assert html =~ "You don&#39;t have permission to do that here."
+      refute html =~ "Hidden template"
+
+      render_click(view, "delete", %{"uuid" => template.uuid})
+      assert PhoenixKitProjects.Projects.get_project(template.uuid)
+    end
   end
 
   describe "TasksLive embed" do

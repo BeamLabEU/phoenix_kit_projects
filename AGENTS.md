@@ -665,8 +665,9 @@ it answers false, and fails closed when it is missing.
 
 These gates are checked against the embed's reconstructed scope too, so an
 embed of `TasksLive` (writes), `TaskFormLive` or `ProjectsSettingsLive` must
-pass a `current_user_uuid` holding the sub-key — an anonymous embed is
-read-only or refused, unlike the other embeddable pages.
+pass a `current_user_uuid` holding the sub-key. `TemplatesLive`, the list of
+`TasksLive` and the new-project form ask the module key: without it they show
+the refusal and read no template and no library task.
 
 Comment moderation (`phoenix_kit_comments`' `moderatable_resources/2`, on
 `ResourceLinks` and `CommentNotices`, answered by `CommentModeration`):

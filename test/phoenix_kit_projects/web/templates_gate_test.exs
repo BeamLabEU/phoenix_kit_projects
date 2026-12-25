@@ -86,6 +86,9 @@ defmodule PhoenixKitProjects.Web.TemplatesGateTest do
       render_click(frame, "apply_reorder", %{"strategy" => "reverse"})
       assert order() == before
 
+      render_click(frame, "open_reorder_modal", %{})
+      assert has_element?(frame, ~s(#templates-reorder-modal[data-show="false"]))
+
       refute render(frame) =~ first.name
       refute render(frame) =~ second.name
     end
@@ -111,6 +114,27 @@ defmodule PhoenixKitProjects.Web.TemplatesGateTest do
       render_click(frame, "request_confirm", %{"event" => "delete", "uuid" => first.uuid})
       render_click(frame, "confirm_action_ok", %{})
       refute Projects.get_project(first.uuid)
+    end
+
+    test "a right taken while the page is open stops the writes and empties the list",
+         %{conn: conn} do
+      [first, _second] = templates!()
+
+      {:ok, view, html} =
+        live(put_test_scope(conn, fake_scope()), "/en/admin/projects/templates")
+
+      assert html =~ first.name
+      nothing = fake_scope(roles: [], permissions: [])
+
+      :sys.replace_state(view.pid, fn %{socket: socket} = state ->
+        %{state | socket: Phoenix.Component.assign(socket, :phoenix_kit_current_scope, nothing)}
+      end)
+
+      render_click(view, "delete", %{"uuid" => first.uuid})
+      assert Projects.get_project(first.uuid)
+
+      send(view.pid, {:projects, :project_updated, %{uuid: first.uuid}})
+      refute render(view) =~ first.name
     end
   end
 end

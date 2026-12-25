@@ -157,7 +157,8 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
     socket |> assign(loaded_count: @per_batch) |> load_templates()
   end
 
-  # What the writes (`Web.WriteGate`) and the list ask, of the live scope.
+  # What the writes (`Web.WriteGate`) and the list ask, of the scope the
+  # socket holds: the live one on the route, the one from mount in an embed.
   @doc false
   def write_events, do: ~w(open_reorder_modal apply_reorder reorder_templates delete)
 
@@ -489,8 +490,6 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
            Needed because this LiveView is embeddable and therefore cannot use
            push_patch — see the `use UrlState` note at the top. --%>
       <.url_state_sync mode={:history} id="templates-list-url-state" />
-      <%!-- True-empty install only — a no-match SEARCH must keep the
-           toolbar on screen or the user can't clear their query. --%>
       <%= cond do %>
         <% not @allowed? -> %>
           <.empty_state
@@ -498,6 +497,8 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
             title={gettext("You don't have permission to do that here.")}
           />
         <% @total_count == 0 -> %>
+        <%!-- True-empty install only — a no-match SEARCH must keep the
+             toolbar on screen or the user can't clear their query. --%>
         <.empty_state icon="hero-document-duplicate" title={gettext("No templates yet.")}>
           <:cta>
             <.new_template_button
