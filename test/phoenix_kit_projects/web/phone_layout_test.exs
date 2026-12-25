@@ -86,7 +86,7 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
     end
   end
 
-  test "what an embed says stands as far down, and a popup has the module's own value", ctx do
+  test "what an embed says stands as far down, and a popup has its own", ctx do
     view = embedded(ctx)
 
     # The row waits for the other one: refused.
@@ -101,7 +101,7 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
 
     # The host's bar is not over a popup, which scrolls by itself.
     {:ok, page, _} = live(ctx.conn, "/en/dashboard/projects?open=#{ctx.root.uuid}")
-    assert render(page) =~ ".pkp-frame { --pkp-sticky-top: initial; }"
+    assert render(page) =~ ".pkp-frame { --pkp-sticky-top: 0.5rem; }"
   end
 
   # What a phone does not draw is in the row's or the page's menu.

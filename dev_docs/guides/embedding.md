@@ -188,7 +188,8 @@ sticks `4.5rem` from the top of the window, right under core's header. A host
 with a bar of its own below that header sets the CSS variable
 `--pkp-sticky-top` on an element around the page, or on `:root`, to where its
 bar ends, e.g. `--pkp-sticky-top: calc(4.5rem + 40px)`. The rows a link scrolls
-to keep clear of the bar too. Popups scroll by themselves and do not take it.
+to keep clear of the bar too. Inside a popup, which
+scrolls by itself, it is `0.5rem` whatever the host says.
 
 ## Behavior notes
 
