@@ -24,13 +24,18 @@ defmodule PhoenixKitProjects.QuickDone do
   A task is held once: a second press, by the same person or another, changes
   nothing (`{:held_by, user_uuid}`).
 
-  What is held lives in memory only. When the server stops within those
-  seconds the task stays open: the person sees it open and presses again. On
-  several nodes each holds its own; two people pressing on two nodes are told
-  apart by the write, which finds the task done.
+  What is held lives in memory only. An application that stops in order, as for
+  an update, has it written first, whatever is left of the seconds. One that is
+  killed, or a crash here, loses it: the task stays open, the person sees it
+  open and presses again (a crash is logged with how many were lost). On several
+  nodes each holds its own; two people pressing on two nodes are told apart by
+  the write, which finds the task done.
   """
 
-  use GenServer
+  # The time the supervisor gives it to write what is held when it stops.
+  @shutdown 10_000
+
+  use GenServer, shutdown: @shutdown
 
   require Logger
 
@@ -91,7 +96,11 @@ defmodule PhoenixKitProjects.QuickDone do
   # ── Server ──────────────────────────────────────────────────────────
 
   @impl true
-  def init(_), do: {:ok, %{}}
+  def init(_) do
+    # For `terminate/2` to be called when the application stops.
+    Process.flag(:trap_exit, true)
+    {:ok, %{}}
+  end
 
   # Each entry: who pressed, what to write, the timer's token, the task that
   # writes (nil while it is only held) and who waits for it (`write_now/1`).
@@ -172,6 +181,45 @@ defmodule PhoenixKitProjects.QuickDone do
   end
 
   def handle_info(_message, held), do: {:noreply, held}
+
+  @impl true
+  def terminate(reason, held) when reason in [:normal, :shutdown], do: write_all(held)
+  def terminate({:shutdown, _}, held), do: write_all(held)
+
+  # After a crash what is in memory is not trusted.
+  def terminate(_crash, held) do
+    case Enum.count(held, fn {_uuid, entry} -> is_nil(entry.task) end) do
+      0 ->
+        :ok
+
+      n ->
+        Logger.warning("[Projects.QuickDone] crashed: #{n} held Done lost, the tasks stay open")
+    end
+  end
+
+  # What runs the writes is started before this process and stops after it
+  # (`PhoenixKitProjects.children/0`). A second is left to say how it went.
+  defp write_all(held) do
+    held = Map.new(held, fn {uuid, entry} -> {uuid, start_write(entry)} end)
+    tasks = for {_uuid, %{task: %Task{} = task}} <- held, do: task
+
+    outcomes =
+      for {task, result} <- Task.yield_many(tasks, @shutdown - 1_000), into: %{} do
+        case result do
+          {:ok, outcome} -> {task.ref, outcome}
+          _ -> {task.ref, :failed}
+        end
+      end
+
+    Enum.reduce(held, held, fn {uuid, %{task: %{ref: ref}}}, left ->
+      outcome = Map.get(outcomes, ref, :failed)
+
+      if outcome == :failed,
+        do: Logger.warning("[Projects.QuickDone] writing a held Done failed: task #{uuid}")
+
+      finish(left, ref, outcome)
+    end)
+  end
 
   defp start_write(%{task: nil, write: {m, f, a}} = entry) do
     Process.cancel_timer(entry.timer)

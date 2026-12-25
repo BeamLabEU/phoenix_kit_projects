@@ -115,4 +115,72 @@ defmodule PhoenixKitProjects.Integration.QuickDoneHolderTest do
     assert_receive {:projects, :quick_done, %{event: :written, outcome: :failed}}
     assert {:ok, :fine} = QuickDone.write_now(another)
   end
+
+  describe "when the holder goes" do
+    @children PhoenixKitProjects.TestChildren
+
+    test "stopped in order, it writes what it holds first", ctx do
+      [second, broken] = for _ <- 1..2, do: Ecto.UUID.generate()
+      assert :held = QuickDone.hold(ctx.task, ctx.me, write_of(:fine))
+      assert :held = QuickDone.hold(second, ctx.other, write_of(:fine))
+      assert :held = QuickDone.hold(broken, ctx.me, {__MODULE__, :crash, []})
+
+      log =
+        capture_log(fn ->
+          :ok = Supervisor.terminate_child(@children, QuickDone)
+          {:ok, _} = Supervisor.restart_child(@children, QuickDone)
+        end)
+
+      assert_received :wrote
+      assert_received :wrote
+      refute_received :wrote
+      {task, lost} = {ctx.task, broken}
+      assert_received {:projects, :quick_done, %{uuid: ^task, event: :written, outcome: :fine}}
+      assert_received {:projects, :quick_done, %{uuid: ^lost, event: :written, outcome: :failed}}
+      assert log =~ "writing a held Done failed"
+      assert QuickDone.held_for(ctx.me) == MapSet.new()
+    end
+
+    test "stopped while a Done is being written, it waits for it", ctx do
+      assert :held = QuickDone.hold(ctx.task, ctx.me, {__MODULE__, :write_when_told, [self()]})
+      held = :sys.get_state(QuickDone)[ctx.task]
+      send(QuickDone, {:due, ctx.task, held.token})
+      assert_receive {:writing, writer}
+
+      stop = Task.async(fn -> Supervisor.terminate_child(@children, QuickDone) end)
+      send(writer, :go)
+      assert :ok = Task.await(stop)
+      {:ok, _} = Supervisor.restart_child(@children, QuickDone)
+
+      assert_received :wrote
+      assert_received {:projects, :quick_done, %{event: :written, outcome: :late}}
+    end
+
+    test "crashed, it writes nothing and says how many are lost", ctx do
+      assert :held = QuickDone.hold(ctx.task, ctx.me, write_of(:fine))
+      ref = Process.monitor(QuickDone)
+
+      log =
+        capture_log(fn ->
+          catch_exit(GenServer.call(QuickDone, :no_such_call))
+          assert_receive {:DOWN, ^ref, :process, _, _}
+          # Answers once the holder is back.
+          Supervisor.which_children(@children)
+        end)
+
+      assert log =~ "1 held Done lost"
+      refute_received :wrote
+      assert QuickDone.held_for(ctx.me) == MapSet.new()
+    end
+  end
+
+  def write_when_told(test) do
+    send(test, {:writing, self()})
+
+    receive do
+      :go -> send(test, :wrote)
+    end
+
+    :late
+  end
 end
