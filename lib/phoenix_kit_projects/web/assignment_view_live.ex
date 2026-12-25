@@ -118,6 +118,10 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       |> assign(subscribed: true, project: project, assignment: assignment, not_found?: false)
       # Kept through a refusal, so that the next change asks again.
       |> assign(ids: {project.uuid, assignment.uuid})
+      |> WebHelpers.comment_boxes([
+        "task-view-comments-#{assignment.uuid}",
+        "task-view-notes-#{assignment.uuid}"
+      ])
       |> assign_view(scope)
       |> assign_title(project, assignment, scope)
     else

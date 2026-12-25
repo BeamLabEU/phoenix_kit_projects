@@ -462,6 +462,88 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       render(view)
       assert Projects.get_assignment(ctx.mine.uuid).status == "todo"
     end
+
+    # LiveView keeps a component that is no longer drawn until the browser says
+    # it has let it go, and answers it until then. This client never says so.
+    test "takes no comment from a client that keeps the box, and shows it none",
+         %{conn: conn} = ctx do
+      PhoenixKitProjects.DataCase.with_comments_module()
+      {:ok, _} = PhoenixKit.Settings.update_setting("comments_rich_text", "false")
+
+      author = user!("author")
+
+      for {lv, type, open} <- [
+            {W.AssignmentViewLive, "assignment", [{"activity_tab", %{"tab" => "comments"}}]},
+            {W.AssignmentViewLive, PhoenixKitProjects.TaskNotes.resource_type(),
+             [{"activity_tab", %{"tab" => "notes"}}]},
+            {W.ProjectShowLive, "project", [{"switch_tab", %{"tab" => "comments"}}]},
+            {W.ProjectShowLive, "project",
+             [
+               {"side_panel_toggle", %{}},
+               {"side_panel_view", %{"view" => "discussion"}},
+               {"side_panel_wide", %{"wide" => true}}
+             ]}
+          ] do
+        on = if type == "project", do: ctx.other.uuid, else: ctx.theirs.uuid
+        before = PhoenixKitComments.count_comments(type, on, status: "published")
+
+        {:ok, _} =
+          PhoenixKitComments.create_comment(type, on, author.uuid, %{content: "Early"})
+
+        session =
+          if type == "project",
+            do: %{"id" => on},
+            else: %{"project_id" => ctx.other.uuid, "id" => on}
+
+        add_viewer!(ctx)
+        {:ok, view, _} = embed(conn, ctx, lv, session)
+        for {event, params} <- open, do: render_click(view, event, params)
+        # The box of the tab before is gone first.
+        _ = components(view)
+        {_ref, topic, client} = view.proxy
+
+        post = fn text ->
+          send(view.pid, %Phoenix.Socket.Message{
+            topic: topic,
+            event: "event",
+            ref: "9",
+            payload: %{
+              "type" => "click",
+              "event" => "add_comment",
+              "cid" => cid(view),
+              "value" => %{"comment" => text}
+            }
+          })
+
+          _ = :sys.get_state(view.pid)
+          PhoenixKitComments.count_comments(type, on, status: "published") - before
+        end
+
+        assert post.("While I may") == 2, "#{inspect(lv)} took no comment at all"
+
+        :sys.suspend(client)
+        {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+        assert :sys.get_state(view.pid).socket.assigns[:refused?]
+
+        assert post.("No longer") == 2, "#{inspect(lv)} took a comment"
+
+        {:ok, _} =
+          PhoenixKitComments.create_comment(type, on, author.uuid, %{content: "Late"})
+
+        {_, _, held, _, _} = held(view)[cid(view)]
+        assert held.comments == [], inspect(lv)
+        assert held.current_user == nil
+
+        # The right is back, and with it the thread and who writes.
+        add_viewer!(ctx)
+        refute :sys.get_state(view.pid).socket.assigns[:refused?]
+        assert post.("Again") == 4, "#{inspect(lv)} took no comment again"
+        {_, _, held, _, _} = held(view)[cid(view)]
+        assert length(held.comments) == before + 4, inspect(lv)
+        :sys.resume(client)
+        {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      end
+    end
   end
 
   describe "an open project page" do
@@ -639,7 +721,22 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     )
   end
 
-  defp components(view), do: elem(:sys.get_state(view.pid).components, 0)
+  # The browser is asked twice before a component goes, one render each.
+  defp components(view) do
+    for _ <- 1..3, do: render(view)
+    held(view)
+  end
+
+  defp held(view), do: elem(:sys.get_state(view.pid).components, 0)
+
+  defp cid(view) do
+    [cid] =
+      for {cid, held} <- held(view),
+          elem(held, 0) == PhoenixKitComments.Web.CommentsComponent,
+          do: cid
+
+    cid
+  end
 
   defp tell(view, project) do
     send(view.pid, {:projects, :project_updated, %{uuid: project.uuid}})

@@ -37,6 +37,7 @@ defmodule PhoenixKitProjects.Web.Helpers do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKit.Utils.RecipientLocale
+  alias PhoenixKitComments.Web.CommentsComponent
   alias PhoenixKitProjects.{Authz, Extensions, Paths, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Web.WriteGate
@@ -922,18 +923,45 @@ defmodule PhoenixKitProjects.Web.Helpers do
 
   The seal halts the page's own events only. A component's events and the
   messages it sends the page run past it, so a page whose markup holds
-  components renders `refused_frame/1` instead when `refused?` is set.
-  Hooks attached before the refusal still run first (`open_embed`, the AI
-  translate gate).
+  components renders `refused_frame/1` instead when `refused?` is set, and
+  names its comment boxes (`comment_boxes/2`): one that is not drawn any more
+  is still there until the browser lets it go. Hooks attached before the
+  refusal still run first (`open_embed`, the AI translate gate).
   """
   @spec close_refused(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
           Phoenix.LiveView.Socket.t()
   def close_refused(socket, message, fallback_path) do
+    empty_comment_boxes(socket)
+
     socket
     |> Phoenix.LiveView.put_flash(:error, message)
     |> Phoenix.Component.assign(:refused?, true)
     |> WriteGate.seal()
     |> close_or_navigate(fallback_path)
+  end
+
+  @doc """
+  Names the comment boxes the page may draw (their component ids), for
+  `close_refused/3` to empty.
+
+  LiveView removes a component on the server only when the browser says that
+  it has let it go, and answers it until then. A client that never says so
+  would go on reading the thread, and posting to it as the viewer the box was
+  given.
+  """
+  @spec comment_boxes(Phoenix.LiveView.Socket.t(), [String.t()]) :: Phoenix.LiveView.Socket.t()
+  def comment_boxes(socket, ids), do: Phoenix.Component.assign(socket, :comment_boxes, ids)
+
+  # Nobody to post as, on a record nobody has written about. Drawn again, a
+  # box gets both from the page.
+  defp empty_comment_boxes(socket) do
+    for id <- socket.assigns[:comment_boxes] || [] do
+      Phoenix.LiveView.send_update(CommentsComponent,
+        id: id,
+        current_user: nil,
+        resource_uuid: Ecto.UUID.generate()
+      )
+    end
   end
 
   @doc "Undoes `close_refused/3` on a page that was given the right back."

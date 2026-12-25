@@ -292,6 +292,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             ProjectsPubSub.subscribe(ProjectsPubSub.topic_tasks())
           end
 
+          socket =
+            WebHelpers.comment_boxes(socket, [
+              "side-panel-comments-#{project.uuid}",
+              "comments-tab-project-#{project.uuid}"
+            ])
+
           is_template = project.is_template
 
           lang = L10n.current_content_lang()
