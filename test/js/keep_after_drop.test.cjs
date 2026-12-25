@@ -17,7 +17,8 @@ function stub() {
   });
 }
 
-function browser() {
+// `copies`: how many times the page has loaded the script.
+function browser(copies = 1) {
   const b = { now: 1000, href: "http://site/orders/1", timers: [] };
   const heard = [];
   const watching = [];
@@ -44,7 +45,8 @@ function browser() {
     CustomEvent: function (type) { this.type = type; },
     getComputedStyle: () => stub(), navigator: stub(), history: stub()
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8"), ctx);
+  const src = fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8");
+  for (let i = 0; i < copies; i += 1) vm.runInContext(src, ctx);
   b.tick = () => b.timers.splice(0).forEach((f) => f && f());
   b.hook = window.PhoenixKitProjectsHooks.PkpKeepStack;
   b.boxes = window.PhoenixKitProjectsHooks.PkpCheckBoxes;
@@ -420,6 +422,22 @@ test("a touched one, nobody else saved: the text is back, and counts at the next
   second.dialog.button.onclick();
   assert.equal(second.dialog.field.value, "mine");
   assert.equal(second.dialog.words.value, "v2");
+});
+
+// The second copy's hooks are the ones in use, so it is the second that must
+// have heard the typing.
+test("the script loaded twice keeps what was typed as one copy does", () => {
+  const [one, two] = [1, 2].map((copies) => {
+    const b = browser(copies);
+    const root = page();
+    const hook = host(b, root, "k", ["t"], [saved("old", "v1")]);
+    hook.dialogs_[0].field.value = "mine";
+    b.fire(hook.dialogs_[0].field);
+    const { dialog } = cycle(b, root, hook, saved("old", "v1"));
+    return [dialog.field.value, dialog.field.fired, dialog.words.fired, dialog.note.hidden];
+  });
+  assert.equal(two[0], "mine");
+  assert.deepEqual(two, one);
 });
 
 // Closed before the script has looked at the page again (it looks every 200 ms).
