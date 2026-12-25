@@ -78,9 +78,30 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
 
       test "what is said and the held Done stay in sight, under a site's fixed header", ctx do
         [strip] = classes(ctx.view, "#held-strips-#{ctx.root.uuid}")
-        assert "max-sm:sticky" in strip and "max-sm:top-18" in strip
+        assert "max-sm:sticky" in strip and "max-sm:top-[var(--pkp-sticky-top,4.5rem)]" in strip
+
+        [row] = classes(ctx.view, "#task-#{ctx.a.uuid}")
+        assert "max-sm:scroll-mt-[calc(var(--pkp-sticky-top,4.5rem)+1.5rem)]" in row
       end
     end
+  end
+
+  test "what an embed says stands as far down, and a popup has the module's own value", ctx do
+    view = embedded(ctx)
+
+    # The row waits for the other one: refused.
+    render_hook(view, "board_move", %{
+      "fromStatus" => "waiting",
+      "moved_id" => ctx.b.uuid,
+      "status" => "in_progress"
+    })
+
+    [alert] = classes(view, "#project-flash-#{ctx.root.uuid}")
+    assert "max-sm:top-[var(--pkp-sticky-top,4.5rem)]" in alert
+
+    # The host's bar is not over a popup, which scrolls by itself.
+    {:ok, page, _} = live(ctx.conn, "/en/dashboard/projects?open=#{ctx.root.uuid}")
+    assert render(page) =~ ".pkp-frame { --pkp-sticky-top: initial; }"
   end
 
   # What a phone does not draw is in the row's or the page's menu.

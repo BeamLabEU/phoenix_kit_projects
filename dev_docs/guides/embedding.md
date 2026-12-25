@@ -181,6 +181,15 @@ live_render(@socket, PhoenixKitProjects.Web.PopupHostLive,
   include the resource UUID) so two embeddings of the same LV on one
   page don't collide.
 
+## A sticky bar of the host's own: `--pkp-sticky-top`
+
+On a phone what the project page says (a held Done with its Undo, a refusal)
+sticks `4.5rem` from the top of the window, right under core's header. A host
+with a bar of its own below that header sets the CSS variable
+`--pkp-sticky-top` on an element around the page, or on `:root`, to where its
+bar ends, e.g. `--pkp-sticky-top: calc(4.5rem + 40px)`. The rows a link scrolls
+to keep clear of the bar too. Popups scroll by themselves and do not take it.
+
 ## Behavior notes
 
 - `push_navigate` from within an embedded LV navigates the

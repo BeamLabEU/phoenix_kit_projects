@@ -8803,7 +8803,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <div
         :if={not @router_mounted? and Phoenix.Flash.get(@flash, :error)}
         id={"project-flash-#{@project.uuid}"}
-        class="alert alert-error text-sm cursor-pointer sticky top-2 max-sm:top-18 z-30"
+        class="alert alert-error text-sm cursor-pointer sticky top-2 max-sm:top-[var(--pkp-sticky-top,4.5rem)] z-30"
         phx-click="lv:clear-flash"
         phx-value-key="error"
         role="alert"
@@ -8813,7 +8813,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       <div
         :if={not @router_mounted? and @said != nil and Phoenix.Flash.get(@flash, :info) == @said}
         id={"project-said-#{@project.uuid}"}
-        class="alert alert-info text-sm cursor-pointer sticky top-2 max-sm:top-18 z-30 [overflow-wrap:anywhere]"
+        class="alert alert-info text-sm cursor-pointer sticky top-2 max-sm:top-[var(--pkp-sticky-top,4.5rem)] z-30 [overflow-wrap:anywhere]"
         phx-click="lv:clear-flash"
         phx-value-key="info"
         role="status"
@@ -9231,7 +9231,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            for a few seconds. --%>
       <div
         id={"held-strips-#{@project.uuid}"}
-        class="empty:hidden flex flex-col gap-2 max-sm:sticky max-sm:top-18 max-sm:z-20"
+        class="empty:hidden flex flex-col gap-2 max-sm:sticky max-sm:top-[var(--pkp-sticky-top,4.5rem)] max-sm:z-20"
       ><div
           :for={a <- held_elsewhere(assigns)}
           id={"held-elsewhere-#{dom(@project, a)}"}
@@ -9740,7 +9740,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                    2026-10-31). --%>
               <div
                 id={"task-#{dom(@project, a)}"}
-                class="relative flex py-1 scroll-mt-24 focus:outline-none sortable-item"
+                class="relative flex py-1 scroll-mt-24 max-sm:scroll-mt-[calc(var(--pkp-sticky-top,4.5rem)+1.5rem)] focus:outline-none sortable-item"
                 style={"margin-left: #{Map.get(ol_depths, a.uuid, 0) * 2}rem"}
                 data-id={a.uuid}
                 data-depth={Map.get(ol_depths, a.uuid, 0)}
@@ -10087,7 +10087,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                                      floors) and opens from its page. --%>
                                 <div
                                   id={"task-#{dom(@project, ct)}"}
-                                  class="relative flex min-w-0 scroll-mt-24 focus:outline-none"
+                                  class="relative flex min-w-0 scroll-mt-24 max-sm:scroll-mt-[calc(var(--pkp-sticky-top,4.5rem)+1.5rem)] focus:outline-none"
                                   tabindex={assigns[:focus_nested] == ct.uuid && "-1"}
                                   phx-mounted={assigns[:focus_nested] == ct.uuid && JS.focus()}
                                 >
