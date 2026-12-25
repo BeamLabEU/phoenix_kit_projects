@@ -103,8 +103,16 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
 
   # Who may do what here changed: the right this tab was handed at mount is
   # asked again (the buttons follow; every write asks for itself anyway).
+  # The project is read again first: its floors and feature flags live on it.
   def handle_info({:projects, event, _payload}, socket)
-      when event in [:project_members_changed, :project_grants_changed, :project_updated] do
+      when event in [
+             :project_members_changed,
+             :project_grants_changed,
+             :project_updated,
+             :project_features_changed,
+             :project_modules_changed
+           ] do
+    socket = reload_project(socket)
     {:noreply, socket |> assign(can_write: may_write?(socket)) |> assign_log_rights()}
   end
 
@@ -278,6 +286,16 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
 
   # ── Internals ───────────────────────────────────────────────────
 
+  # A project deleted meanwhile keeps the struct the tab was mounted with.
+  defp reload_project(%{assigns: %{project: %{uuid: uuid}}} = socket) do
+    case Projects.get_project(uuid) do
+      %{} = project -> assign(socket, project: project)
+      _ -> socket
+    end
+  end
+
+  defp reload_project(socket), do: socket
+
   # The tab's write right as it stands now (`WebHelpers.tab_write?/5`), not
   # only as the hub handed it at mount.
   defp may_write?(socket) do
@@ -336,8 +354,9 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
 
   # Who may log the time an event took: the project keeps time on the project
   # as a whole (`ledger` + `project_time`, as the project page's Log time
-  # asks) and the viewer holds `:log_time` there now. Asked at mount, on a
-  # members/grants change, and again on every save.
+  # asks) and the viewer holds `:log_time` there now. Asked at mount, when the
+  # project, its members, grants, features or modules change, and again on
+  # every save.
   defp assign_log_rights(socket) do
     assign(socket,
       can_log: may_log?(socket.assigns.project, socket.assigns.current_user_uuid),
@@ -361,10 +380,11 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
   defp billable?(%{uuid: _} = project), do: Features.on?(project, "billable") == true
   defp billable?(_project), do: false
 
-  # Time can be logged on an event that took place: not called off, and over.
+  # Time can be logged on an event that took place: not called off, and over
+  # (an all-day one by the viewer's date, as Upcoming judges it).
   defp loggable?(%ProjectEvent{} = e) do
-    not ProjectEvent.cancelled?(e) and
-      DateTime.compare(ProjectEvent.over_at(e), DateTime.utc_now()) != :gt
+    now = DateTime.utc_now()
+    not ProjectEvent.cancelled?(e) and ProjectEvent.over_on?(e, now, L10n.local_date(now))
   end
 
   defp loggable?(_event), do: false

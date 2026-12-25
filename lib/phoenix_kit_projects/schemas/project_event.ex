@@ -5,7 +5,7 @@ defmodule PhoenixKitProjects.Schemas.ProjectEvent do
   `all_day` events ignore the time-of-day component and render as month
   bars, timed events as chips with a time prefix. `created_by_uuid` is
   FK-less provenance (house convention). `cancelled_at` (V31) marks an
-  event called off: it stays on the calendar, struck through, and out of
+  event called off: it stays on the calendar, greyed and marked ✕, and out of
   what is coming up; it is set only by `ProjectEvents.cancel/2` and
   `restore/2`, never cast from a form.
   """
@@ -60,9 +60,10 @@ defmodule PhoenixKitProjects.Schemas.ProjectEvent do
   def cancelled?(_event), do: false
 
   @doc """
-  The moment the event is over: its end, else its start; for an all-day
-  event the end of its last day (UTC midnight after it, as all-day dates are
-  stored).
+  The moment the event is over: its end, else its start plus an hour; for an
+  all-day event the end of its last day (UTC midnight after it, as all-day
+  dates are stored). An all-day event's day ends at a different instant for
+  each viewer, so what a viewer is shown asks `over_on?/2` instead.
   """
   @spec over_at(t()) :: DateTime.t()
   def over_at(%__MODULE__{all_day: true} = e) do
@@ -73,6 +74,18 @@ defmodule PhoenixKitProjects.Schemas.ProjectEvent do
   # One with no end runs an hour, as the calendars draw it.
   def over_at(%__MODULE__{ends_at: nil} = e), do: DateTime.add(e.starts_at, 3600)
   def over_at(%__MODULE__{} = e), do: e.ends_at
+
+  @doc """
+  Whether the event is over for a viewer whose calendar reads `today` at the
+  instant `now`: an all-day event once its last day is behind `today`, a
+  timed one once `over_at/1` has passed.
+  """
+  @spec over_on?(t(), DateTime.t(), Date.t()) :: boolean()
+  def over_on?(%__MODULE__{all_day: true} = e, _now, %Date{} = today),
+    do: Date.compare(DateTime.to_date(e.ends_at || e.starts_at), today) == :lt
+
+  def over_on?(%__MODULE__{} = e, %DateTime{} = now, _today),
+    do: DateTime.compare(over_at(e), now) != :gt
 
   defp validate_range(changeset) do
     starts_at = get_field(changeset, :starts_at)
