@@ -381,6 +381,43 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
       assert waits_of_c(block_of(copy.uuid)) == ["a"]
     end
 
+    # A template with no order of its own, and a block in it like it.
+    defp plain_template_with_block do
+      template = fixture_template()
+      held_chain!(template)
+      {block, _link} = subproject!(template, "Block")
+      held_chain!(block)
+      template
+    end
+
+    test "keeps the chain when the order is the target's", %{project: strict} do
+      {:ok, %{child_project: copy}} =
+        Projects.insert_template_copy(strict.uuid, plain_template_with_block().uuid)
+
+      assert waits_of_c(copy.uuid) == ["a"]
+      assert waits_of_c(block_of(copy.uuid)) == ["a"]
+    end
+
+    test "keeps the chain when the order is above the target", %{project: strict} do
+      {inner, _link} = subproject!(strict, "Inner")
+
+      {:ok, %{child_project: copy}} =
+        Projects.insert_template_copy(inner.uuid, plain_template_with_block().uuid)
+
+      assert waits_of_c(block_of(copy.uuid)) == ["a"]
+    end
+
+    test "keeps the chain when the order is chosen for the new project" do
+      {:ok, project} =
+        Projects.create_project_from_template(plain_template_with_block().uuid, %{
+          "name" => "From it",
+          "settings" => %{"features" => %{"strict_order" => true}}
+        })
+
+      assert waits_of_c(project.uuid) == ["a"]
+      assert waits_of_c(block_of(project.uuid)) == ["a"]
+    end
+
     test "is copied as before where the strict order is off" do
       template = fixture_template()
       held_chain!(template)

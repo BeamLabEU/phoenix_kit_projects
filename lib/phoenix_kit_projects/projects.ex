@@ -2669,8 +2669,9 @@ defmodule PhoenixKitProjects.Projects do
     # until this transaction commits.
     repo().transaction(fn ->
       project = attrs |> create_project_in_tx(opts) |> inherit_status_slug_in_tx(template)
-      uuid_map = clone_assignments_in_tx(template_assignments, project)
-      clone_dependencies_in_tx(template_deps, template.uuid, uuid_map)
+      clone_opts = with_order_of([], project)
+      uuid_map = clone_assignments_in_tx(template_assignments, project, clone_opts)
+      clone_dependencies_in_tx(template_deps, template.uuid, uuid_map, clone_opts)
       project
     end)
     |> case do
@@ -2761,11 +2762,11 @@ defmodule PhoenixKitProjects.Projects do
   # the row: a subtask of the source is a subtask of the copy.
   #
   # `clone_opts` goes down the whole recursion (the nested projects too);
-  # `[]` is what `clone_template/3` does: the nested projects' settings whole,
-  # nobody owning them. `insert_template_copy/3` passes `:actor_uuid` (an
-  # owner seat on every project that is not a template) and `settings:
-  # :block` (only what `block_settings/1` keeps).
-  defp clone_assignments_in_tx(source_assignments, project, clone_opts \\ []) do
+  # with none, as `clone_template/3` does, the nested projects' settings come
+  # whole and nobody owns them. `insert_template_copy/3` passes `:actor_uuid`
+  # (an owner seat on every project that is not a template) and `settings:
+  # :block` (only what `block_settings/1` keeps). `:strict`: `with_order_of/2`.
+  defp clone_assignments_in_tx(source_assignments, project, clone_opts) do
     source_assignments
     |> PhoenixKitProjects.Outline.walk()
     |> Enum.reduce(%{}, fn {a, _depth}, acc ->
@@ -2927,8 +2928,9 @@ defmodule PhoenixKitProjects.Projects do
     new_project = attrs |> create_project_in_tx(clone_opts) |> inherit_status_slug_in_tx(src)
     src_assignments = list_assignments(src.uuid)
     src_deps = list_all_dependencies(src.uuid)
+    clone_opts = with_order_of(clone_opts, new_project)
     uuid_map = clone_assignments_in_tx(src_assignments, new_project, clone_opts)
-    clone_dependencies_in_tx(src_deps, src.uuid, uuid_map)
+    clone_dependencies_in_tx(src_deps, src.uuid, uuid_map, clone_opts)
     new_project
   end
 
@@ -2949,12 +2951,24 @@ defmodule PhoenixKitProjects.Projects do
 
   defp block_settings(settings), do: Map.take(settings, @block_settings_keys)
 
-  # A step held in the source is not copied: where its order acts, the chain
-  # is read through it (`Order.waits/2`), so the copy waits past it.
-  defp clone_dependencies_in_tx(deps, source_uuid, uuid_map) do
-    pairs = Enum.map(deps, &{&1.assignment_uuid, &1.depends_on_uuid})
+  # `strict: true` once the strict order acts on `copy` or on what it is made
+  # for: a nested copy is linked under it only after its rows are wired, so it
+  # cannot be asked of the copy itself.
+  defp with_order_of(clone_opts, copy) do
+    strict? =
+      Keyword.get(clone_opts, :strict, false) or PhoenixKitProjects.Order.enabled?(copy.uuid)
 
-    for {row, on} <- PhoenixKitProjects.Order.waits(source_uuid, pairs),
+    Keyword.put(clone_opts, :strict, strict?)
+  end
+
+  # A step held in the source is not copied: where the source's order acts, or
+  # the copy's will, the chain is read through it (`Order.waits/3`), so the copy
+  # waits past it.
+  defp clone_dependencies_in_tx(deps, source_uuid, uuid_map, clone_opts) do
+    pairs = Enum.map(deps, &{&1.assignment_uuid, &1.depends_on_uuid})
+    strict? = Keyword.fetch!(clone_opts, :strict)
+
+    for {row, on} <- PhoenixKitProjects.Order.waits(source_uuid, pairs, strict?),
         uuid <- on,
         new_a = Map.get(uuid_map, row),
         new_dep = Map.get(uuid_map, uuid),
@@ -4659,7 +4673,11 @@ defmodule PhoenixKitProjects.Projects do
   end
 
   defp copy_block(%Project{} = parent, %Project{} = template, opts) do
-    clone_opts = [actor_uuid: Keyword.get(opts, :actor_uuid), settings: :block]
+    clone_opts = [
+      actor_uuid: Keyword.get(opts, :actor_uuid),
+      settings: :block,
+      strict: PhoenixKitProjects.Order.enabled?(parent.uuid)
+    ]
 
     overrides = %{
       "is_template" => to_string(parent.is_template),

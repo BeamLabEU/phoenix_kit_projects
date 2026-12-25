@@ -177,11 +177,13 @@ defmodule PhoenixKitProjects.Order do
   # What each row of the project waits on, from its dependency `pairs`. Where
   # the strict order acts, a row held out of the list before it was done also
   # passes on what it waits on. Nothing is rewritten: it can be restored.
-  @spec waits(binary(), [{binary(), binary()}]) :: %{binary() => [binary()]}
-  def waits(project_uuid, pairs),
-    do: waits_many([project_uuid], %{project_uuid => pairs})[project_uuid]
+  # `strict?`: read so wherever the project's own switch stands, for a copy the
+  # order acts on.
+  @spec waits(binary(), [{binary(), binary()}], boolean()) :: %{binary() => [binary()]}
+  def waits(project_uuid, pairs, strict? \\ false),
+    do: waits_many([project_uuid], %{project_uuid => pairs}, strict?)[project_uuid]
 
-  defp waits_many(project_uuids, pairs) do
+  defp waits_many(project_uuids, pairs, strict? \\ false) do
     held =
       from(a in Assignment,
         where:
@@ -197,7 +199,7 @@ defmodule PhoenixKitProjects.Order do
     Map.new(project_uuids, fn uuid ->
       deps = pairs |> Map.get(uuid, []) |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-      if strict[uuid] do
+      if held[uuid] && (strict? or strict[uuid]) do
         held = MapSet.new(held[uuid])
         {uuid, Map.new(deps, fn {row, on} -> {row, through(on, deps, held, @max_hops)} end)}
       else
