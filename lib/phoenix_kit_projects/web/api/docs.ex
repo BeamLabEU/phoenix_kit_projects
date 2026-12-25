@@ -654,7 +654,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "POST",
         path: "/tasks/{id}/move",
         summary:
-          "Put a task, with everything under it, somewhere else in the project's outline. A task cannot go under itself or under a task below it (409 cycle). An open task moved under a done one reopens it.",
+          "Put a task, with everything under it, somewhere else in the project's outline. A task cannot go under itself, under a task below it or, in a project that keeps a strict order, under one that waits for it (409 cycle). An open task moved under a done one reopens it.",
         auth: true,
         scope: "tasks:write",
         action: "edit_tasks",
@@ -1429,7 +1429,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
      "The task, or the tasks under it, changed while it was being deleted (a task moved under it, or it was moved or made a sub-project). Read it again, then decide again."},
     {409, "subproject",
      "A sub-project's row, or a sub-project under the task, is not changed this way; work in the sub-project itself."},
-    {409, "cycle", "The move would put a task under itself or one of its own subtasks."},
+    {409, "cycle",
+     "The move would put a task under itself or one of its own subtasks, or — in a project that keeps a strict order — under a task that waits, step by step, for the one moved. Move it elsewhere, or tell a person which tasks wait for one another."},
     {409, "invoiced_entry",
      "The entry is on an invoice and is no longer changed or removed. Ask a person to correct the invoice."},
     {409, "conflict",

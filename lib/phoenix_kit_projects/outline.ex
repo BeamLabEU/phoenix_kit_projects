@@ -722,13 +722,16 @@ defmodule PhoenixKitProjects.Outline do
   under that parent; `:last`: after its last sibling).
 
   `{:error, :not_found}` for a parent or sibling that is not an accepted
-  row of the same project, `{:error, :cycle}` for a place under itself.
+  row of the same project, `{:error, :cycle}` for a place under itself,
+  `{:error, :dependency_cycle}` where the strict order acts and the task would
+  come to wait on itself through its new parents (`Order.circle_by_move?/3`).
   Broadcasts `:assignment_reordered` — unless `broadcast: false`, for a
   caller running the move inside its own transaction, who broadcasts once
   that has committed.
   """
   @spec move(Assignment.t(), binary() | nil, binary() | nil | :last, keyword()) ::
-          {:ok, Assignment.t()} | {:error, :not_found | :cycle | :subproject | term()}
+          {:ok, Assignment.t()}
+          | {:error, :not_found | :cycle | :subproject | :dependency_cycle | term()}
   def move(%Assignment{} = a, parent_uuid, after_uuid \\ :last, opts \\ []) do
     result =
       with_project_lock(a.project_uuid, fn _project ->
@@ -736,7 +739,8 @@ defmodule PhoenixKitProjects.Outline do
         by_uuid = Map.new(rows, &{&1.uuid, &1})
         branch = [a.uuid | rows |> descendants(a.uuid) |> Enum.map(& &1.uuid)]
 
-        case move_error(by_uuid, branch, a.uuid, parent_uuid, after_uuid) do
+        case move_error(by_uuid, branch, a.uuid, parent_uuid, after_uuid) ||
+               circle_error(a.project_uuid, by_uuid[a.uuid], parent_uuid) do
           nil ->
             place_branch(a, rows, by_uuid, branch, parent_uuid, after_uuid)
             settle_tree(a.project_uuid)
@@ -778,6 +782,14 @@ defmodule PhoenixKitProjects.Outline do
       true ->
         nil
     end
+  end
+
+  # A place among the same siblings changes nothing a row waits on.
+  defp circle_error(_project_uuid, %{parent_uuid: same}, same), do: nil
+
+  defp circle_error(project_uuid, %{uuid: uuid}, parent_uuid) do
+    if PhoenixKitProjects.Order.circle_by_move?(project_uuid, uuid, parent_uuid),
+      do: :dependency_cycle
   end
 
   defp sibling_of?(by_uuid, branch, uuid, parent_uuid) do

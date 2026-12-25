@@ -185,6 +185,14 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
   defp move_error(:cycle),
     do: Json.error_body(409, "cycle", "A task cannot sit under itself or under a task below it.")
 
+  defp move_error(:dependency_cycle),
+    do:
+      Json.error_body(
+        409,
+        "cycle",
+        "There the task would wait on itself: what its new parent waits on waits for it."
+      )
+
   defp move_error(_),
     do:
       Json.error_body(

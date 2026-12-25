@@ -2966,7 +2966,7 @@ defmodule PhoenixKitProjects.Projects do
   defp clone_one_dependency_in_tx(assignment_uuid, depends_on_uuid) do
     # `broadcast: false` — inside the clone transaction; the post-commit
     # `:project_created` covers the cloned tree.
-    case add_dependency(assignment_uuid, depends_on_uuid, broadcast: false) do
+    case add_dependency(assignment_uuid, depends_on_uuid, broadcast: false, copied: true) do
       {:ok, _} -> :ok
       {:error, cs} -> repo().rollback(cs)
     end
@@ -6920,7 +6920,10 @@ defmodule PhoenixKitProjects.Projects do
   already (transitively) depends on `assignment_uuid`, the insert is
   refused with a changeset error. The schema-level self-reference check
   handles the `A == B` case; this function handles multi-hop cycles
-  (`A → B`, then `B → A`).
+  (`A → B`, then `B → A`). Where the strict order acts, a cycle through the
+  tasks above and under them is refused too (`Order.circle_by_wait?/3`) —
+  except with `copied: true`, for the pairs of a list copied whole: a copy is
+  as its source is, and is not lost to what is wrong in it.
 
   The cycle check and the insert run holding the project row lock
   (`FOR NO KEY UPDATE`, the one `Outline.with_project_lock/2` and a task
@@ -6952,7 +6955,7 @@ defmodule PhoenixKitProjects.Projects do
   defp do_add_dependency_in_serializable_tx(assignment_uuid, depends_on_uuid, changeset, opts) do
     result =
       repo().transaction(fn ->
-        lock_project_dependencies(assignment_uuid)
+        project_uuid = lock_project_dependencies(assignment_uuid)
 
         cond do
           # The pair lives in one project (`Dependency`'s contract): a form
@@ -6968,7 +6971,7 @@ defmodule PhoenixKitProjects.Projects do
 
             repo().rollback(%{cs | action: :insert})
 
-          would_create_cycle?(assignment_uuid, depends_on_uuid) ->
+          closes_circle?(project_uuid, assignment_uuid, depends_on_uuid, opts) ->
             cs =
               Ecto.Changeset.add_error(
                 changeset,
@@ -7014,8 +7017,9 @@ defmodule PhoenixKitProjects.Projects do
   end
 
   # One writer of a project's dependency graph at a time (see
-  # `add_dependency/3`). Keyed on the project of the waiting task; a task
-  # that does not exist takes no lock and fails the same-project check.
+  # `add_dependency/3`). Keyed on the project of the waiting task, which it
+  # answers; a task that does not exist takes no lock and fails the
+  # same-project check.
   defp lock_project_dependencies(assignment_uuid) do
     project_uuid =
       from(a in Assignment, where: a.uuid == ^assignment_uuid, select: a.project_uuid)
@@ -7037,7 +7041,7 @@ defmodule PhoenixKitProjects.Projects do
       )
     end
 
-    :ok
+    project_uuid
   end
 
   # Returns true when `depends_on_uuid` already reaches `assignment_uuid`
@@ -7051,6 +7055,12 @@ defmodule PhoenixKitProjects.Projects do
       |> repo().all()
 
     match?([p, p], projects)
+  end
+
+  defp closes_circle?(project_uuid, assignment_uuid, depends_on_uuid, opts) do
+    would_create_cycle?(assignment_uuid, depends_on_uuid) or
+      (not Keyword.get(opts, :copied, false) and
+         PhoenixKitProjects.Order.circle_by_wait?(project_uuid, assignment_uuid, depends_on_uuid))
   end
 
   defp would_create_cycle?(assignment_uuid, depends_on_uuid) do
