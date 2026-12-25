@@ -2536,20 +2536,35 @@
   // attribute it did not render.
   var serverValues = typeof WeakMap === "function" ? new WeakMap() : null;
 
-  function noteServer(sync) {
-    if (serverValues && sync && !serverValues.has(sync)) {
-      serverValues.set(sync, sync.getAttribute("value") || "");
-    }
+  // An editor's latest sync input. In a form that renders none (the comment
+  // box) Leaf adds its own, and the server's next answer takes it out: its
+  // value is still what was typed, and one added after it starts with typed
+  // text, so it takes over what the first one had from the server.
+  var fields = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  // `parent`: what it was added to, for one already taken out again.
+  function noteServer(sync, parent) {
+    if (!serverValues || !sync || serverValues.has(sync)) return;
+    var form = sync.closest && (sync.closest("form") || (parent && parent.closest && parent.closest("form")));
+    var ed = form && form.querySelector('[data-editor-id="' + sync.dataset.leafSyncInput + '"]');
+    var before = ed && fields.get(ed);
+    serverValues.set(sync, before ? serverOf(before) : sync.getAttribute("value") || "");
+    if (ed) fields.set(ed, sync);
+  }
+
+  function syncOf(dialog, id) {
+    var ed = dialog.querySelector('[data-editor-id="' + id + '"]');
+    return dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + id + '"]') || (ed && fields && fields.get(ed)) || null;
   }
 
   function serverOf(sync) {
     return serverValues && serverValues.has(sync) ? serverValues.get(sync) : sync.getAttribute("value") || "";
   }
 
-  function noteSyncInputs(root) {
+  function noteSyncInputs(root, parent) {
     if (!root || root.nodeType !== 1) return;
-    if (root.matches && root.matches("input[data-leaf-sync-input]")) noteServer(root);
-    if (root.querySelectorAll) Array.prototype.forEach.call(root.querySelectorAll("input[data-leaf-sync-input]"), noteServer);
+    if (root.matches && root.matches("input[data-leaf-sync-input]")) noteServer(root, parent);
+    if (root.querySelectorAll) Array.prototype.forEach.call(root.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { noteServer(sync, parent); });
   }
 
   var watchingSync = false;
@@ -2559,7 +2574,7 @@
     noteSyncInputs(document.body);
     new MutationObserver(function (records) {
       records.forEach(function (r) {
-        Array.prototype.forEach.call(r.addedNodes || [], noteSyncInputs);
+        Array.prototype.forEach.call(r.addedNodes || [], function (node) { noteSyncInputs(node, r.target); });
       });
     }).observe(document.body, { childList: true, subtree: true });
   }
@@ -2574,7 +2589,7 @@
       .map(function (ed) {
         var id = ed.dataset.editorId;
         var md = document.getElementById(id + "-markdown-textarea");
-        var sync = dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + id + '"]');
+        var sync = syncOf(dialog, id);
         var visual = ed.querySelector("[data-editor-visual]");
         var markdown = sync ? sync.value : md ? md.value : null;
         return {
@@ -2593,25 +2608,28 @@
   // Every kept editor of the frame is back (its sync input rendered).
   function richReady(dialog, kept) {
     return kept.every(function (e) {
-      return !!dialog.querySelector('[data-editor-id="' + e.id + '"]') &&
-        !!dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + e.id + '"]');
+      return !!dialog.querySelector('[data-editor-id="' + e.id + '"]') && !!syncOf(dialog, e.id);
     });
   }
 
   // Puts the kept text back through Leaf's own command (its hook listens
   // for `phx:leaf-command:<id>` on window), only while the server's value is
-  // still the one the page had. Answers the last sync input it filled, or
-  // null when it restored nothing.
+  // still the one the page had (or the kept text itself, recovered by
+  // LiveView) and nothing has been typed since. Answers the last sync input
+  // it filled, or null when it restored nothing.
   function restoreRich(dialog, kept, force) {
     var last = null;
     kept.forEach(function (e) {
-      var sync = dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + e.id + '"]');
-      if (!sync || (!force && serverOf(sync) !== e.server)) return;
+      var sync = syncOf(dialog, e.id);
+      if (!sync) return;
+      var now = serverOf(sync);
+      if (!force && (sync.value !== now || (now !== e.server && now !== e.markdown))) return;
       window.dispatchEvent(new CustomEvent("phx:leaf-command:" + e.id, {
         detail: { action: "set_content", content: e.markdown, html: e.html || "" }
       }));
       // Leaf fills the input itself; set it too, so the form's input event
       // carries the text even if the editor is in another mode.
+      sync = syncOf(dialog, e.id);
       sync.value = e.markdown;
       last = sync;
     });
@@ -2787,7 +2805,9 @@
         var formReady = d && (!values[i] || values[i].length === 0 || d.querySelector(".phx-connected form[phx-change]"));
         var richOk = d && richReady(d, rich[i] || []);
         if (formReady && (richOk || last)) {
-          replayFrame(d, values[i] || [], richOk ? rich[i] || [] : [], (kept.versions || [])[i]);
+          // At the deadline: the editors that are there.
+          var back = (rich[i] || []).filter(function (e) { return richReady(d, [e]); });
+          replayFrame(d, values[i] || [], back, (kept.versions || [])[i]);
           done[i] = true;
         } else {
           pending = true;

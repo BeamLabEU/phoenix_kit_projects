@@ -166,3 +166,123 @@ test("one frame whose editor never comes back does not hold the others' fields",
   // At the deadline A's plain field goes in too, without its lost editor.
   assert.equal(formA.children[0].value, "Typed A");
 });
+
+// The comment box: the field Leaf keeps in step is one Leaf adds to the form
+// itself, and the server's next answer takes it out again.
+function commentBox(id, api, first = "") {
+  const visual = el({ "data-editor-visual": "" });
+  visual.innerHTML = "<p>x</p>";
+  const editor = el({ "data-editor-id": id }, [visual]);
+  const form = el({ tag: "form" }, [editor]);
+  const box = { dialog: el({}, [form]), form, editor };
+  // Leaf on a keystroke: the field if it is there, else a new one.
+  box.type = (text) => {
+    let field = form.children.find((c) => c !== editor);
+    if (!field) {
+      field = el({ type: "hidden", "data-leaf-sync-input": id, value: text });
+      field.dataset.leafSyncInput = id;
+      field.closest = () => form;
+      field.dispatchEvent = () => { box.told = (box.told || 0) + 1; };
+      form.children.push(field);
+      field.value = text;
+      api.noteServer(field);
+    }
+    field.value = text;
+  };
+  box.answered = () => { form.children.splice(0, form.children.length, editor); };
+  box.field = () => form.children.find((c) => c !== editor);
+  form.closest = () => form;
+  if (first !== null) box.type(first);
+  return box;
+}
+
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+test("a comment is kept though its field was taken out of the form", () => {
+  const { api } = load({});
+  const box = commentBox("c-1", api);
+  box.type("Hello");
+  box.answered();
+  assert.equal(plain(api.keepRich(box.dialog))[0].markdown, "Hello");
+  // Typed on: the new field holds typed text from the start.
+  box.type("Hello there");
+  const [kept] = plain(api.keepRich(box.dialog));
+  assert.equal(kept.markdown, "Hello there");
+  assert.equal(kept.server, "");
+});
+
+// Added and taken out before the page hears of either: only the form it was
+// added to is known by then.
+test("a field already gone when it is noted still counts as the box's first", () => {
+  const { api } = load({});
+  const box = commentBox("c-1", api, null);
+  const first = el({ type: "hidden", "data-leaf-sync-input": "c-1", value: "" });
+  first.dataset.leafSyncInput = "c-1";
+  first.closest = () => null;
+  api.noteServer(first, box.form);
+  box.type("Hello");
+  const [kept] = plain(api.keepRich(box.dialog));
+  assert.equal(kept.markdown, "Hello");
+  assert.equal(kept.server, "");
+});
+
+test("a posted comment, whose box the server emptied, is not kept", () => {
+  const { api } = load({});
+  const box = commentBox("c-1", api);
+  box.type("Hello");
+  box.answered();
+  box.type("");
+  box.answered();
+  assert.equal(api.keepRich(box.dialog).length, 0);
+});
+
+test("the comment goes back into the same box, its field there or not, and the form hears it", () => {
+  for (const answered of [false, true]) {
+    const { api, events } = load({}, []);
+    const box = commentBox("c-1", api);
+    if (answered) box.answered();
+    const last = api.restoreRich(box.dialog, [{ id: "c-1", markdown: "Hello", html: "<p>Hello</p>", server: "" }]);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].type, "phx:leaf-command:c-1");
+    assert.equal(last.value, "Hello");
+  }
+});
+
+test("a box of another task or comment gets nothing", () => {
+  const { api, events } = load({});
+  const box = commentBox("c-2", api);
+  assert.equal(api.restoreRich(box.dialog, [{ id: "c-1", markdown: "Hello", html: "", server: "" }]), null);
+  assert.equal(events.length, 0);
+});
+
+test("a box that has text of its own by then is left alone", () => {
+  for (const answered of [false, true]) {
+    const { api, events } = load({});
+    const box = commentBox("c-1", api);
+    box.type("Something new");
+    if (answered) box.answered();
+    assert.equal(api.restoreRich(box.dialog, [{ id: "c-1", markdown: "Hello", html: "", server: "" }]), null);
+    assert.equal(events.length, 0);
+  }
+});
+
+test("a reply box that is not open again does not hold the comment back for good", () => {
+  const dialogs = [];
+  const { api, events } = load({}, dialogs);
+  const box = commentBox("c-1", api);
+  dialogs.push(box.dialog);
+  api.keepStackReplay([[]], [[
+    { id: "reply", markdown: "x", html: "", server: "" },
+    { id: "c-1", markdown: "Hello", html: "", server: "" }
+  ]]);
+  assert.deepEqual(events.map((e) => e.type), ["phx:leaf-command:c-1"]);
+  assert.equal(box.told, 1);
+});
+
+// A form LiveView recovered by itself: its field has the text, the editor not.
+test("text the server already has again is shown in the editor too", () => {
+  const { api, events } = load({});
+  const box = commentBox("d-1", api, "Hello");
+  api.restoreRich(box.dialog, [{ id: "d-1", markdown: "Hello", html: "<p>Hello</p>", server: "" }]);
+  assert.equal(events.length, 1);
+});
