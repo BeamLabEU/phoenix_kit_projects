@@ -29,7 +29,7 @@ msgstr[1] "%{count} jours"
 
 #: lib/phoenix_kit_projects/web/components/running_card.ex:172
 #: lib/phoenix_kit_projects/web/overview_live.ex:650
-#: lib/phoenix_kit_projects/web/portal_live.ex:755
+#: lib/phoenix_kit_projects/web/portal_live.ex:757
 #, elixir-autogen, elixir-format
 msgid "%{count} day ago"
 msgid_plural "%{count} days ago"
@@ -204,8 +204,8 @@ msgstr "Archivé"
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:631
 #: lib/phoenix_kit_projects/web/components/move_project.ex:417
 #: lib/phoenix_kit_projects/web/portal_live.ex:511
-#: lib/phoenix_kit_projects/web/project_events_live.ex:863
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1049
+#: lib/phoenix_kit_projects/web/project_events_live.ex:894
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1080
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3365
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2255
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2300
@@ -214,7 +214,7 @@ msgstr "Archivé"
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8528
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8673
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8715
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:440
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:451
 #: lib/phoenix_kit_projects/web/time_live.ex:714
 #, elixir-autogen, elixir-format
 msgid "Cancel"
@@ -227,8 +227,8 @@ msgstr "Annuler"
 #: lib/phoenix_kit_projects/web/components/form_parts.ex:116
 #: lib/phoenix_kit_projects/web/components/popup_host.ex:252
 #: lib/phoenix_kit_projects/web/components/popup_host.ex:253
-#: lib/phoenix_kit_projects/web/project_events_live.ex:921
-#: lib/phoenix_kit_projects/web/project_events_live.ex:958
+#: lib/phoenix_kit_projects/web/project_events_live.ex:952
+#: lib/phoenix_kit_projects/web/project_events_live.ex:989
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3289
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3675
 #: lib/phoenix_kit_projects/web/project_show_live.ex:6993
@@ -360,7 +360,7 @@ msgid "Counts weekends (e.g. deliveries, external processes)"
 msgstr "Compte les week-ends (livraisons, processus externes…)"
 
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3279
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:443
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:454
 #: lib/phoenix_kit_projects/web/task_form_live.ex:726
 #: lib/phoenix_kit_projects/web/template_form_live.ex:576
 #, elixir-autogen, elixir-format
@@ -415,7 +415,7 @@ msgstr "Dépendances"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:558
 #: lib/phoenix_kit_projects/web/helpers.ex:166
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1042
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1073
 #, elixir-autogen, elixir-format
 msgid "Description"
 msgstr "Description"
@@ -573,7 +573,7 @@ msgstr "Mes tâches"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:557
 #: lib/phoenix_kit_projects/web/helpers.ex:164
 #: lib/phoenix_kit_projects/web/project_list_columns.ex:176
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:424
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:435
 #: lib/phoenix_kit_projects/web/projects_live.ex:1124
 #: lib/phoenix_kit_projects/web/templates_live.ex:202
 #: lib/phoenix_kit_projects/web/templates_live.ex:624
@@ -754,7 +754,7 @@ msgstr "La liste des projets a changé ; veuillez réessayer."
 #: lib/phoenix_kit_projects/web/project_api_live.ex:80
 #: lib/phoenix_kit_projects/web/project_calendar_live.ex:91
 #: lib/phoenix_kit_projects/web/project_calendar_live.ex:129
-#: lib/phoenix_kit_projects/web/project_events_live.ex:704
+#: lib/phoenix_kit_projects/web/project_events_live.ex:735
 #: lib/phoenix_kit_projects/web/project_files_live.ex:77
 #: lib/phoenix_kit_projects/web/project_files_live.ex:88
 #: lib/phoenix_kit_projects/web/project_form_live.ex:558
@@ -769,7 +769,7 @@ msgstr "La liste des projets a changé ; veuillez réessayer."
 #: lib/phoenix_kit_projects/web/project_show_live.ex:237
 #: lib/phoenix_kit_projects/web/project_show_live.ex:270
 #: lib/phoenix_kit_projects/web/project_show_live.ex:471
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:292
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:303
 #: lib/phoenix_kit_projects/web/projects_live.ex:717
 #: lib/phoenix_kit_projects/web/projects_live.ex:817
 #, elixir-autogen, elixir-format
@@ -985,7 +985,7 @@ msgid "Status"
 msgstr "Statut"
 
 #: lib/phoenix_kit_projects/hours/report.ex:160
-#: lib/phoenix_kit_projects/invoicing.ex:321
+#: lib/phoenix_kit_projects/invoicing.ex:369
 #: lib/phoenix_kit_projects/resource_links.ex:276
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:233
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:4646
@@ -1172,7 +1172,7 @@ msgid "This task pulls in other tasks"
 msgstr "Cette tâche entraîne d'autres tâches"
 
 #: lib/phoenix_kit_projects/web/helpers.ex:165
-#: lib/phoenix_kit_projects/web/project_events_live.ex:979
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1010
 #: lib/phoenix_kit_projects/web/tasks_live.ex:264
 #: lib/phoenix_kit_projects/web/tasks_live.ex:1084
 #, elixir-autogen, elixir-format
@@ -1227,7 +1227,7 @@ msgid "Untick any you don't want for this project. Tasks already in this project
 msgstr "Décochez celles que vous ne voulez pas pour ce projet. Les tâches déjà présentes (✓) ne seront pas réajoutées."
 
 #: lib/phoenix_kit_projects/web/overview_live.ex:1053
-#: lib/phoenix_kit_projects/web/project_events_live.ex:749
+#: lib/phoenix_kit_projects/web/project_events_live.ex:780
 #, elixir-autogen, elixir-format
 msgid "Upcoming"
 msgstr "À venir"
@@ -1293,7 +1293,7 @@ msgstr "ne peut pas dépendre d'elle-même"
 msgid "completed"
 msgstr "terminé"
 
-#: lib/phoenix_kit_projects/projects.ex:6008
+#: lib/phoenix_kit_projects/projects.ex:6041
 #, elixir-autogen, elixir-format
 msgid "conflicting dependency change in flight, please retry"
 msgstr "modification de dépendance conflictuelle en cours, veuillez réessayer"
@@ -1417,7 +1417,7 @@ msgstr "modèle"
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:353
 #: lib/phoenix_kit_projects/web/components/running_card.ex:161
 #: lib/phoenix_kit_projects/web/overview_live.ex:645
-#: lib/phoenix_kit_projects/web/portal_live.ex:749
+#: lib/phoenix_kit_projects/web/portal_live.ex:751
 #: lib/phoenix_kit_projects/web/widgets/upcoming_widget.ex:150
 #, elixir-autogen, elixir-format
 msgid "today"
@@ -1430,12 +1430,12 @@ msgstr "aujourd'hui"
 msgid "tomorrow"
 msgstr "demain"
 
-#: lib/phoenix_kit_projects/projects.ex:5967
+#: lib/phoenix_kit_projects/projects.ex:6000
 #, elixir-autogen, elixir-format
 msgid "must be a task of the same project"
 msgstr "doit être une tâche du même projet"
 
-#: lib/phoenix_kit_projects/projects.ex:5977
+#: lib/phoenix_kit_projects/projects.ex:6010
 #, elixir-autogen, elixir-format
 msgid "would create a dependency cycle"
 msgstr "créerait un cycle de dépendance"
@@ -1448,7 +1448,7 @@ msgstr "oui"
 
 #: lib/phoenix_kit_projects/web/components/running_card.ex:163
 #: lib/phoenix_kit_projects/web/overview_live.ex:647
-#: lib/phoenix_kit_projects/web/portal_live.ex:752
+#: lib/phoenix_kit_projects/web/portal_live.ex:754
 #: lib/phoenix_kit_projects/web/widgets/upcoming_widget.ex:152
 #, elixir-autogen, elixir-format
 msgid "yesterday"
@@ -1648,7 +1648,7 @@ msgstr "Automatique"
 
 #: lib/phoenix_kit_projects/web/project_activity_live.ex:153
 #: lib/phoenix_kit_projects/web/project_calendar_live.ex:780
-#: lib/phoenix_kit_projects/web/project_files_live.ex:244
+#: lib/phoenix_kit_projects/web/project_files_live.ex:256
 #: lib/phoenix_kit_projects/web/project_gantt_live.ex:623
 #: lib/phoenix_kit_projects/web/project_members_live.ex:533
 #: lib/phoenix_kit_projects/web/project_modules_live.ex:548
@@ -1816,8 +1816,8 @@ msgstr "Valeurs par défaut du module projets."
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6225
 #: lib/phoenix_kit_projects/web/outline_list.ex:1224
 #: lib/phoenix_kit_projects/web/outline_list.ex:1227
-#: lib/phoenix_kit_projects/web/project_events_live.ex:915
-#: lib/phoenix_kit_projects/web/project_events_live.ex:918
+#: lib/phoenix_kit_projects/web/project_events_live.ex:946
+#: lib/phoenix_kit_projects/web/project_events_live.ex:949
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2050
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2053
 #: lib/phoenix_kit_projects/web/project_modules_live.ex:813
@@ -1825,7 +1825,7 @@ msgstr "Valeurs par défaut du module projets."
 #: lib/phoenix_kit_projects/web/project_show_live.ex:2957
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7803
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7806
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:396
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:407
 #: lib/phoenix_kit_projects/web/projects_live.ex:1200
 #: lib/phoenix_kit_projects/web/projects_live.ex:1203
 #: lib/phoenix_kit_projects/web/tasks_live.ex:1151
@@ -2164,7 +2164,7 @@ msgstr "En cours — %{name}"
 msgid "Opacity"
 msgstr "Opacité"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:955
+#: lib/phoenix_kit_projects/web/project_events_live.ex:986
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7735
 #, elixir-autogen, elixir-format
 msgid "Open"
@@ -2281,7 +2281,7 @@ msgstr "Comment lire le calendrier"
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5864
 #: lib/phoenix_kit_projects/web/components/task_files.ex:88
 #: lib/phoenix_kit_projects/web/components/task_files.ex:124
-#: lib/phoenix_kit_projects/web/project_files_live.ex:295
+#: lib/phoenix_kit_projects/web/project_files_live.ex:307
 #: lib/phoenix_kit_projects/web/project_form_live.ex:2473
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3423
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3900
@@ -3141,23 +3141,23 @@ msgstr "Un projet a besoin d'au moins un propriétaire — promouvez d'abord que
 msgid "Activity"
 msgstr "Activité"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1052
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1083
 #, elixir-autogen, elixir-format
 msgid "Add event"
 msgstr "Ajouter l'événement"
 
-#: lib/phoenix_kit_projects/web/project_files_live.ex:249
+#: lib/phoenix_kit_projects/web/project_files_live.ex:261
 #, elixir-autogen, elixir-format
 msgid "Add files"
 msgstr "Ajouter des fichiers"
 
-#: lib/phoenix_kit_projects/web/project_files_live.ex:258
+#: lib/phoenix_kit_projects/web/project_files_live.ex:270
 #, elixir-autogen, elixir-format
 msgid "Add the first file"
 msgstr "Ajouter le premier fichier"
 
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:1128
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1051
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1082
 #: lib/phoenix_kit_projects/web/project_form_live.ex:2583
 #: lib/phoenix_kit_projects/web/project_members_live.ex:572
 #: lib/phoenix_kit_projects/web/project_modules_live.ex:846
@@ -3167,13 +3167,13 @@ msgid "Adding…"
 msgstr "Ajout…"
 
 #: lib/phoenix_kit_projects/calendar_display.ex:536
-#: lib/phoenix_kit_projects/web/project_events_live.ex:800
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1010
+#: lib/phoenix_kit_projects/web/project_events_live.ex:831
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1041
 #, elixir-autogen, elixir-format
 msgid "All day"
 msgstr "Toute la journée"
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:297
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:308
 #, elixir-autogen, elixir-format
 msgid "All whiteboards"
 msgstr "Tous les tableaux blancs"
@@ -3181,7 +3181,7 @@ msgstr "Tous les tableaux blancs"
 #: lib/phoenix_kit_projects/hours/report.ex:89
 #: lib/phoenix_kit_projects/hours/report.ex:163
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6011
-#: lib/phoenix_kit_projects/web/project_events_live.ex:857
+#: lib/phoenix_kit_projects/web/project_events_live.ex:888
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1298
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1299
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1529
@@ -3223,7 +3223,7 @@ msgid "Could not change the role."
 msgstr "Impossible de changer le rôle."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:2346
-#: lib/phoenix_kit_projects/web/project_events_live.ex:398
+#: lib/phoenix_kit_projects/web/project_events_live.ex:429
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:766
 #: lib/phoenix_kit_projects/web/project_show_live.ex:6671
 #, elixir-autogen, elixir-format
@@ -3247,7 +3247,7 @@ msgstr "Impossible de retirer le fichier."
 msgid "Could not remove the member."
 msgstr "Impossible de retirer le membre."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:654
+#: lib/phoenix_kit_projects/web/project_events_live.ex:685
 #, elixir-autogen, elixir-format
 msgid "Could not save the event."
 msgstr "Impossible d'enregistrer l'événement."
@@ -3273,20 +3273,20 @@ msgstr "Impossible de mettre à jour l'état de santé."
 msgid "Could not update the module."
 msgstr "Impossible de mettre à jour le module."
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:359
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:370
 #, elixir-autogen, elixir-format
 msgid "Create the first one"
 msgstr "Créer le premier"
 
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:925
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3280
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:442
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:453
 #, elixir-autogen, elixir-format
 msgid "Creating…"
 msgstr "Création…"
 
 #: lib/phoenix_kit_projects/hours/report.ex:156
-#: lib/phoenix_kit_projects/web/project_events_live.ex:990
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1021
 #, elixir-autogen, elixir-format
 msgid "Date"
 msgstr "Date"
@@ -3302,24 +3302,24 @@ msgid "Enable the module first."
 msgstr "Activez d'abord le module."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:2339
-#: lib/phoenix_kit_projects/web/project_events_live.ex:214
+#: lib/phoenix_kit_projects/web/project_events_live.ex:222
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1123
 #: lib/phoenix_kit_projects/web/project_show_live.ex:6681
 #, elixir-autogen, elixir-format
 msgid "Enter a positive amount of time."
 msgstr "Saisissez une durée positive."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:246
+#: lib/phoenix_kit_projects/web/project_events_live.ex:254
 #, elixir-autogen, elixir-format
 msgid "Event added."
 msgstr "Événement ajouté."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:263
+#: lib/phoenix_kit_projects/web/project_events_live.ex:271
 #, elixir-autogen, elixir-format
 msgid "Event removed."
 msgstr "Événement supprimé."
 
-#: lib/phoenix_kit_projects/web/project_files_live.ex:230
+#: lib/phoenix_kit_projects/web/project_files_live.ex:242
 #, elixir-autogen, elixir-format
 msgid "Everything attached to %{name}."
 msgstr "Tout ce qui est joint à %{name}."
@@ -3345,14 +3345,14 @@ msgstr "Fichier retiré."
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6031
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:795
 #: lib/phoenix_kit_projects/web/project_files_live.ex:63
-#: lib/phoenix_kit_projects/web/project_files_live.ex:228
+#: lib/phoenix_kit_projects/web/project_files_live.ex:240
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3340
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1335
 #, elixir-autogen, elixir-format
 msgid "Files"
 msgstr "Fichiers"
 
-#: lib/phoenix_kit_projects/web/project_files_live.ex:208
+#: lib/phoenix_kit_projects/web/project_files_live.ex:213
 #, elixir-autogen, elixir-format
 msgid "Files added."
 msgstr "Fichiers ajoutés."
@@ -3362,12 +3362,12 @@ msgstr "Fichiers ajoutés."
 msgid "Files are turned off for this project."
 msgstr "Les fichiers sont désactivés pour ce projet."
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:338
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:349
 #, elixir-autogen, elixir-format
 msgid "Freeform boards — draw, mark up, and pin images with the annotation tools."
 msgstr "Tableaux libres — dessinez, annotez et épinglez des images avec les outils d'annotation."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:651
+#: lib/phoenix_kit_projects/web/project_events_live.ex:682
 #, elixir-autogen, elixir-format
 msgid "Give the event a title (up to 200 characters)."
 msgstr "Donnez un titre à l'événement (200 caractères max)."
@@ -3378,7 +3378,7 @@ msgid "Give the whiteboard a name (up to 160 characters)."
 msgstr "Donnez un nom au tableau blanc (160 caractères max)."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6014
-#: lib/phoenix_kit_projects/web/project_events_live.ex:866
+#: lib/phoenix_kit_projects/web/project_events_live.ex:897
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1376
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2141
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2257
@@ -3389,7 +3389,7 @@ msgstr "Donnez un nom au tableau blanc (160 caractères max)."
 msgid "Log time"
 msgstr "Saisir le temps"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:865
+#: lib/phoenix_kit_projects/web/project_events_live.ex:896
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7095
 #, elixir-autogen, elixir-format
 msgid "Logging…"
@@ -3449,20 +3449,20 @@ msgstr "Modules"
 msgid "Modules & features"
 msgstr "Modules et fonctionnalités"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:725
-#: lib/phoenix_kit_projects/web/project_events_live.ex:973
+#: lib/phoenix_kit_projects/web/project_events_live.ex:756
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1004
 #, elixir-autogen, elixir-format
 msgid "New event"
 msgstr "Nouvel événement"
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:346
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:418
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:357
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:429
 #, elixir-autogen, elixir-format
 msgid "New whiteboard"
 msgstr "Nouveau tableau blanc"
 
 #: lib/phoenix_kit_projects/calendar_display.ex:541
-#: lib/phoenix_kit_projects/web/project_events_live.ex:715
+#: lib/phoenix_kit_projects/web/project_events_live.ex:746
 #, elixir-autogen, elixir-format
 msgid "Next month"
 msgstr "Mois suivant"
@@ -3477,7 +3477,7 @@ msgstr "Aucun compte avec cette adresse e-mail."
 msgid "No activity recorded yet."
 msgstr "Aucune activité enregistrée pour l'instant."
 
-#: lib/phoenix_kit_projects/web/project_files_live.ex:255
+#: lib/phoenix_kit_projects/web/project_files_live.ex:267
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3347
 #, elixir-autogen, elixir-format
 msgid "No files yet."
@@ -3488,7 +3488,7 @@ msgstr "Pas encore de fichiers."
 msgid "No members yet — the project is visible to admins only."
 msgstr "Pas encore de membres — le projet n'est visible que des administrateurs."
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:351
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:362
 #, elixir-autogen, elixir-format
 msgid "No whiteboards yet."
 msgstr "Pas encore de tableaux blancs."
@@ -3500,7 +3500,7 @@ msgstr "Pas encore de tableaux blancs."
 msgid "Nothing here."
 msgstr "Rien ici."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:751
+#: lib/phoenix_kit_projects/web/project_events_live.ex:782
 #, elixir-autogen, elixir-format
 msgid "Nothing scheduled."
 msgstr "Rien de prévu."
@@ -3521,7 +3521,7 @@ msgstr "Sur le projet dans son ensemble"
 msgid "On track"
 msgstr "Sur la bonne voie"
 
-#: lib/phoenix_kit_projects/web/project_files_live.ex:284
+#: lib/phoenix_kit_projects/web/project_files_live.ex:296
 #, elixir-autogen, elixir-format
 msgid "Open file"
 msgstr "Ouvrir le fichier"
@@ -3533,7 +3533,7 @@ msgstr "Ouvrir le fichier"
 msgid "Owner"
 msgstr "Propriétaire"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:652
+#: lib/phoenix_kit_projects/web/project_events_live.ex:683
 #, elixir-autogen, elixir-format
 msgid "Pick a date for the event."
 msgstr "Choisissez une date pour l'événement."
@@ -3554,7 +3554,7 @@ msgid "Presets:"
 msgstr "Préréglages :"
 
 #: lib/phoenix_kit_projects/calendar_display.ex:540
-#: lib/phoenix_kit_projects/web/project_events_live.ex:708
+#: lib/phoenix_kit_projects/web/project_events_live.ex:739
 #, elixir-autogen, elixir-format
 msgid "Previous month"
 msgstr "Mois précédent"
@@ -3567,7 +3567,7 @@ msgstr "Santé du projet"
 
 #: lib/phoenix_kit_projects/web/components/task_files.ex:91
 #: lib/phoenix_kit_projects/web/components/task_files.ex:127
-#: lib/phoenix_kit_projects/web/project_files_live.ex:297
+#: lib/phoenix_kit_projects/web/project_files_live.ex:309
 #, elixir-autogen, elixir-format
 msgid "Remove file"
 msgstr "Retirer le fichier"
@@ -3601,7 +3601,7 @@ msgstr "Définir l'état de santé"
 msgid "Sign in to create a whiteboard."
 msgstr "Connectez-vous pour créer un tableau blanc."
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:433
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:444
 #, elixir-autogen, elixir-format
 msgid "Size"
 msgstr "Taille"
@@ -3622,12 +3622,12 @@ msgstr "Les modèles n'ont pas de membres."
 msgid "That task is no longer in this project."
 msgstr "Cette tâche n'est plus dans ce projet."
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:332
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:343
 #, elixir-autogen, elixir-format
 msgid "The background file for this whiteboard is missing."
 msgstr "Le fichier d'arrière-plan de ce tableau blanc est manquant."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:653
+#: lib/phoenix_kit_projects/web/project_events_live.ex:684
 #, elixir-autogen, elixir-format
 msgid "The end must not be before the start."
 msgstr "La fin ne doit pas précéder le début."
@@ -3650,7 +3650,7 @@ msgid "This feature is turned off for this project."
 msgstr "Cette fonctionnalité est désactivée pour ce projet."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:2336
-#: lib/phoenix_kit_projects/web/project_events_live.ex:395
+#: lib/phoenix_kit_projects/web/project_events_live.ex:426
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:761
 #: lib/phoenix_kit_projects/web/project_show_live.ex:6668
 #, elixir-autogen, elixir-format
@@ -3707,13 +3707,15 @@ msgstr "Tableau blanc retiré."
 msgid "Who works in %{name} and what they can do."
 msgstr "Qui travaille dans %{name} et ce qu'ils peuvent faire."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:228
-#: lib/phoenix_kit_projects/web/project_events_live.ex:306
+#: lib/phoenix_kit_projects/web/project_events_live.ex:236
+#: lib/phoenix_kit_projects/web/project_events_live.ex:277
+#: lib/phoenix_kit_projects/web/project_events_live.ex:335
 #, elixir-autogen, elixir-format
 msgid "You don't have permission to change events."
 msgstr "Vous n'avez pas la permission de modifier les événements."
 
 #: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:137
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:207
 #, elixir-autogen, elixir-format
 msgid "You don't have permission to change whiteboards."
 msgstr "Vous n'avez pas la permission de modifier les tableaux blancs."
@@ -3771,12 +3773,12 @@ msgstr "Votre jugement, pas un chiffre calculé — comment ce projet se porte-t
 msgid "built-in"
 msgstr "intégré"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:983
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1014
 #, elixir-autogen, elixir-format
 msgid "e.g. Sprint review"
 msgstr "ex. : revue de sprint"
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:428
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:439
 #, elixir-autogen, elixir-format
 msgid "e.g. Sprint sketches"
 msgstr "ex. : croquis du sprint"
@@ -3788,7 +3790,7 @@ msgid_plural "%{count} features on"
 msgstr[0] "%{count} fonctionnalité activée"
 msgstr[1] "%{count} fonctionnalités activées"
 
-#: lib/phoenix_kit_projects/web/portal_live.ex:758
+#: lib/phoenix_kit_projects/web/portal_live.ex:760
 #, elixir-autogen, elixir-format
 msgid "%{count} month ago"
 msgid_plural "%{count} months ago"
@@ -3892,7 +3894,7 @@ msgstr "Ajouter au projet"
 msgid "Added from a project's quick-add; hidden from pickers until added to the library."
 msgstr "Ajoutée depuis l'ajout rapide d'un projet ; masquée des sélecteurs jusqu'à son ajout à la bibliothèque."
 
-#: lib/phoenix_kit_projects/web/portal_live.ex:712
+#: lib/phoenix_kit_projects/web/portal_live.ex:714
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1531
 #, elixir-autogen, elixir-format
 msgid "All"
@@ -4189,7 +4191,7 @@ msgstr "Haute"
 msgid "Invoice effort"
 msgstr "Facturer le travail"
 
-#: lib/phoenix_kit_projects/web/portal_live.ex:654
+#: lib/phoenix_kit_projects/web/portal_live.ex:656
 #, elixir-autogen, elixir-format
 msgid "Issues appear here once the team publishes them."
 msgstr "Les signalements apparaissent ici une fois que l'équipe les publie."
@@ -4260,9 +4262,9 @@ msgstr "Les membres, les équipes et services que vous ajoutez, et les administr
 
 #: lib/phoenix_kit_projects/web/gettext_manifest.ex:80
 #: lib/phoenix_kit_projects/web/member_projects_live.ex:50
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:83
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:97
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:114
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:95
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:109
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:126
 #, elixir-autogen, elixir-format
 msgid "My Projects"
 msgstr "Mes projets"
@@ -4287,7 +4289,7 @@ msgstr "Page de nouveau projet"
 msgid "No description was given."
 msgstr "Aucune description fournie."
 
-#: lib/phoenix_kit_projects/web/portal_live.ex:660
+#: lib/phoenix_kit_projects/web/portal_live.ex:662
 #, elixir-autogen, elixir-format
 msgid "No issues in this view"
 msgstr "Aucun signalement dans cette vue"
@@ -4318,7 +4320,7 @@ msgstr "Introuvable"
 msgid "Nothing matches this filter."
 msgstr "Rien ne correspond à ce filtre."
 
-#: lib/phoenix_kit_projects/web/portal_live.ex:653
+#: lib/phoenix_kit_projects/web/portal_live.ex:655
 #, elixir-autogen, elixir-format
 msgid "Nothing published yet"
 msgstr "Rien de publié pour l'instant"
@@ -4334,7 +4336,7 @@ msgstr "Ponctuelles"
 msgid "One-off task"
 msgstr "Tâche ponctuelle"
 
-#: lib/phoenix_kit_projects/web/portal_live.ex:596
+#: lib/phoenix_kit_projects/web/portal_live.ex:598
 #, elixir-autogen, elixir-format
 msgid "Only signed-in people can reply here."
 msgstr "Seules les personnes connectées peuvent répondre ici."
@@ -4399,13 +4401,13 @@ msgstr "Priorité"
 msgid "Project setup updated"
 msgstr "Configuration du projet mise à jour"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:115
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:127
 #, elixir-autogen, elixir-format
 msgid "Projects you are a member of."
 msgstr "Les projets dont vous êtes membre."
 
 #: lib/phoenix_kit_projects/web/portal_headers.ex:99
-#: lib/phoenix_kit_projects/web/portal_live.ex:615
+#: lib/phoenix_kit_projects/web/portal_live.ex:617
 #, elixir-autogen, elixir-format
 msgid "Public issue board"
 msgstr "Tableau public des signalements"
@@ -4461,7 +4463,7 @@ msgid "Reordering off"
 msgstr "Réorganisation désactivée"
 
 #: lib/phoenix_kit_projects/web/portal_live.ex:430
-#: lib/phoenix_kit_projects/web/portal_live.ex:625
+#: lib/phoenix_kit_projects/web/portal_live.ex:627
 #, elixir-autogen, elixir-format
 msgid "Report an issue"
 msgstr "Signaler un problème"
@@ -4571,7 +4573,7 @@ msgstr "Afficher sur le portail public"
 msgid "Show this issue (title and status only) on the project's public page."
 msgstr "Afficher ce signalement (titre et statut seulement) sur la page publique du projet."
 
-#: lib/phoenix_kit_projects/web/portal_live.ex:631
+#: lib/phoenix_kit_projects/web/portal_live.ex:633
 #, elixir-autogen, elixir-format
 msgid "Sign in to report an issue here."
 msgstr "Connectez-vous pour signaler un problème ici."
@@ -4845,7 +4847,7 @@ msgstr[1] "Vous + %{count} ajoutés"
 msgid "You already own this project."
 msgstr "Vous possédez déjà ce projet."
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:122
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:134
 #, elixir-autogen, elixir-format
 msgid "You are not a member of any project yet."
 msgstr "Vous n'êtes encore membre d'aucun projet."
@@ -4896,12 +4898,12 @@ msgstr "personnalisé"
 msgid "e.g. frontend"
 msgstr "ex. frontend"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:150
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:162
 #, elixir-autogen, elixir-format
 msgid "manager"
 msgstr "responsable"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:151
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:163
 #, elixir-autogen, elixir-format
 msgid "member"
 msgstr "membre"
@@ -4911,7 +4913,7 @@ msgstr "membre"
 msgid "one-off"
 msgstr "ponctuelle"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:149
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:161
 #, elixir-autogen, elixir-format
 msgid "owner"
 msgstr "propriétaire"
@@ -4921,12 +4923,12 @@ msgstr "propriétaire"
 msgid "up to %{count} images, %{size} MB each"
 msgstr "jusqu'à %{count} images, %{size} Mo chacune"
 
-#: lib/phoenix_kit_projects/web/portal_live.ex:618
+#: lib/phoenix_kit_projects/web/portal_live.ex:620
 #, elixir-autogen, elixir-format
 msgid "updated %{when}"
 msgstr "mis à jour %{when}"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:152
+#: lib/phoenix_kit_projects/web/member_projects_live.ex:164
 #, elixir-autogen, elixir-format
 msgid "viewer"
 msgstr "observateur"
@@ -5876,8 +5878,8 @@ msgstr "à partir du %{date}"
 msgid "must not be before the start date"
 msgstr "ne doit pas précéder la date de début"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:806
-#: lib/phoenix_kit_projects/web/project_events_live.ex:944
+#: lib/phoenix_kit_projects/web/project_events_live.ex:837
+#: lib/phoenix_kit_projects/web/project_events_live.ex:975
 #, elixir-autogen, elixir-format
 msgid "Cancelled"
 msgstr "Annulé"
@@ -6206,7 +6208,7 @@ msgid "Hours — all projects"
 msgstr "Heures — tous les projets"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5996
-#: lib/phoenix_kit_projects/web/project_events_live.ex:842
+#: lib/phoenix_kit_projects/web/project_events_live.ex:873
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2177
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2281
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7056
@@ -6321,7 +6323,7 @@ msgid "Not billable"
 msgstr "Non facturable"
 
 #: lib/phoenix_kit_projects/hours/report.ex:164
-#: lib/phoenix_kit_projects/web/project_events_live.ex:850
+#: lib/phoenix_kit_projects/web/project_events_live.ex:881
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1979
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2237
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2422
@@ -8373,14 +8375,14 @@ msgstr "a écrit une note"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:563
 #: lib/phoenix_kit_projects/web/helpers.ex:174
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1026
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1057
 #, elixir-autogen, elixir-format
 msgid "End time"
 msgstr "Heure de fin"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:562
 #: lib/phoenix_kit_projects/web/helpers.ex:173
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1021
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1052
 #, elixir-autogen, elixir-format
 msgid "Start time"
 msgstr "Heure de début"
@@ -8674,7 +8676,7 @@ msgid "Connections"
 msgstr "Liens"
 
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:748
-#: lib/phoenix_kit_projects/web/project_events_live.ex:825
+#: lib/phoenix_kit_projects/web/project_events_live.ex:856
 #: lib/phoenix_kit_projects/web/time_live.ex:850
 #, elixir-autogen, elixir-format
 msgid "Logged"
@@ -9192,7 +9194,7 @@ msgstr "Attribution par défaut"
 msgid "Delete %{amount} logged by %{name}?"
 msgstr "Supprimer %{amount} saisi par %{name} ?"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:914
+#: lib/phoenix_kit_projects/web/project_events_live.ex:945
 #, elixir-autogen, elixir-format
 msgid "Delete event “%{title}”?"
 msgstr "Supprimer l'événement « %{title} » ?"
@@ -9228,13 +9230,13 @@ msgstr "Supprimer la tâche « %{title} » ?"
 msgid "Delete template “%{name}”?"
 msgstr "Supprimer le modèle « %{name} » ?"
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:399
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:400
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:410
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:411
 #, elixir-autogen, elixir-format
 msgid "Delete whiteboard"
 msgstr "Supprimer le tableau blanc"
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:388
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:399
 #, elixir-autogen, elixir-format
 msgid "Delete whiteboard “%{name}”?"
 msgstr "Supprimer le tableau blanc « %{name} » ?"
@@ -9257,7 +9259,7 @@ msgstr "Déposez les fichiers ici ou choisissez-les"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:561
 #: lib/phoenix_kit_projects/web/helpers.ex:176
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1001
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1032
 #, elixir-autogen, elixir-format
 msgid "End date"
 msgstr "Date de fin"
@@ -9392,7 +9394,7 @@ msgstr "Ses tâches sont aussi supprimées."
 msgid "Label deleted."
 msgstr "Étiquette supprimée."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1033
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1064
 #, elixir-autogen, elixir-format
 msgid "Location"
 msgstr "Lieu"
@@ -9479,7 +9481,7 @@ msgstr "Retirer l'accès de « %{name} » ?"
 msgid "Remove this file from the task?"
 msgstr "Retirer ce fichier de la tâche ?"
 
-#: lib/phoenix_kit_projects/web/project_files_live.ex:294
+#: lib/phoenix_kit_projects/web/project_files_live.ex:306
 #: lib/phoenix_kit_projects/web/project_members_live.ex:732
 #, elixir-autogen, elixir-format
 msgid "Remove “%{name}” from the project?"
@@ -9534,7 +9536,7 @@ msgstr "Le lien actuel cesse de fonctionner immédiatement."
 msgid "The current public address stops working and cannot be reused as a secret."
 msgstr "L'adresse publique actuelle cesse de fonctionner et ne pourra pas être réutilisée comme adresse secrète."
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:393
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:404
 #, elixir-autogen, elixir-format
 msgid "The drawing stays in the project files."
 msgstr "Le dessin reste dans les fichiers du projet."
@@ -9836,8 +9838,8 @@ msgstr "Obtenir un nouveau jeton pour une clé agissant pour cet utilisateur"
 msgid "Give the label a name."
 msgstr "Donnez un nom à l'étiquette."
 
-#: lib/phoenix_kit_projects/portal.ex:383
-#: lib/phoenix_kit_projects/portal.ex:1216
+#: lib/phoenix_kit_projects/portal.ex:388
+#: lib/phoenix_kit_projects/portal.ex:1233
 #, elixir-autogen, elixir-format
 msgid "Issue"
 msgstr "Demande"
@@ -10623,7 +10625,7 @@ msgstr[1] "%{count} tâches ont un statut que ce tableau n'affiche pas."
 msgid "A sub-project sits under this task. Move it out or delete it on its own first."
 msgstr "Un sous-projet se trouve sous cette tâche. Sortez-le ou supprimez-le d'abord séparément."
 
-#: lib/phoenix_kit_projects/portal.ex:932
+#: lib/phoenix_kit_projects/portal.ex:937
 #, elixir-autogen, elixir-format
 msgid "Anonymous commenting needs a guest identity model (a verified name and a way to moderate) that isn't built yet. Until then this behaves as “signed-in users”."
 msgstr "Les commentaires anonymes nécessitent un modèle d'identité invité (un nom vérifié et un moyen de modérer) qui n'existe pas encore. En attendant, cela se comporte comme « Utilisateurs connectés »."
@@ -10650,12 +10652,12 @@ msgid_plural "Draft invoice created: %{count} lines, %{total}. Review it in Bill
 msgstr[0] "Brouillon de facture créé : %{count} ligne, %{total}. Vérifiez-le dans Facturation."
 msgstr[1] "Brouillon de facture créé : %{count} lignes, %{total}. Vérifiez-le dans Facturation."
 
-#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:394
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:405
 #, elixir-autogen, elixir-format
 msgid "Its drawing is deleted with it."
 msgstr "Le dessin est supprimé avec le tableau blanc."
 
-#: lib/phoenix_kit_projects/invoicing.ex:294
+#: lib/phoenix_kit_projects/invoicing.ex:342
 #, elixir-autogen, elixir-format
 msgid "Logged effort (1 entry)"
 msgid_plural "Logged effort (%{count} entries)"
@@ -11323,18 +11325,18 @@ msgstr "Ce projet a été modifié pendant que vous étiez hors ligne. Ce que vo
 msgid "Add to project…"
 msgstr "Ajouter au projet…"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:904
+#: lib/phoenix_kit_projects/web/project_events_live.ex:935
 #, elixir-autogen, elixir-format
 msgid "Back on"
 msgstr "Rétablir"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:891
-#: lib/phoenix_kit_projects/web/project_events_live.ex:894
+#: lib/phoenix_kit_projects/web/project_events_live.ex:922
+#: lib/phoenix_kit_projects/web/project_events_live.ex:925
 #, elixir-autogen, elixir-format
 msgid "Call off"
 msgstr "Annuler"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:889
+#: lib/phoenix_kit_projects/web/project_events_live.ex:920
 #, elixir-autogen, elixir-format
 msgid "Call off “%{title}”?"
 msgstr "Annuler « %{title} » ?"
@@ -11344,27 +11346,27 @@ msgstr "Annuler « %{title} » ?"
 msgid "Event"
 msgstr "Événement"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:185
+#: lib/phoenix_kit_projects/web/project_events_live.ex:193
 #, elixir-autogen, elixir-format
 msgid "Event called off."
 msgstr "Événement annulé."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:188
+#: lib/phoenix_kit_projects/web/project_events_live.ex:196
 #, elixir-autogen, elixir-format
 msgid "Event is back on."
 msgstr "L’événement est rétabli."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:890
+#: lib/phoenix_kit_projects/web/project_events_live.ex:921
 #, elixir-autogen, elixir-format
 msgid "It stays on the calendar, marked as cancelled."
 msgstr "Il reste dans le calendrier, marqué comme annulé."
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:880
+#: lib/phoenix_kit_projects/web/project_events_live.ex:911
 #, elixir-autogen, elixir-format
 msgid "Log what happened"
 msgstr "Consigner ce qui s’est passé"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:220
+#: lib/phoenix_kit_projects/web/project_events_live.ex:228
 #, elixir-autogen, elixir-format
 msgid "This event can't have time logged on it."
 msgstr "On ne peut pas saisir de temps sur cet événement."
@@ -11383,3 +11385,18 @@ msgstr "a annulé un événement"
 #, elixir-autogen, elixir-format
 msgid "put a called-off event back on"
 msgstr "a rétabli un événement annulé"
+
+#: lib/phoenix_kit_projects/web/project_files_live.ex:221
+#, elixir-autogen, elixir-format
+msgid "Could not add the files."
+msgstr "Impossible d'ajouter les fichiers."
+
+#: lib/phoenix_kit_projects/web/project_events_live.ex:280
+#, elixir-autogen, elixir-format
+msgid "Could not remove the event."
+msgstr "Impossible de supprimer l'événement."
+
+#: lib/phoenix_kit_projects/web/project_whiteboards_live.ex:210
+#, elixir-autogen, elixir-format
+msgid "Could not remove the whiteboard."
+msgstr "Impossible de retirer le tableau blanc."
