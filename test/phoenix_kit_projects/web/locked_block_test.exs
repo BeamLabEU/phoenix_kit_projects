@@ -53,6 +53,27 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
     Projects.recompute_project_completion(row.project_uuid)
   end
 
+  # Such a block is never done by itself: what it needs is a task, or to go.
+  test "a block without a task holds the next one, and the caption says it has none", ctx do
+    {empty, empty_link} = subproject!(ctx.route, "Empty")
+    after_it = task!(ctx.route, "After it", [], %{"status" => "todo"})
+    {:ok, _} = Projects.add_dependency(after_it.uuid, empty_link.uuid)
+    {_, block_link} = subproject!(ctx.route, "Block after it")
+    {:ok, _} = Projects.add_dependency(block_link.uuid, empty_link.uuid)
+
+    lv = page(ctx)
+
+    assert lv |> element("#task-#{after_it.uuid}") |> render() =~
+             ~r/waiting for: Empty \d+ \(has no tasks\)/
+
+    block_waits = lv |> element("#block-waits-#{block_link.uuid}") |> render()
+    assert block_waits =~ ~r/Empty \d+ \(has no tasks\)/
+    refute lv |> element("#block-waits-#{ctx.two_link.uuid}") |> render() =~ "has no tasks"
+
+    task!(empty, "a step")
+    refute render(page(ctx)) =~ "has no tasks"
+  end
+
   test "a block behind an open one reads waiting, and for what", ctx do
     lv = page(ctx)
 

@@ -11995,3 +11995,23 @@ msgstr "Descendre la condition « %{condition} »"
 #, elixir-autogen, elixir-format
 msgid "Remove the condition “%{condition}”"
 msgstr "Supprimer la condition « %{condition} »"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (sans tâches)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Les premières étapes de la copie attendent le démarrage du bloc."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Les étapes de la copie attendent que quelqu’un les libère."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Les fichiers, les échéances et les dates propres ne sont pas copiés."

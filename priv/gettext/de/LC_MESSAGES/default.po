@@ -11995,3 +11995,23 @@ msgstr "Bedingung „%{condition}“ nach unten"
 #, elixir-autogen, elixir-format
 msgid "Remove the condition “%{condition}”"
 msgstr "Bedingung „%{condition}“ entfernen"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (ohne Aufgaben)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Die ersten Schritte der Kopie warten, bis der Block gestartet wird."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Die Schritte der Kopie warten, bis jemand sie freigibt."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Dateien, Fristen und eigene Termine werden nicht kopiert."

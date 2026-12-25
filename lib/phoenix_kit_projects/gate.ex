@@ -41,7 +41,7 @@ defmodule PhoenixKitProjects.Gate do
   """
 
   alias PhoenixKitProjects.{Checks, Order, Outline}
-  alias PhoenixKitProjects.Schemas.Project
+  alias PhoenixKitProjects.Schemas.{Assignment, Project}
 
   import Ecto.Query
 
@@ -258,6 +258,40 @@ defmodule PhoenixKitProjects.Gate do
         project_uuid: blocker.project_uuid
       }
     end
+  end
+
+  @doc """
+  The reasons with `empty: true` on each open row to close first that is a
+  sub-project without a task. Such a block is never done by itself, so what a
+  person has to know is not only its name. One read, none without a reason of
+  the order; a pending submission is not a task of the block yet.
+  """
+  @spec mark_empty([map()]) :: [map()]
+  def mark_empty(reasons) when is_list(reasons) do
+    case for %{kind: :order, uuid: uuid} <- reasons, uniq: true, do: uuid do
+      [] ->
+        reasons
+
+      uuids ->
+        empty = empty_blocks(uuids)
+
+        Enum.map(reasons, fn reason ->
+          if reason.kind == :order and MapSet.member?(empty, Map.get(reason, :uuid)),
+            do: Map.put(reason, :empty, true),
+            else: reason
+        end)
+    end
+  end
+
+  defp empty_blocks(uuids) do
+    from(link in Assignment,
+      left_join: a in Assignment,
+      on: a.project_uuid == link.child_project_uuid and a.review_status == "accepted",
+      where: link.uuid in ^uuids and not is_nil(link.child_project_uuid) and is_nil(a.uuid),
+      select: link.uuid
+    )
+    |> repo().all()
+    |> MapSet.new()
   end
 
   # ── One row ─────────────────────────────────────────────────────────

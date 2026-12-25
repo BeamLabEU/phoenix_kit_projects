@@ -185,7 +185,8 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
     open = Projects.open_projects(all, scope)
     # The words of every reason in the viewer's language, read once.
-    words = all |> Projects.localize_refusals() |> Map.new(&{reason_id(&1), &1})
+    words =
+      all |> Projects.localize_refusals() |> Gate.mark_empty() |> Map.new(&{reason_id(&1), &1})
 
     rows =
       for {project_uuid, rows} <- judged,
@@ -227,7 +228,8 @@ defmodule PhoenixKitProjects.Web.GateHints do
 
   @doc """
   The caption under a step that is held back: how many conditions to tick,
-  and what is waited for. `open` is `Projects.open_projects/2`'s answer.
+  and what is waited for, a sub-project without a task said to have none
+  (`Gate.mark_empty/1`). `open` is `Projects.open_projects/2`'s answer.
   """
   @spec caption([Gate.reason()], %{binary() => boolean()}) :: String.t()
   def caption(reasons, open) do
@@ -274,7 +276,12 @@ defmodule PhoenixKitProjects.Web.GateHints do
     ]
   end
 
-  defp names(order), do: order |> Enum.map(&(&1.label || "?")) |> shown()
+  defp names(order), do: order |> Enum.map(&name/1) |> shown()
+
+  defp name(%{empty: true} = reason),
+    do: gettext("%{block} (has no tasks)", block: reason.label || "?")
+
+  defp name(reason), do: reason.label || "?"
 
   defp shown(names) do
     names = Enum.uniq(names)

@@ -5024,6 +5024,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp held_captions(socket, locked) do
     reasons = Map.new(locked, fn {uuid, rows} -> {uuid, Enum.map(rows, &order_reason/1)} end)
+    said = reasons |> Map.values() |> Enum.concat() |> Projects.localize_refusals()
+    said = said |> Gate.mark_empty() |> Map.new(&{&1.uuid, &1})
 
     open =
       reasons
@@ -5032,8 +5034,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       |> Projects.open_projects(names_viewer(socket))
 
     Map.new(reasons, fn {uuid, list} ->
-      caption = list |> Projects.localize_refusals() |> GateHints.caption(open)
-      {uuid, %{reasons: list, caption: caption}}
+      {uuid,
+       %{reasons: list, caption: list |> Enum.map(&said[&1.uuid]) |> GateHints.caption(open)}}
     end)
   end
 
@@ -7060,8 +7062,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp gated_handle_event("insert_block_open", _params, socket) do
     case block_target(socket) do
       %Project{} = target ->
-        {:noreply,
-         assign(socket, insert_block: %{items: InsertBlock.candidates(target), error: nil})}
+        {:noreply, assign(socket, insert_block: InsertBlock.state(target))}
 
       nil ->
         {:noreply, put_block_error(socket, block_refusal(socket))}

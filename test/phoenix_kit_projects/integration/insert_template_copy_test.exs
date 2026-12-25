@@ -15,7 +15,8 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{Authz, Checks, Extensions, Features, History, Members, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
-  alias PhoenixKitProjects.Schemas.{AssignmentCheck, Project, ProjectMember}
+  alias PhoenixKitProjects.Schemas.{Assignment, AssignmentCheck, AssignmentFile}
+  alias PhoenixKitProjects.Schemas.{Project, ProjectMember}
   alias PhoenixKitStaff.Schemas.Person
 
   # The first account a database gets is its Owner, who opens everything:
@@ -118,6 +119,22 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
     }
   end
 
+  defp stored_file! do
+    Repo.insert!(%PhoenixKit.Modules.Storage.File{
+      user_uuid: user!("files").uuid,
+      file_name: "plan.pdf",
+      original_file_name: "plan.pdf",
+      file_path: "test/plan.pdf",
+      mime_type: "application/pdf",
+      file_type: "document",
+      ext: "pdf",
+      file_checksum: Ecto.UUID.generate(),
+      user_file_checksum: Ecto.UUID.generate(),
+      size: 1,
+      status: "active"
+    })
+  end
+
   # Source rows with a stale tick (a template's rows cannot be ticked, so it
   # is written under the context): a copy must not carry it.
   defp tick_in_source!(rows) do
@@ -199,6 +216,46 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
 
       assert for(k <- Checks.list(m.uuid), do: {k.phase, k.title}) ==
                [{"start", "Keys"}, {"finish", "Signed"}]
+    end
+
+    # What the window says of the copy (`Web.InsertBlock`).
+    test "files, deadlines and own dates stay with the template's steps" do
+      src = fixture_template()
+      measure = row!(src, "Measure")
+
+      Repo.update_all(from(a in Assignment, where: a.uuid == ^measure.uuid),
+        set: [
+          deadline: DateTime.utc_now(:second),
+          start_date: ~D[2030-01-07],
+          end_date: ~D[2030-01-09]
+        ]
+      )
+
+      Repo.insert!(%AssignmentFile{
+        assignment_uuid: measure.uuid,
+        file_uuid: stored_file!().uuid
+      })
+
+      {copy, _} = copy!(fixture_project(), src)
+
+      assert [%{deadline: nil, start_date: nil, end_date: nil} = row] = rows_of(copy)
+      refute Repo.exists?(from(f in AssignmentFile, where: f.assignment_uuid == ^row.uuid))
+    end
+
+    test "in a started project the first step waits: for the block's start where the turn passes by itself, else for a person" do
+      for {flag, after_start} <- [{true, "todo"}, {false, "waiting"}] do
+        src = fixture_template()
+        row!(src, "Measure")
+        target = fixture_project()
+        {:ok, target} = Features.set_flags(target, %{"turn_passing" => flag})
+        {:ok, target} = Projects.start_project(target)
+
+        {copy, _} = copy!(target, src)
+        assert [%{status: "waiting"}] = rows_of(copy)
+
+        {:ok, _} = Projects.start_project(copy)
+        assert [%{status: ^after_start}] = rows_of(copy)
+      end
     end
 
     test "the same block goes into a second template, each copy of its own" do

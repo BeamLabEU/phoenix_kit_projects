@@ -11995,3 +11995,23 @@ msgstr "Liiguta tingimus „%{condition}“ alla"
 #, elixir-autogen, elixir-format
 msgid "Remove the condition “%{condition}”"
 msgstr "Eemalda tingimus „%{condition}“"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (ülesandeid pole)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Koopia esimesed sammud ootavad, kuni plokki alustatakse."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Koopia sammud ootavad, kuni keegi lubab neid alustada."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Faile, tähtaegu ja oma kuupäevi ei kopeerita."
