@@ -82,6 +82,22 @@ defmodule PhoenixKitProjects.Web.Helpers do
   """
   defdelegate task_counts_weekends?(a, project), to: PhoenixKitProjects.ScheduleLayout
 
+  @doc """
+  The version of a saved record as a form opened it: a digest of its stored
+  fields, `nil` for a new one (nothing to write over). A form in a window
+  carries it as `data-pkp-version`, so what was typed before a dropped
+  connection goes back only over the record it was typed on. A digest and not
+  `updated_at`, which counts whole seconds.
+  """
+  @spec record_version(struct()) :: String.t() | nil
+  def record_version(%schema{uuid: uuid} = record) when is_binary(uuid) do
+    fields = Map.take(record, schema.__schema__(:fields))
+    data = :erlang.term_to_binary(fields, [:deterministic])
+    :crypto.hash(:sha256, data) |> Base.url_encode64(padding: false)
+  end
+
+  def record_version(_record), do: nil
+
   # ─────────────────────────────────────────────────────────────────
   # Embeddable LV whitelist
   # ─────────────────────────────────────────────────────────────────

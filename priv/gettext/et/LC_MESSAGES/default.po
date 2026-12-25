@@ -11302,6 +11302,11 @@ msgstr "lõpetas selle edenemise jälgimise"
 msgid "This project changed while you were offline. What you typed was not put back."
 msgstr "See projekt muutus sel ajal, kui olid võrguühenduseta. Sinu sisestatut ei taastatud."
 
+#: lib/phoenix_kit_projects/web/template_form_live.ex:503
+#, elixir-autogen, elixir-format
+msgid "This template changed while you were offline. What you typed was not put back."
+msgstr "See mall muutus sel ajal, kui olid võrguühenduseta. Sinu sisestatut ei taastatud."
+
 #: lib/phoenix_kit_projects/web/project_show_live.ex:6511
 #, elixir-autogen, elixir-format
 msgid "A task with conditions cannot become a sub-project. Remove its conditions first."

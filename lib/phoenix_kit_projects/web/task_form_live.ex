@@ -14,7 +14,8 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
 
   import PhoenixKitProjects.Web.Components.AssigneeField, only: [assignee_field: 1]
 
-  import PhoenixKitProjects.Web.Components.FormParts, only: [form_header: 1, words_block: 1]
+  import PhoenixKitProjects.Web.Components.FormParts,
+    only: [form_header: 1, kept_note: 1, words_block: 1]
 
   require Logger
 
@@ -681,7 +682,10 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
         </:context>
       </.form_header>
 
-      <.form for={@form} id="task-form" phx-change="validate" phx-submit="save" phx-debounce="300" class="flex flex-col gap-3">
+      <.form for={@form} id="task-form" phx-change="validate" phx-submit="save" phx-debounce="300" class="flex flex-col gap-3" data-pkp-version={WebHelpers.record_version(@task)}>
+        <.kept_note id="task-kept-note">
+          {gettext("This task changed while you were offline. What you typed was not put back.")}
+        </.kept_note>
         <%!-- The task popup's language block: title + description per
              language, AI translate in the tab row. --%>
         <.words_block

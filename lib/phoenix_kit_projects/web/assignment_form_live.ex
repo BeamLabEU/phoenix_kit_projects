@@ -5376,7 +5376,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         phx-debounce="300"
         novalidate
         class="flex flex-col gap-3"
+        data-pkp-version={WebHelpers.record_version(@sp_form.source.data)}
       >
+        <.kept_note id={"subproject-kept-note-#{@dom}"}>
+          {gettext("This project changed while you were offline. What you typed was not put back.")}
+        </.kept_note>
         <%!-- On :new a sub-project can either be created fresh or an existing
              standalone project can be nested in place (V127). On :edit only
              the create-new fields exist (you're editing the child itself). --%>
@@ -5655,21 +5659,9 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         class="flex flex-col gap-3"
         data-pkp-version={record_version(@assignment)}
       >
-        <div
-          id={"assignment-kept-note-#{@dom}"}
-          phx-update="ignore"
-          data-pkp-kept-note
-          hidden
-          role="status"
-          class="alert alert-warning text-sm py-2"
-        >
-          <span>
-            {gettext("This task changed while you were offline. What you typed was not put back.")}
-          </span>
-          <button type="button" class="btn btn-sm" data-pkp-apply-kept>
-            {gettext("Put my edits back")}
-          </button>
-        </div>
+        <.kept_note id={"assignment-kept-note-#{@dom}"}>
+          {gettext("This task changed while you were offline. What you typed was not put back.")}
+        </.kept_note>
         <%!-- The tabs. Every tab's fields stay in this one form and are only
              hidden, so switching loses nothing typed and a save posts them
              all; a tab holding an error the form shows carries a dot. --%>

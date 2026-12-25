@@ -44,16 +44,27 @@ const page = () => ({ parentElement: null });
 // each one's form.
 function host(b, root, id, frames, typed = []) {
   const view = { parentElement: { closest: () => root } };
-  const dialogs = typed.map((value) => {
+  const dialogOf = (value) => {
     const field = { name: "title", type: "text", value, getAttribute: () => null };
     const attrs = { "data-pkp-version": value === "versioned" ? "v1" : null, "phx-auto-recover": value === "writes" ? "ignore" : undefined };
     const form = { elements: [field], attrs, getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; } };
     return { closest: () => view, querySelector: (s) => (s === "form[phx-change]" || (s === TYPED_FORM && attrs["phx-auto-recover"] !== "ignore") ? form : null), querySelectorAll: () => [] };
-  });
+  };
+  const dialogs = typed.map(dialogOf);
   view.querySelectorAll = () => dialogs;
   const hook = Object.create(b.hook);
   hook.sent = [];
-  hook.pushEvent = (name, payload) => hook.sent.push([name, JSON.parse(JSON.stringify(payload))]);
+  // `answer(frames)`: the server's answer, with the windows the page shows by
+  // then (none given: the host did not take ours).
+  hook.pushEvent = (name, payload, answered) => {
+    hook.sent.push([name, JSON.parse(JSON.stringify(payload))]);
+    hook.answer = (frames) => { hook.now(frames); if (answered) answered(null, 1); };
+  };
+  hook.now = (frames, values) => {
+    if (frames) hook.el.dataset.frames = JSON.stringify(frames);
+    if (values) dialogs.splice(0, dialogs.length, ...values.map(dialogOf));
+    hook.updated();
+  };
   hook.replayed = [];
   hook.replay = (kept) => hook.replayed.push(kept.values[0] && kept.values[0][0] && kept.values[0][0].value);
   hook.el = { id, isConnected: true, dataset: { frames: JSON.stringify(frames) }, closest: () => view };
@@ -212,4 +223,83 @@ test("a form that writes at once is not kept, its window still comes back", () =
   b.tick();
   assert.deepEqual(next.sent, given("project"));
   assert.deepEqual(next.replayed, [undefined]);
+});
+
+// A task's window comes back by the address, before ours: the host refuses the
+// copy, and the page is what counts from then on.
+function refused(b, root) {
+  host(b, root, "k", ["view"], ["old"]).destroyed();
+  const hook = host(b, root, "k", []);
+  hook.now(["view again"], ["old"]);
+  b.tick();
+  assert.deepEqual(hook.sent, given("view"));
+  hook.answer();
+  return hook;
+}
+
+const next = (b, root) => {
+  const hook = host(b, root, "k", []);
+  b.tick();
+  return hook;
+};
+
+test("after a refused copy, a window closed before the next drop stays closed", () => {
+  const b = browser();
+  const root = page();
+  const hook = refused(b, root);
+  hook.now([], []);
+  hook.destroyed();
+  assert.deepEqual(next(b, root).sent, []);
+});
+
+test("after a refused copy, a form opened before the next drop comes back with its text", () => {
+  const b = browser();
+  const root = page();
+  const hook = refused(b, root);
+  hook.now(["view again", "form"], ["old", "typed since"]);
+  hook.destroyed();
+  const last = next(b, root);
+  assert.deepEqual(last.sent, given("view again", "form"));
+  assert.equal(last.giving.values[1][0].value, "typed since");
+});
+
+test("before the answer: what the page reopened by itself does not replace the copy", () => {
+  const b = browser();
+  const root = page();
+  host(b, root, "k", ["view", "form"], ["old", "typed"]).destroyed();
+  const hook = host(b, root, "k", []);
+  hook.now(["view again"], ["old"]);
+  b.tick();
+  hook.destroyed();
+  const last = next(b, root);
+  assert.deepEqual(last.sent, given("view", "form"));
+  assert.equal(last.giving.values[1][0].value, "typed");
+});
+
+test("before the answer: a window closed meanwhile stays closed, another one opened is kept", () => {
+  for (const [frames, values] of [[[], []], [["other"], ["new"]]]) {
+    const b = browser();
+    const root = page();
+    host(b, root, "k", ["view", "form"], ["old", "typed"]).destroyed();
+    const hook = host(b, root, "k", []);
+    hook.now(["view again"], ["old"]);
+    b.tick();
+    hook.now(frames, values);
+    hook.destroyed();
+    assert.deepEqual(next(b, root).sent, frames.length ? given(...frames) : []);
+  }
+});
+
+test("the windows are back, one not filled in yet: its copy goes on, the other's is the page's", () => {
+  const b = browser();
+  const root = page();
+  host(b, root, "k", ["t1", "t2"], ["one", "two"]).destroyed();
+  const hook = next(b, root);
+  hook.answer(["t1", "t2"]);
+  hook.now(null, ["one, typed on", "server"]);
+  hook.given = [true];
+  hook.destroyed();
+  const last = next(b, root);
+  assert.deepEqual(last.sent, given("t1", "t2"));
+  assert.deepEqual(last.giving.values.map((v) => v[0].value).join("|"), "one, typed on|two");
 });

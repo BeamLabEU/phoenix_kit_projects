@@ -15,6 +15,8 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
     * `words_block/1` — the language tabs (with the AI translate button)
       over the translatable fields, and only those: the wrapper re-mounts
       on a language switch;
+    * `kept_note/1` — "changed while you were offline", with the button that
+      puts the typed text back;
     * `status_choices/1` — the status as a row of coloured choices, one
       press each.
 
@@ -322,6 +324,33 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   end
 
   # ── The words, per language ───────────────────────────────────────
+
+  attr(:id, :string, required: true)
+  slot(:inner_block, required: true)
+
+  @doc """
+  The hidden note inside a form that carries its record's version
+  (`Helpers.record_version/1`). The `PkpKeepStack` hook shows it when the
+  record has changed during a dropped connection, instead of putting the typed
+  text back over the newer save.
+  """
+  def kept_note(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      phx-update="ignore"
+      data-pkp-kept-note
+      hidden
+      role="status"
+      class="alert alert-warning text-sm py-2"
+    >
+      <span>{render_slot(@inner_block)}</span>
+      <button type="button" class="btn btn-sm" data-pkp-apply-kept>
+        {gettext("Put my edits back")}
+      </button>
+    </div>
+    """
+  end
 
   @doc """
   The language tabs (the AI translate button in their row) over the

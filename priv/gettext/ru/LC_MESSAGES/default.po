@@ -11365,6 +11365,11 @@ msgstr "перестал(а) отслеживать её прогресс"
 msgid "This project changed while you were offline. What you typed was not put back."
 msgstr "Этот проект изменился, пока вы были не в сети. Введённое вами не было восстановлено."
 
+#: lib/phoenix_kit_projects/web/template_form_live.ex:503
+#, elixir-autogen, elixir-format
+msgid "This template changed while you were offline. What you typed was not put back."
+msgstr "Этот шаблон изменился, пока вы были не в сети. Введённое вами не было восстановлено."
+
 #: lib/phoenix_kit_projects/web/project_show_live.ex:6511
 #, elixir-autogen, elixir-format
 msgid "A task with conditions cannot become a sub-project. Remove its conditions first."

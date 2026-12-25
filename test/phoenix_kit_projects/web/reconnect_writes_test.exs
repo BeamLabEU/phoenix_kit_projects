@@ -91,4 +91,61 @@ defmodule PhoenixKitProjects.Web.ReconnectWritesTest do
       assert_not_sent_again(view, form, event)
     end
   end
+
+  # What was typed goes back into a window's form against the version it was
+  # typed over; without one an old value came back over somebody's newer save.
+  describe "a form that edits a record carries the record's version" do
+    defp version(conn, path, form) do
+      {:ok, view, html} = live(conn, path)
+      assert has_element?(view, "form##{form}[data-pkp-version]"), "##{form} has no version"
+      assert has_element?(view, "form##{form} [data-pkp-kept-note][hidden][phx-update=ignore]")
+      assert has_element?(view, "form##{form} [data-pkp-kept-note] button[data-pkp-apply-kept]")
+      [version] = Regex.run(~r/data-pkp-version="([^"]+)"/, html, capture: :all_but_first)
+      version
+    end
+
+    test "a template", %{conn: conn} do
+      template = fixture_project(%{"is_template" => "true"})
+      path = "/en/admin/projects/templates/#{template.uuid}/edit"
+      before = version(conn, path, "template-form")
+      assert version(conn, path, "template-form") == before
+
+      {:ok, _} = Projects.update_project(template, %{"name" => "By another"})
+      refute version(conn, path, "template-form") == before
+    end
+
+    test "a library task", %{conn: conn} do
+      task = fixture_task()
+      path = "/en/admin/projects/tasks/#{task.uuid}/edit"
+      before = version(conn, path, "task-form")
+      assert version(conn, path, "task-form") == before
+
+      {:ok, _} = Projects.update_task(task, %{"title" => "By another"})
+      refute version(conn, path, "task-form") == before
+    end
+
+    test "a sub-project in its short form (a template's)", %{conn: conn} do
+      parent = fixture_project(%{"is_template" => "true"})
+      {:ok, %{child_project: child}} = Projects.create_subproject(parent.uuid, %{"name" => "In"})
+      link = Projects.subproject_link(child.uuid)
+      path = "/en/admin/projects/#{parent.uuid}/assignments/#{link.uuid}/edit"
+      before = version(conn, path, "subproject-form")
+      assert version(conn, path, "subproject-form") == before
+
+      {:ok, _} = Projects.update_project(child, %{"name" => "By another"})
+      refute version(conn, path, "subproject-form") == before
+    end
+
+    test "a new one has none: nothing to write over", %{conn: conn, project: p} do
+      for {path, form} <- [
+            {"templates/new", "template-form"},
+            {"tasks/new", "task-form"},
+            {"#{p.uuid}/assignments/new?kind=subproject", "subproject-form"}
+          ] do
+        {:ok, view, _html} = live(conn, "/en/admin/projects/#{path}")
+        assert has_element?(view, "form##{form}")
+        refute has_element?(view, "form##{form}[data-pkp-version]")
+      end
+    end
+  end
 end

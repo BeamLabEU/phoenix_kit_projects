@@ -2705,6 +2705,7 @@
       } catch (_e) {
         this.frames = [];
       }
+      if (!this.first && this.frames.length > 0) this.first = JSON.stringify(this.frames);
     },
     dialogs: function () {
       var host = this.el.closest("[data-phx-session]");
@@ -2717,10 +2718,13 @@
       return JSON.stringify(this.frames) === JSON.stringify(kept.frames);
     },
     disconnected: function () {
-      // Dropped again before all was back: still the same windows, unless the
-      // person has closed or opened one since.
-      if (this.giving && (!this.shown || this.shows(this.giving))) {
-        this.kept = this.giving;
+      // Dropped again while a copy was going back. Until the host has
+      // answered, the page shows nothing, or the one task it reopened from the
+      // address: untouched, the copy goes on. After that the page counts, and
+      // the copy only for a window that is there but not filled in yet.
+      var giving = this.giving;
+      if (giving && !this.answered && this.frames.length < 2 && JSON.stringify(this.frames) === (this.first || "[]")) {
+        this.kept = giving;
         return;
       }
       if (!this.frames || this.frames.length === 0) {
@@ -2755,6 +2759,14 @@
             });
         })
       };
+      if (giving && this.shows(giving)) {
+        for (var i = 0; i < dialogs.length; i++) {
+          if (this.given[i]) continue;
+          this.kept.rich[i] = giving.rich[i];
+          this.kept.versions[i] = giving.versions[i];
+          this.kept.values[i] = giving.values[i];
+        }
+      }
     },
     reconnected: function () {
       var kept = this.kept;
@@ -2764,8 +2776,12 @@
     giveBack: function (kept) {
       if (!kept) return;
       var self = this;
+      if (this.timer) clearTimeout(this.timer);
       this.giving = kept;
-      this.shown = false;
+      this.given = [];
+      this.answered = false;
+      this.first = null;
+      this.read();
       // The rejoin's own render first: the host may have reopened a task
       // from the address, and then nothing is handed back.
       // The address's task (one view frame) may be back already: the host
@@ -2778,7 +2794,10 @@
           self.giving = null;
           return;
         }
-        self.pushEvent("pkp_restore_stack", { frames: kept.frames });
+        // Called with the host's answer already on the page.
+        self.pushEvent("pkp_restore_stack", { frames: kept.frames }, function () {
+          if (self.giving === kept) self.answered = true;
+        });
         self.replay(kept, 0);
       }, 50);
     },
@@ -2789,18 +2808,17 @@
     // frames that were kept (a different stack is not ours to fill). A frame
     // whose editor never comes back no longer holds the others up (kimi): at
     // the deadline its plain values still go in.
-    replay: function (kept, tries, done) {
+    replay: function (kept, tries) {
       var self = this;
       if (this.gone) return;
       var values = kept.values;
       var rich = kept.rich || [];
-      done = done || [];
+      var done = this.given || (this.given = []);
       var dialogs = this.dialogs();
       var last = tries >= 50;
       if (last) this.giving = null;
-      if (this.shows(kept)) this.shown = true;
       if (!this.shows(kept) || dialogs.length !== values.length) {
-        if (!last) self.timer = setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
+        if (!last) self.timer = setTimeout(function () { self.replay(kept, tries + 1); }, 200);
         return;
       }
       var pending = false;
@@ -2819,7 +2837,7 @@
         }
       }
       if (pending && !last) {
-        self.timer = setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
+        self.timer = setTimeout(function () { self.replay(kept, tries + 1); }, 200);
       } else {
         this.giving = null;
       }

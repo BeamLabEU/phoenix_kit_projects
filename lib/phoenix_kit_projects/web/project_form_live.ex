@@ -21,7 +21,7 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
   import PhoenixKitProjects.Web.Components.AssigneeField, only: [assignee_field: 1]
 
   import PhoenixKitProjects.Web.Components.FormParts,
-    only: [form_header: 1, form_tabs: 1, form_pane: 1, words_block: 1, zone_note: 1]
+    only: [form_header: 1, form_tabs: 1, form_pane: 1, kept_note: 1, words_block: 1, zone_note: 1]
 
   alias PhoenixKit.Mentions
   alias PhoenixKit.Modules.Storage
@@ -1223,16 +1223,6 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
 
   defp dom_suffix(%{embed_frame_ref: ref}) when is_integer(ref), do: "-f#{ref}"
   defp dom_suffix(_assigns), do: ""
-
-  # The saved project this form opened (its persisted fields), for the
-  # reconnect's draft check; nil while it is new (nothing to write over).
-  defp record_version(%Project{uuid: uuid} = project) when is_binary(uuid) do
-    fields = Map.take(project, Project.__schema__(:fields))
-    data = :erlang.term_to_binary(fields, [:deterministic])
-    :crypto.hash(:sha256, data) |> Base.url_encode64(padding: false)
-  end
-
-  defp record_version(_), do: nil
 
   # ── Creation-state tracking (:new only; no-op on :edit) ──────────
 
@@ -2853,23 +2843,11 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
         phx-submit="save"
         phx-debounce="300"
         class="flex flex-col gap-3"
-        data-pkp-version={record_version(@project)}
+        data-pkp-version={WebHelpers.record_version(@project)}
       >
-        <div
-          id={"project-kept-note#{dom_suffix(assigns)}"}
-          phx-update="ignore"
-          data-pkp-kept-note
-          hidden
-          role="status"
-          class="alert alert-warning text-sm py-2"
-        >
-          <span>
-            {gettext("This project changed while you were offline. What you typed was not put back.")}
-          </span>
-          <button type="button" class="btn btn-sm" data-pkp-apply-kept>
-            {gettext("Put my edits back")}
-          </button>
-        </div>
+        <.kept_note id={"project-kept-note#{dom_suffix(assigns)}"}>
+          {gettext("This project changed while you were offline. What you typed was not put back.")}
+        </.kept_note>
 
         <%!-- ══ :new — the 2026-08-06 redesign: basics, starting-point
              cards, capability customize, statuses, invites. ══ --%>
