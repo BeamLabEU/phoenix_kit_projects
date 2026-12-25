@@ -20,6 +20,11 @@ function stub() {
 function browser() {
   const b = { now: 1000, href: "http://site/orders/1", timers: [] };
   const heard = [];
+  const watching = [];
+  // What the page's observers see: an element that came in, an attribute that
+  // LiveView gave another value.
+  b.added = (node) => watching.forEach(([answer, on]) => on.childList && answer([{ type: "childList", target: node, addedNodes: [node] }]));
+  b.changed = (target, name) => watching.forEach(([answer, on]) => (on.attributeFilter || []).includes(name) && answer([{ type: "attributes", target, attributeName: name, addedNodes: [] }]));
   const document = new Proxy({ addEventListener: (type, f) => { if (type === "input" || type === "change" || type === "click") heard.push([type, f]); } }, {
     get: (t, k) => (k in t ? t[k] : stub())
   });
@@ -32,7 +37,7 @@ function browser() {
     window, document, console, location, CSS: { escape: (s) => s },
     Date: { now: () => b.now },
     setTimeout: (f) => b.timers.push(f), clearTimeout: (n) => { b.timers[n - 1] = null; },
-    MutationObserver: function () { return stub(); },
+    MutationObserver: function (answer) { return { observe: (_el, on) => watching.push([answer, on]), disconnect() {} }; },
     Event: function (type) { this.type = type; },
     CustomEvent: function (type) { this.type = type; },
     getComputedStyle: () => stub(), navigator: stub(), history: stub()
@@ -666,6 +671,8 @@ function editors(b, view) {
       list.splice(0, list.length, { id, ed, sync });
       return sync;
     },
+    // The editor on the page with an input that was there before it.
+    swap(sync) { list[0].sync = sync; },
     // The person presses a language tab.
     leave() {
       b.fire({ closest: (s) => (s.includes("switch_language") ? {} : s.startsWith("dialog") ? view.d : null) }, "click");
@@ -983,4 +990,137 @@ test("two conditions, all boxes drawn: the check before its number, each number 
     back.add("pick:1", "check_key", "a");
   });
   assert.deepEqual(back.events, [["pick:1", "paid"], ["param:1:percent", "30"], ["param:2:percent", "70"]]);
+});
+
+// ── What is remembered per element, and an element that is handed on ──
+
+// The editor's hidden input as a browser has it: its `value` attribute follows
+// what Leaf writes, and a tab change KEEPS it and gives it the next editor's
+// id and value.
+function keptInput(b, view) {
+  const list = editors(b, view);
+  let sync = null;
+  view.form.querySelector = (s) => (s.startsWith("[data-editor-id=") ? view.d.querySelector(s) : null);
+  const draw = (id, lang, value) => {
+    const fresh = list.put(id, lang, value);
+    if (!sync) {
+      sync = Object.assign(fresh, { nodeType: 1, dataset: {}, closest: (q) => (q === "form" ? view.form : null), matches: (s) => s === "input[data-leaf-sync-input]" });
+      sync.getAttribute = (k) => (k === "value" ? sync.value : null);
+      sync.dataset.leafSyncInput = id;
+      return b.added(sync);
+    }
+    list.swap(sync);
+    sync.value = value;
+    sync.dataset.leafSyncInput = id;
+    b.changed(sync, "data-leaf-sync-input");
+  };
+  return { draw, leave: list.leave, write: (text) => { sync.value = text; }, sync: () => sync };
+}
+
+function secondTab(b, root, typed) {
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const view = drawn(b, hook, "v1", "en");
+  const input = keptInput(b, view);
+  input.draw("text--en", "en", "words from before");
+  input.leave();
+  view.lang = "et";
+  input.draw("text--et", "et", "");
+  if (typed) input.write(typed);
+  return hook;
+}
+
+test("a tab change that keeps the editor's input: what is typed on the second tab is the person's", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, secondTab(b, root, "uus tekst"), "v1", (v) => {
+    v.lang = "et";
+    v.sync = editors(b, v).put("text--et", "et", "");
+  });
+  assert.equal(view.sync.value, "uus tekst");
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("the same with nothing typed: another person's text there stays, without the note", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, secondTab(b, root, null), "v2", (v) => {
+    v.lang = "et";
+    v.sync = editors(b, v).put("text--et", "et", "nende tekst");
+  });
+  assert.equal(view.sync.value, "nende tekst");
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("back on the first tab, its text drawn again: still held against what the server had at first", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = drawn(b, hook, "v1", "en");
+  const input = keptInput(b, first);
+  input.draw("text--en", "en", "words from before");
+  input.write("my words");
+  input.leave();
+  first.lang = "et";
+  input.draw("text--et", "et", "");
+  input.leave();
+  first.lang = "en";
+  input.draw("text--en", "en", "my words");
+  const view = bringBack(b, root, hook, "v1", (v) => {
+    v.lang = "en";
+    v.sync = editors(b, v).put("text--en", "en", "words from before");
+  });
+  assert.equal(view.sync.value, "my words");
+});
+
+test("Add & next keeps the form: nothing of the task just added goes into the next one", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = drawn(b, hook, "v1", "et");
+  const word = first.add("words[et][title]", "", "et");
+  type(b, word, "Tere");
+  const text = editors(b, first);
+  text.put("text--et", "et", "", "tekst");
+  text.leave();
+  first.drop(word);
+  first.lang = "en";
+  b.changed(first.form, "data-pkp-entry");
+  text.put("text--en", "en", "");
+  const view = bringBack(b, root, hook, "v1", (v) => { v.lang = "en"; });
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.deepEqual(view.asked, []);
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("Add & next empties the editor's input under the same id: that is the server's, not a change", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = drawn(b, hook, "v1", "en");
+  const input = keptInput(b, first);
+  input.draw("text--et", "et", "");
+  input.leave();
+  // Typed before, and drawn by the server from what it had heard.
+  input.draw("text--en", "en", "text one");
+  const named = first.form.querySelectorAll;
+  first.form.querySelectorAll = (s) => (s === "input[data-leaf-sync-input]" ? [input.sync()] : named(s));
+  input.write("");
+  b.changed(first.form, "data-pkp-entry");
+  const view = bringBack(b, root, hook, "v1", (v) => {
+    v.lang = "en";
+    v.sync = editors(b, v).put("text--en", "en", "");
+  });
+  assert.equal(view.sync.fired, 0);
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("Add & next while the texts still go back: the rest is dropped, without the note", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => v.add("repeat", "none"));
+  b.changed(view.form, "data-pkp-entry");
+  const every = view.add("every", "1");
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.equal(every.value, "1");
+  assert.equal(view.d.note.hidden, true);
 });

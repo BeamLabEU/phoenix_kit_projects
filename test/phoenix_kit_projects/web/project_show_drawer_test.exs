@@ -241,6 +241,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowDrawerTest do
     # Still open, reset, re-keyed and clean: Esc may close it again.
     html = render(form)
     assert html =~ ~s(id="new-task-title-1")
+    # The same form element, for another task: `PkpKeepStack` forgets the first.
+    assert has_element?(form, "#assignment-form[data-pkp-entry='1']")
     refute html =~ "keep me out of the next one"
     refute :sys.get_state(form.pid).socket.assigns.dirty?
     assert eventually(fn -> if render(host) =~ ~s(data-closeable="true"), do: true end)

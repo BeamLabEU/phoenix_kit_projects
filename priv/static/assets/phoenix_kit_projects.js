@@ -2543,11 +2543,13 @@
   var fields = typeof WeakMap === "function" ? new WeakMap() : null;
 
   // `parent`: what it was added to, for one already taken out again.
-  function noteServer(sync, parent) {
-    if (!serverValues || !sync || serverValues.has(sync)) return;
+  // `handedOn`: LiveView has given the input to another editor, id and value
+  // (a language tab opened): what it had from the server is that one's now.
+  function noteServer(sync, parent, handedOn) {
+    if (!serverValues || !sync || (serverValues.has(sync) && !handedOn)) return;
     var form = sync.closest && (sync.closest("form") || (parent && parent.closest && parent.closest("form")));
     var ed = form && form.querySelector('[data-editor-id="' + sync.dataset.leafSyncInput + '"]');
-    var before = ed && fields.get(ed);
+    var before = !handedOn && ed && fields.get(ed);
     serverValues.set(sync, before ? serverOf(before) : sync.getAttribute("value") || "");
     if (ed) fields.set(ed, sync);
   }
@@ -2574,9 +2576,13 @@
     noteSyncInputs(document.body);
     new MutationObserver(function (records) {
       records.forEach(function (r) {
+        if (r.attributeName === "data-leaf-sync-input") noteServer(r.target, null, true);
+        if (r.attributeName === "data-pkp-entry") forget(r.target);
         Array.prototype.forEach.call(r.addedNodes || [], function (node) { noteSyncInputs(node, r.target); });
       });
-    }).observe(document.body, { childList: true, subtree: true });
+    }).observe(document.body, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ["data-leaf-sync-input", "data-pkp-entry"]
+    });
   }
 
   // The fields the person has changed, by their form: only these may go back
@@ -2663,6 +2669,17 @@
   // The rich editors of the language tabs that were left, per form: a tab that
   // is left takes its editor out of the page.
   var leftRich = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  // "Add & next" keeps the form for the next task (`data-pkp-entry`): what
+  // was typed belongs to the one just added, and its editors keep their ids
+  // with the next one's text.
+  function forget(form) {
+    var later = waiting && waiting.get(form);
+    if (later) later.end();
+    if (touched) touched.delete(form);
+    if (leftRich) leftRich.delete(form);
+    Array.prototype.forEach.call(form.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { noteServer(sync, null, true); });
+  }
 
   function leaveTab(dialog) {
     var form = dialog.querySelector(TYPED_FORM);
@@ -3058,6 +3075,7 @@
       ended = true;
       if (form && waiting) waiting.delete(form);
     }
+    later.end = end;
     later.stop = function (chosen) {
       if (ended) return;
       end();

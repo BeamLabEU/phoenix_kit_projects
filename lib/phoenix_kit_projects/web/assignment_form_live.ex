@@ -5657,7 +5657,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       <%!-- `data-pkp-version`: the task as this form has it. After a dropped
            connection `PkpKeepStack` puts what was typed back only while the
            task is still that version; otherwise the note below offers it
-           (the panel, 2026-11-26). --%>
+           (the panel, 2026-11-26). `data-pkp-entry`: which task in a row
+           ("Add & next") this same form is for. --%>
       <.form
         for={@form}
         id="assignment-form"
@@ -5667,6 +5668,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         novalidate
         class="flex flex-col gap-3"
         data-pkp-version={record_version(@assignment, @checks_seen)}
+        data-pkp-entry={@form_seq}
       >
         <.kept_note id={"assignment-kept-note-#{@dom}"}>
           {gettext("This task changed while you were offline. What you typed was not put back.")}
