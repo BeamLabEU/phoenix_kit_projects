@@ -11980,3 +11980,18 @@ msgstr "Jede Aufgabenzeile hat dann auch ihren nächsten Schritt als Schaltfläc
 #, elixir-autogen, elixir-format
 msgid "Nothing has been saved yet: look the form over and save again."
 msgstr "Es wurde noch nichts gespeichert: Sieh das Formular durch und speichere noch einmal."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Bedingung „%{condition}“ nach oben"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Bedingung „%{condition}“ nach unten"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Bedingung „%{condition}“ entfernen"

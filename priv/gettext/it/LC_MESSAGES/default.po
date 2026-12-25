@@ -11980,3 +11980,18 @@ msgstr "La riga di ogni attività ha anche un pulsante per il passo successivo."
 #, elixir-autogen, elixir-format
 msgid "Nothing has been saved yet: look the form over and save again."
 msgstr "Non è stato ancora salvato nulla: ricontrolla il modulo e salva di nuovo."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Sposta su la condizione «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Sposta giù la condizione «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Rimuovi la condizione «%{condition}»"

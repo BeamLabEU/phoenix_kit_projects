@@ -6533,9 +6533,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   #
   # The pick runs as the step that status is, through
   # `handle_event/3` again — that step's own feature gate, permission and
-  # `expect:` stale guard apply, and its dialogs still ask first: Done opens
-  # "next up", Can be started from Waiting the release ("who to tell"), Can
-  # be moved back from Done the reopen's "why" (`to` is what was picked).
+  # `expect:` stale guard apply, and its dialogs still ask first:
+  #
+  #   * to Done — "next up";
+  #   * from Waiting to Can be started — the release, "who to tell";
+  #   * from Done back to any other — the reopen's "why" (`to` is the status
+  #     that was picked).
 
   # `from` is the status the menu showed: a pick made against a status the
   # task has since left is refused (said, and the page reloaded), not
@@ -8561,16 +8564,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
-  # Does the standalone page's header have anything to show? Badges
-  # (Completed / Archived / the read-only status fallback) or a
-  # description. Without any, the header renders nothing at all rather
-  # than an empty box above the tabs.
   # On a phone a strip of tabs is one line that scrolls sideways.
   defp one_line_tabs,
     do:
       "max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:overflow-y-hidden [scrollbar-width:none] " <>
         "max-sm:[&_.tab]:shrink-0 max-sm:[&_.tab]:whitespace-nowrap max-sm:[&_.tab]:flex-nowrap max-sm:[&_.tab]:min-h-11"
 
+  # Does the standalone page's header have anything to show? Badges
+  # (Completed / Archived / the read-only status fallback) or a
+  # description. Without any, the header renders nothing at all rather
+  # than an empty box above the tabs.
   defp header_face?(assigns, desc) do
     not is_nil(desc) or not is_nil(assigns.project.completed_at) or
       not is_nil(assigns.project.archived_at) or

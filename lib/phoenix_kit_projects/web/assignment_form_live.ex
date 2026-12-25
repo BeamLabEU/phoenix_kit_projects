@@ -423,10 +423,6 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   defp task_form_for(socket, attrs),
     do: to_form(Projects.change_task(socket.assigns[:title_task] || %Task{}, attrs), as: :task)
 
-  # A task renamed in its form: written to the task after the assignment's
-  # own save, and only when the name (or a translation of it) really changed.
-  # A rename the task refuses (too long, say) comes back as `{:error, cs}`,
-  # so the form keeps what was typed and says why instead of "Saved".
   # The conditions the form holds: the task's own when it is being edited,
   # none for a new task (a library pick brings its own).
   defp assign_checks(
@@ -549,6 +545,10 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   # defaults as the form shows them.
   defp new_checks(socket), do: CheckDraft.items(socket.assigns.check_draft)
 
+  # A task renamed in its form: written to the task after the assignment's
+  # own save, and only when the name (or a translation of it) really changed.
+  # A rename the task refuses (too long, say) comes back as `{:error, cs}`,
+  # so the form keeps what was typed and says why instead of "Saved".
   defp save_edit_title(socket, %Assignment{task_uuid: task_uuid}) do
     with {:changed, title, titles} <- title_change(socket),
          %Task{} = task <- Projects.get_task(task_uuid),
@@ -3494,9 +3494,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   @doc false
   # The events that write. `log_time` keeps its own `:log_time` check (it
   # is reachable by a role that may log time on a task it may not edit).
-  # `tick_check` / `untick_check` are not here on purpose: a tick is its own
-  # write, asked again at the handler (`may_tick_now?/2`: the task's
-  # `:update_status`, the tasks extension, not a template).
+  # A tick is no event of this form: it shows a condition's box, and the page
+  # and the task window write it.
   def write_events do
     ~w(save delete_task subtask_add subtask_toggle add_assignment_dep remove_assignment_dep
        toggle_board_published toggle_portal_public generate_default_statuses save_subproject

@@ -11980,3 +11980,18 @@ msgstr "Además, la fila de cada tarea tiene su siguiente paso como botón."
 #, elixir-autogen, elixir-format
 msgid "Nothing has been saved yet: look the form over and save again."
 msgstr "Todavía no se ha guardado nada: revisa el formulario y vuelve a guardar."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Subir la condición «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Bajar la condición «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Quitar la condición «%{condition}»"

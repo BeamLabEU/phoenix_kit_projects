@@ -11980,3 +11980,18 @@ msgstr "Iga ülesande real on siis ka nupp järgmise sammu jaoks."
 #, elixir-autogen, elixir-format
 msgid "Nothing has been saved yet: look the form over and save again."
 msgstr "Midagi pole veel salvestatud: vaata vorm üle ja salvesta uuesti."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Liiguta tingimus „%{condition}” üles"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Liiguta tingimus „%{condition}” alla"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Eemalda tingimus „%{condition}”"

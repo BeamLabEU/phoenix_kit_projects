@@ -12045,3 +12045,18 @@ msgstr "В строке каждой задачи появляется и кно
 #, elixir-autogen, elixir-format
 msgid "Nothing has been saved yet: look the form over and save again."
 msgstr "Пока ничего не сохранено: проверьте форму и сохраните ещё раз."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Переместить вверх условие «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Переместить вниз условие «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Удалить условие «%{condition}»"

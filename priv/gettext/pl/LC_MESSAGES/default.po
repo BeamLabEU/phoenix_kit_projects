@@ -12045,3 +12045,18 @@ msgstr "Wiersz każdego zadania ma wtedy także przycisk następnego kroku."
 #, elixir-autogen, elixir-format
 msgid "Nothing has been saved yet: look the form over and save again."
 msgstr "Nic jeszcze nie zapisano: sprawdź formularz i zapisz ponownie."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Przesuń w górę warunek „%{condition}”"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Przesuń w dół warunek „%{condition}”"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Usuń warunek „%{condition}”"
