@@ -6184,7 +6184,7 @@ defmodule PhoenixKitProjects.Projects do
   @doc """
   Whether `assignment` (as stored now) holds nothing but its title: a task
   row with no description in any language, no subtasks, no comments, no
-  files and no time. The outline deletes its draft row when the person
+  files, no conditions and no time. The outline deletes its draft row when the person
   clears its title (Backspace on the blank line, or leaving it blank) only
   if this holds — the client's say-so is not enough, a row may have been
   filled in since (the task's popup, another tab, the API). The title is
@@ -6228,7 +6228,7 @@ defmodule PhoenixKitProjects.Projects do
       ) or
       repo().exists?(
         from(w in PhoenixKitProjects.Schemas.WorkEntry, where: w.assignment_uuid == ^uuid)
-      ) or
+      ) or Checks.any?(uuid) or
       Map.get(comment_rows(uuid), uuid, 0) > 0
   end
 

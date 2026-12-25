@@ -1210,7 +1210,8 @@ defmodule PhoenixKitProjects.Outline do
   Whether taking this task out of the list should hold it instead of
   deleting it: it carries something a stray keystroke must not destroy —
   logged hours or AI usage, a discussion or notes, a description, an owner,
-  dates, an estimate, a dependency, or work already begun by someone.
+  dates, an estimate, a dependency, a condition (with who ticked it), or work
+  already begun by someone.
   `carrying` is `carrying/1` for a set that includes the row.
   """
   @spec protected?(Assignment.t(), %{optional(binary()) => true}) :: boolean()
@@ -1244,8 +1245,10 @@ defmodule PhoenixKitProjects.Outline do
 
   @doc """
   Among `uuids`: the tasks with logged entries, comments, notes,
-  dependencies or files of their own (V27 — deleting the task would take
-  the links to its files with it, leaving the files nowhere).
+  dependencies, files (V27 — deleting the task would take the links to its
+  files with it, leaving the files nowhere) or conditions of their own (V31 —
+  they go with the task, and who ticked them and when; to remove one the
+  system answers is a right of its own, which taking a line out does not ask).
   """
   @spec carrying([binary()]) :: %{optional(binary()) => true}
   def carrying([]), do: %{}
@@ -1275,9 +1278,17 @@ defmodule PhoenixKitProjects.Outline do
       )
       |> repo().all()
 
+    conditions =
+      from(c in PhoenixKitProjects.Schemas.AssignmentCheck,
+        where: c.assignment_uuid in ^uuids,
+        distinct: true,
+        select: c.assignment_uuid
+      )
+      |> repo().all()
+
     asked = Map.new(uuids, &{&1, true})
 
-    for uuid <- logged ++ comments ++ notes ++ deps ++ files,
+    for uuid <- logged ++ comments ++ notes ++ deps ++ files ++ conditions,
         Map.has_key?(asked, uuid),
         into: %{},
         do: {uuid, true}
