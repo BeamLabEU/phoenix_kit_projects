@@ -12035,3 +12035,8 @@ msgstr "Zależy od: %{task}"
 #, elixir-autogen, elixir-format
 msgid "Remove the dependency on “%{task}”"
 msgstr "Usuń zależność od „%{task}”"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Each task's row also has its next step as a button."
+msgstr "Wiersz każdego zadania ma wtedy także przycisk następnego kroku."

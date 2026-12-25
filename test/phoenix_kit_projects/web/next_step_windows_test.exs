@@ -134,9 +134,9 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
     end
   end
 
-  defp assert_marked_waiting(lv, id, off \\ "[aria-disabled=true]") do
-    assert has_element?(lv, id <> "-waiting[aria-checked=true]#{off}")
-    assert has_element?(lv, id <> "-todo[aria-checked=false]#{off}")
+  defp assert_marked_waiting(lv, id) do
+    assert has_element?(lv, id <> "-waiting[aria-checked=true][aria-disabled=true]")
+    assert has_element?(lv, id <> "-todo[aria-checked=false][aria-disabled=true]")
     assert has_element?(lv, id <> "-done[aria-checked=false]")
   end
 
@@ -151,8 +151,8 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       held = next!(ctx, "held", [], %{"status" => "todo", "optional" => true})
       lv = page(ctx)
 
-      assert has_element?(lv, "#row-skip-#{dom(lv, held)}[disabled][title*='first']")
-      assert has_element?(lv, "#board-skip-#{dom(lv, held)}[disabled]")
+      assert has_element?(lv, "#row-skip-#{dom(lv, held)}[aria-disabled=true][title*='first']")
+      assert has_element?(lv, "#board-skip-#{dom(lv, held)}[aria-disabled=true]")
 
       badge = lv |> element("#row-status-pop-#{dom(lv, held)} [data-pop-trigger]") |> render()
       assert badge =~ "Waiting"
@@ -178,7 +178,7 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       }
 
       {:ok, window, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
-      assert_marked_waiting(window, "#view-status-#{held.uuid}", "[disabled]")
+      assert_marked_waiting(window, "#view-status-#{held.uuid}")
     end
 
     test "a held block's menus say what its badge says", ctx do
@@ -200,7 +200,7 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       lv = page(ctx)
       render_click(lv, "toggle_subproject", %{"uuid" => link.uuid})
 
-      assert has_element?(lv, "#row-skip-#{dom(lv, two)}[disabled]")
+      assert has_element?(lv, "#row-skip-#{dom(lv, two)}[aria-disabled=true]")
 
       assert lv |> element("#row-status-pop-#{dom(lv, two)} [data-pop-trigger]") |> render() =~
                "Waiting"
@@ -233,7 +233,7 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
 
       badge = lv |> element("#row-status-pop-#{dom(lv, parent)} [data-pop-trigger]") |> render()
       assert badge =~ "Can be started"
-      refute has_element?(lv, "#row-start-#{dom(lv, parent)}[disabled]")
+      refute has_element?(lv, "#row-start-#{dom(lv, parent)}[aria-disabled=true]")
     end
 
     test "a condition alone does not turn Not needed off", ctx do
@@ -248,7 +248,7 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       lv = page(ctx)
 
       assert has_element?(lv, "#row-skip-#{dom(lv, free)}")
-      refute has_element?(lv, "#row-skip-#{dom(lv, free)}[disabled]")
+      refute has_element?(lv, "#row-skip-#{dom(lv, free)}[aria-disabled=true]")
     end
   end
 
@@ -300,7 +300,9 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
     end
 
     test "in the Not needed question", ctx do
-      row = translated!(next!(ctx, "opt", [], %{"optional" => true, "status" => "todo"}))
+      row =
+        translated!(task!(ctx.root, "opt", [], %{"optional" => true, "status" => "todo"}))
+
       lv = estonian(ctx)
 
       assert lv |> element("#row-skip-#{dom(lv, row)}") |> render() =~ "Esimene samm"

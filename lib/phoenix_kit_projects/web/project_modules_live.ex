@@ -785,6 +785,9 @@ defmodule PhoenixKitProjects.Web.ProjectModulesLive do
                   />
                   <span class="text-sm">
                     {WebHelpers.translate_catalog(flag.label)}
+                    <span :if={flag.note} class="block text-xs opacity-60" data-flag-note={flag.key}>
+                      {WebHelpers.translate_catalog(flag.note)}
+                    </span>
                     <span :if={unmet != []} class="block text-xs text-warning">
                       {gettext("Requires: %{list}", list: requires_labels(unmet, @flag_groups))}
                     </span>

@@ -132,8 +132,20 @@ defmodule PhoenixKitProjects.Web.RowActionTest do
 
     {:ok, view, _} = show(ctx.conn, ctx.project)
 
-    assert has_element?(view, "#row-start-#{dom(view, row)}[disabled][aria-describedby]")
+    assert has_element?(
+             view,
+             "#row-start-#{dom(view, row)}[aria-disabled=true][aria-describedby]"
+           )
+
     assert has_element?(view, "#row-step-hint-#{dom(view, row)}", "tick 1 condition")
+
+    # The keys reach it, and a press says why.
+    refute has_element?(view, "#row-start-#{dom(view, row)}[disabled]")
+
+    assert view |> element("#row-start-#{dom(view, row)}") |> render_click() =~
+             "Tick the conditions first"
+
+    assert status(row) == "todo"
   end
 
   test "without the in-progress step there is Done only", ctx do

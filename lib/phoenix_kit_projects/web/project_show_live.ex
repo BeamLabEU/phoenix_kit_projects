@@ -4338,7 +4338,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         step: moves? && step,
         # Held by the order there is nothing to press yet: a phone draws only
         # the reason, and the step is in the menu.
-        waits?: hint != nil and hint.order != nil and hint.disabled?,
+        waits?: order_holds?(hint) and hint.disabled?,
         # Who may not move it reads what it waits for all the same; what is
         # left to tick is for who may.
         hint:
@@ -4356,10 +4356,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         phx-value-status={@step}
         phx-value-from={@a.status}
         phx-disable-with="…"
-        disabled={@hint != nil and @hint.disabled?}
+        aria-disabled={held_step?(@hint) && "true"}
         aria-describedby={@hint && "row-step-hint-#{@dom}"}
         class={[
           "btn btn-xs max-sm:min-h-11 max-sm:px-4 shrink-0",
+          held_class(),
           @waits? && "max-sm:hidden",
           if(@step == "in_progress", do: "btn-warning", else: "btn-success")
         ]}
@@ -4383,6 +4384,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     />
     """
   end
+
+  defp held_step?(hint), do: hint != nil and hint.disabled?
+
+  # The look of a step held back. Its button is not `disabled`: such a button
+  # takes no focus, and why it is held was never read out. A press goes to the
+  # server, which refuses it with the reason.
+  defp held_class, do: "aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
 
   # The next step stands on the row only where the project is worked step by
   # step: the strict order or Done without questions acts on it, there or
@@ -4437,7 +4445,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # what to keep waiting.
   defp commented_done_item(assigns) do
     hint = assigns.hints["done"]
-    assigns = assign(assigns, off?: hint != nil and hint.disabled?)
+    assigns = assign(assigns, off?: held_step?(hint))
 
     ~H"""
     <.row_menu_group
@@ -4465,9 +4473,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:class, :string, default: nil)
   attr(:hints, :map, default: %{})
 
-  # The way past an optional step: beside Start / Done, on an open row. Off,
-  # as Start is, while a row of this project holds the task; a condition alone
-  # does not stop it.
+  # The way past an optional step: beside Start / Done, on an open row. Off
+  # while a row of this project holds the task (a condition alone does not stop
+  # it), with nothing to press then: the press opens a question, not the step.
   defp skip_button(assigns) do
     assigns = assign(assigns, held: Enum.find(Map.values(assigns.hints), &(&1.order == :here)))
 
@@ -4476,17 +4484,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       :if={@a.optional and @a.status != "done" and not Assignment.subproject?(@a)}
       type="button"
       id={@id}
-      class={["btn btn-ghost btn-xs shrink-0", @class]}
-      disabled={@held != nil}
+      class={["btn btn-ghost btn-xs shrink-0", held_class(), @class]}
       title={@held && @held.text}
-      {ConfirmAction.ask("skip_task",
+      {item_action(@held != nil, ConfirmAction.ask("skip_task",
         title:
           gettext("Mark “%{task}” as not needed?",
             task: Assignment.label(@a, L10n.current_content_lang())
           ),
         confirm: AssignmentStatusBadge.action_label(:skip),
         uuid: @a.uuid
-      )}
+      ))}
     >
       {AssignmentStatusBadge.action_label(:skip)}
     </button>
@@ -10560,9 +10567,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             phx-click="start_task"
                             phx-value-uuid={a.uuid}
                             phx-disable-with="…"
-                            disabled={start_hint != nil and start_hint.disabled?}
+                            aria-disabled={held_step?(start_hint) && "true"}
                             aria-describedby={start_hint && "board-start-hint-#{dom(@project, a)}"}
-                            class="btn btn-warning btn-xs"
+                            class={["btn btn-warning btn-xs", held_class()]}
                           >
                             {AssignmentStatusBadge.action_label(:start)}
                           </button>
@@ -10574,9 +10581,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                             phx-click="complete"
                             phx-value-uuid={a.uuid}
                             phx-disable-with="…"
-                            disabled={done_hint != nil and done_hint.disabled?}
+                            aria-disabled={held_step?(done_hint) && "true"}
                             aria-describedby={done_hint && "board-done-hint-#{dom(@project, a)}"}
-                            class="btn btn-success btn-xs"
+                            class={["btn btn-success btn-xs", held_class()]}
                             title={AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(a))}
                             aria-label={AssignmentStatusBadge.action_label(:mark_done, Assignment.subproject?(a))}
                           >
@@ -11210,7 +11217,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     ~H"""
     <li :for={status <- @choices} role="none">
       <% hint = Map.get(@hints, status) %>
-      <% off? = status in [@a.status, @shown] or (hint != nil and hint.disabled?) %>
+      <% off? = status in [@a.status, @shown] or held_step?(hint) %>
       <button
         type="button"
         id={"#{@id_prefix}-#{@dom}-#{status}"}

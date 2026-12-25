@@ -60,8 +60,8 @@ defmodule PhoenixKitProjects.Features do
   # ── Catalog ─────────────────────────────────────────────────────────
 
   @doc """
-  The full flag catalog: `%{flag_key => %{key, label, default, requires,
-  ext_key}}` — every extension's declared flags, stamped with their owner.
+  The full flag catalog: `%{flag_key => %{key, label, note, default,
+  requires, ext_key}}` — every extension's declared flags, stamped with their owner.
   First declaration wins on key collisions (logged).
   """
   @spec catalog() :: %{String.t() => map()}
