@@ -11,7 +11,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
   import Ecto.Query, only: [from: 2]
 
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.{Extensions, Features, Members, Projects, QueryCounter}
+  alias PhoenixKitProjects.{Extensions, Features, Ledger, Members, Projects, QueryCounter}
   alias PhoenixKitProjects.StatusFixtures
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web, as: W
@@ -405,6 +405,21 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       end
     end
 
+    test "opens again with what came meanwhile: the project page", %{conn: conn} = ctx do
+      {:ok, _} = Features.set_flags(ctx.other, %{"ledger" => true})
+      add_viewer!(ctx)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.other.uuid})
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      render(view)
+
+      later = task!(ctx.other, "Secretlater#{uniq()}")
+      {:ok, _} = Ledger.log_time(ctx.other, 90, assignment_uuid: later.uuid)
+      add_viewer!(ctx)
+
+      assert render(view) =~ later.task.title
+      assert :sys.get_state(view.pid).socket.assigns.ledger_minutes[later.uuid] == 90
+    end
+
     # The project's own page is told of the removal; a sub-project's is not:
     # it learns with the next change there, whatever kind it is.
     test "asks at every kind of change it reads again for: the project page",
@@ -579,9 +594,10 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
       tell(view, ctx.other)
       assert :sys.get_state(view.pid).socket.assigns.not_found?
+      assert render(view) =~ "Task not found."
       assert_unanswered(view, "toggle_desc", %{})
 
-      # Its own close button still leaves.
+      # The host's window can still close it.
       PhoenixKitProjects.PubSub.subscribe(topic)
       render_click(view, "close", %{})
       assert_receive {:projects, :closed, _}

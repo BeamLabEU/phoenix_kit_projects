@@ -166,8 +166,11 @@ live_render(@socket, PhoenixKitProjects.Web.PopupHostLive,
   asked: the project page, its Timeline and Calendar and the task view ask
   `:view` again when the project or its members change, and a viewer who has
   lost it gets `:closed` (navigate mode: leaves the page) and a page with
-  the reason alone, until the right is back. `PopupHostLive` forwards this
-  key into every child session, so a host using it passes the uuid once.
+  the reason alone, until the project says the right is back. One that comes
+  or goes through the project above, or through a team, is not announced
+  there: it shows with the next change, or when the page is opened again.
+  `PopupHostLive` forwards this key into every child session, so a host
+  using it passes the uuid once.
 - `session["redirect_to"]` — form LVs only. String path. When set,
   `push_navigate` on save / mount-error fires to this path instead of
   the admin default. Lets the host close a modal, refresh state, etc.

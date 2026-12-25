@@ -583,11 +583,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   # ── Render ──────────────────────────────────────────────────────────
 
   @impl true
-  def render(%{not_found?: true} = assigns) do
-    ~H"""
-    <div class={@wrapper_class}></div>
-    """
-  end
+  def render(%{not_found?: true} = assigns), do: WebHelpers.refused_frame(assigns)
 
   def render(assigns) do
     assigns = assign(assigns, :lang, L10n.current_content_lang())
