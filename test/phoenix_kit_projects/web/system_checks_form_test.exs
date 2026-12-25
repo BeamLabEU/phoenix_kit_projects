@@ -123,6 +123,67 @@ defmodule PhoenixKitProjects.Web.SystemChecksFormTest do
     end
   end
 
+  describe "after a dropped connection" do
+    defp version(conn, ctx) do
+      {:ok, _view, html} = edit(conn, ctx)
+      [version] = Regex.run(~r/data-pkp-version="([^"]+)"/, html, capture: :all_but_first)
+      version
+    end
+
+    # LiveView sent them as they were, over what somebody else had saved; the
+    # `PkpKeepStack` hook finds them by the part.
+    test "LiveView sends none of the small forms by itself", ctx do
+      {:ok, view, _} = edit(admin(ctx), ctx)
+      {keys, paid} = {ctx.keys.uuid, ctx.paid.uuid}
+
+      for {event, part} <- [
+            {"check_titles", "titles"},
+            {"check_mode", "mode:#{keys}"},
+            {"check_mode", "mode:#{paid}"},
+            {"check_pick", "pick:#{paid}"},
+            {"check_param", "param:#{paid}:percent"}
+          ] do
+        assert has_element?(
+                 view,
+                 "form[phx-change='#{event}'][data-pkp-part='#{part}'][phx-auto-recover='ignore']"
+               ),
+               part
+      end
+
+      refute has_element?(view, "form[phx-change^='check_']:not([phx-auto-recover='ignore'])")
+    end
+
+    test "somebody's change of a condition makes the record a newer one, a tick does not", ctx do
+      conn = admin(ctx)
+      before = version(conn, ctx)
+      assert version(conn, ctx) == before
+
+      {:ok, _} =
+        Checks.tick(ctx.keys.uuid, assignment_uuid: ctx.a.uuid, actor_uuid: ctx.user.uuid)
+
+      assert version(conn, ctx) == before
+
+      {:ok, _} =
+        Checks.replace(
+          ctx.a,
+          [
+            %{"uuid" => ctx.keys.uuid, "phase" => "start", "title" => "Keys"},
+            %{
+              "uuid" => ctx.paid.uuid,
+              "phase" => "finish",
+              "title" => "Paid",
+              "mode" => "system",
+              "check_key" => "host.paid",
+              "params" => %{"percent" => 80}
+            }
+          ],
+          system_rights?: true
+        )
+
+      refute version(conn, ctx) == before
+    end
+  end
+
   describe "the task's form, without the settings right" do
     test "a forged event changes nothing, says why, and Save writes the list as it was", ctx do
       {:ok, view, _} = edit(as(ctx, @plain_rights), ctx)

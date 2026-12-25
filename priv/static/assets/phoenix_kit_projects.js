@@ -2597,10 +2597,41 @@
     return (words && typeof words.getAttribute === "function" && words.getAttribute("data-pkp-lang")) || null;
   }
 
+  // A condition's mode, check, number and text stand in the main form's window
+  // but belong to small forms of their own (`CheckList.checks_forms/1`), each
+  // with a `data-pkp-part`. What the person changed there is kept with the
+  // main form, under the same rules.
+  function partOf(form) {
+    return (form && typeof form.getAttribute === "function" && form.getAttribute("data-pkp-part")) || null;
+  }
+
+  function mainOf(form) {
+    var dialog = partOf(form) && form.closest("dialog[data-frame-ref]");
+    return (dialog && dialog.querySelector(TYPED_FORM)) || form;
+  }
+
+  function touchKey(name, part) {
+    return part ? part + " " + name : name;
+  }
+
   // With its value: a tab that is left takes its fields out of the form.
-  function touch(form, name, lang, value) {
+  function touch(form, name, lang, value, part) {
     if (!touched.has(form)) touched.set(form, Object.create(null));
-    touched.get(form)[name] = { name: name, lang: lang || null, value: value };
+    touched.get(form)[touchKey(name, part)] = { name: name, lang: lang || null, value: value, part: part || null };
+  }
+
+  // The changed boxes of the small forms, in the order they depend on each
+  // other: the mode draws the check, the check its numbers.
+  var PARTS = ["mode", "pick", "param", "titles"];
+
+  function keptParts(form, own) {
+    return Object.keys(own).map(function (key) { return own[key]; }).filter(function (field) {
+      return field.part && placesOf(form, field).length > 0;
+    }).map(function (field) {
+      return { name: field.name, own: true, part: field.part, lang: null, value: placesOf(form, field)[0].value, checked: null };
+    }).sort(function (a, b) {
+      return PARTS.indexOf(a.part.split(":")[0]) - PARTS.indexOf(b.part.split(":")[0]);
+    });
   }
 
   // What is still going back into a form (`applyKept`).
@@ -2609,13 +2640,14 @@
   function noteTouch(e) {
     var el = e.target;
     if (replaying || !el || ownChange(el)) return;
-    var form = el.form || (typeof el.closest === "function" && el.closest("form"));
+    var part = partOf(el.form);
+    var form = mainOf(el.form || (typeof el.closest === "function" && el.closest("form")));
     if (!form) return;
     var later = waiting.get(form);
     // Another choice than the kept one: the note offers that one again, with
     // the fields it draws.
-    if (later) later.stop(el.tagName === "SELECT" ? el.name : null);
-    if (el.form && el.name) touch(form, el.name, langOf(el), el.value);
+    if (later) later.stop(el.tagName === "SELECT" ? touchKey(el.name, part) : null);
+    if (el.form && el.name) touch(form, el.name, langOf(el), el.value, part);
   }
 
   if (touched) {
@@ -2847,7 +2879,7 @@
                 value: el.value,
                 checked: el.type === "checkbox" || el.type === "radio" ? el.checked : null
               };
-            }).concat(tabs, later ? later.saved : []);
+            }).concat(tabs, keptParts(form, own), later ? later.saved : []);
         })
       };
       if (giving && this.shows(giving)) {
@@ -2969,6 +3001,11 @@
   }
 
   function placesOf(form, field) {
+    if (field.part) {
+      var dialog = form.closest("dialog[data-frame-ref]");
+      var small = dialog && dialog.querySelectorAll('form[data-pkp-part="' + field.part.replace(/"/g, '\\"') + '"]')[0];
+      return small ? Array.prototype.filter.call(small.elements, function (el) { return el.name === field.name; }) : [];
+    }
     var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
     return Array.prototype.filter.call(els, function (el) {
       return el.type !== "hidden" && !ownChange(el);
@@ -3025,7 +3062,7 @@
       if (ended) return;
       end();
       var offer = saved.filter(function (field) {
-        return later.saved.indexOf(field) >= 0 || (field.own && field.name === chosen);
+        return later.saved.indexOf(field) >= 0 || (field.own && touchKey(field.name, field.part) === chosen);
       });
       offerKept(hook, dialog, form, offer, later.rich, lang);
     };
@@ -3078,7 +3115,13 @@
     later.saved = later.saved.filter(function (field) {
       var els = placesOf(form, field);
       if (els.length === 0) return field.own === true;
-      if (field.own && touched) touch(form, field.name, field.lang, field.value);
+      if (field.own && touched) touch(form, field.name, field.lang, field.value, field.part);
+      if (field.part) {
+        // Its own form, so its own event.
+        els[0].value = field.value;
+        announce(els[0]);
+        return false;
+      }
       els.forEach(function (el) {
         if (field.checked !== null && (el.type === "checkbox" || el.type === "radio")) {
           if (el.value === field.value) el.checked = field.checked;
@@ -3089,10 +3132,14 @@
       });
       return false;
     });
-    if (!last) return;
-    last.dispatchEvent(new Event("input", { bubbles: true }));
-    // A debounced field sends on blur: before its tab is left.
-    if (last.getAttribute && last.getAttribute("phx-debounce")) last.dispatchEvent(new Event("blur"));
+    if (last) announce(last);
+  }
+
+  // A debounced field sends on blur, at once: before its tab is left, and
+  // before the server's answer to another field draws its old value again.
+  function announce(el) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    if (el.getAttribute && el.getAttribute("phx-debounce")) el.dispatchEvent(new Event("blur"));
   }
 
   // ── PkpListDrag: the card list's drag, levels included ─────────────

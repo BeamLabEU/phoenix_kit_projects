@@ -282,6 +282,12 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
   saves the task, a typed title reaches the held list as it is typed; the
   mode, the check and each param of a condition the system answers have a
   form each, so a change of one is one event.
+
+  LiveView must not send them again by itself after a dropped connection
+  (`phx-auto-recover="ignore"`): they came back as they were, over what
+  somebody else had saved meanwhile, and a condition made manual turned into
+  the first check of the list. `PkpKeepStack` puts back what the person
+  changed (`data-pkp-part`), under the main form's version.
   """
   def checks_forms(assigns) do
     ~H"""
@@ -289,6 +295,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
       id={"checks-titles-#{@dom}"}
       phx-change="check_titles"
       phx-submit="check_titles"
+      phx-auto-recover="ignore"
+      data-pkp-part="titles"
       class="hidden"
     >
     </form>
@@ -315,6 +323,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
         :for={e <- @draft}
         id={"check-mode-form-#{@dom}-#{slug(e.key)}"}
         phx-change="check_mode"
+        phx-auto-recover="ignore"
+        data-pkp-part={"mode:#{e.key}"}
         class="hidden"
       >
         <input type="hidden" name="key" value={e.key} />
@@ -323,6 +333,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
         <form
           id={"check-pick-form-#{@dom}-#{slug(e.key)}"}
           phx-change="check_pick"
+          phx-auto-recover="ignore"
+          data-pkp-part={"pick:#{e.key}"}
           class="hidden"
         >
           <input type="hidden" name="key" value={e.key} />
@@ -331,6 +343,8 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
           :for={p <- declared_params(e)}
           id={"check-param-form-#{@dom}-#{slug(e.key)}-#{slug(p.key)}"}
           phx-change="check_param"
+          phx-auto-recover="ignore"
+          data-pkp-part={"param:#{e.key}:#{p.key}"}
           class="hidden"
         >
           <input type="hidden" name="key" value={e.key} />

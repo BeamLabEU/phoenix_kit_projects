@@ -437,6 +437,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     assign(socket,
       check_draft: CheckDraft.from_checks(checks),
       checks_known: Enum.map(checks, & &1.uuid),
+      checks_seen:
+        for(c <- checks, do: {c.uuid, c.phase, c.title, c.mode, c.check_key, c.params}),
       check_names: Checks.names(checks),
       checks_closed?: Checks.closed?(a),
       check_seq: 0
@@ -449,6 +451,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       assign(socket,
         check_draft: [],
         checks_known: [],
+        checks_seen: [],
         check_names: %{},
         checks_closed?: false,
         check_seq: 0
@@ -5663,7 +5666,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         phx-debounce="300"
         novalidate
         class="flex flex-col gap-3"
-        data-pkp-version={record_version(@assignment)}
+        data-pkp-version={record_version(@assignment, @checks_seen)}
       >
         <.kept_note id={"assignment-kept-note-#{@dom}"}>
           {gettext("This task changed while you were offline. What you typed was not put back.")}
@@ -6765,14 +6768,17 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
   # A rename can change only the library task, and the database timestamps
   # have second precision. Compare the persisted values the editor opened.
-  defp record_version(%Assignment{uuid: uuid, task: task} = assignment) when is_binary(uuid) do
+  # The conditions are a list of their own: what they say counts, a tick does
+  # not (the form does not write ticks).
+  defp record_version(%Assignment{uuid: uuid, task: task} = assignment, checks)
+       when is_binary(uuid) do
     fields = Map.take(assignment, Assignment.__schema__(:fields))
     words = if is_struct(task, Task), do: Map.take(task, [:title, :description, :translations])
-    data = :erlang.term_to_binary({fields, words}, [:deterministic])
+    data = :erlang.term_to_binary({fields, words, checks}, [:deterministic])
     :crypto.hash(:sha256, data) |> Base.url_encode64(padding: false)
   end
 
-  defp record_version(_), do: nil
+  defp record_version(_assignment, _checks), do: nil
 
   # The description editor's part of its id (`DescriptionEditor.editor_id/3`):
   # the task's uuid, which a reconnect keeps (the per-mount `dom_key/1` does

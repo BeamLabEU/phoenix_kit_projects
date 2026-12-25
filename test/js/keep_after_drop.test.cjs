@@ -848,3 +848,139 @@ test("a language tab is asked for once, however long the server takes", () => {
   for (let i = 0; i < 10; i++) b.tick();
   assert.deepEqual(view.asked, [["switch_language", "et"]]);
 });
+
+// ── The small forms beside the main one ──────────────────────────────
+//
+// A condition's mode, check and number stand in the main form's window but
+// belong to forms of their own (`form=`), each with a `data-pkp-part`.
+function parts(b, view) {
+  const forms = {};
+  view.d.querySelectorAll = (s) => {
+    const m = s.match(/^form\[data-pkp-part="(.*)"\]$/);
+    return m ? (forms[m[1]] ? [forms[m[1]]] : []) : [];
+  };
+  view.form.closest = () => view.d;
+  const events = [];
+  return {
+    events,
+    add(part, name, value, tagName = "INPUT") {
+      const form = {
+        elements: [], getAttribute: (k) => (k === "data-pkp-part" ? part : null),
+        closest: (s) => (s.startsWith("dialog") ? view.d : null)
+      };
+      const el = { name, type: "text", value, form, tagName, getAttribute: () => null, closest: () => null };
+      el.dispatchEvent = () => { events.push([part, el.value]); b.fire(el); };
+      form.elements.push(el);
+      forms[part] = form;
+      return el;
+    },
+    drop(part) { delete forms[part]; }
+  };
+}
+
+test("a condition's number the person changed goes back into its own form, the rest stays", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = parts(b, drawn(b, hook));
+  first.add("mode:1", "mode", "system");
+  first.add("mode:2", "mode", "manual");
+  type(b, first.add("param:1:percent", "value", "50"), "30");
+  let back;
+  const view = bringBack(b, root, hook, "v1", (v) => {
+    back = parts(b, v);
+    v.mode = back.add("mode:1", "mode", "system");
+    v.number = back.add("param:1:percent", "value", "50");
+    v.other = back.add("param:2:percent", "value", "50");
+  });
+  assert.equal(view.number.value, "30");
+  assert.equal(view.other.value, "50");
+  assert.deepEqual(back.events, [["param:1:percent", "30"]]);
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("a condition handed to the system: mode, then the check, then its number, as each is drawn", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = parts(b, drawn(b, hook));
+  type(b, first.add("param:1:percent", "value", "100"), "30");
+  type(b, first.add("pick:1", "check_key", "a", "SELECT"), "paid");
+  type(b, first.add("mode:1", "mode", "manual", "SELECT"), "system");
+  let back;
+  bringBack(b, root, hook, "v1", (v) => { back = parts(b, v); back.add("mode:1", "mode", "manual"); });
+  assert.deepEqual(back.events, [["mode:1", "system"]]);
+  back.add("pick:1", "check_key", "a");
+  b.tick();
+  back.add("param:1:percent", "value", "100");
+  b.tick();
+  assert.deepEqual(back.events, [["mode:1", "system"], ["pick:1", "paid"], ["param:1:percent", "30"]]);
+});
+
+test("a condition changed by another person meanwhile: the note, and the button brings mine", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  type(b, parts(b, drawn(b, hook)).add("param:1:percent", "value", "50"), "30");
+  const view = bringBack(b, root, hook, "v2", (v) => { v.number = parts(b, v).add("param:1:percent", "value", "80"); });
+  assert.equal(view.number.value, "80");
+  assert.equal(view.d.note.hidden, false);
+  view.d.button.onclick();
+  assert.equal(view.number.value, "30");
+});
+
+test("a condition's box touched while the rest goes back: the waiting ends with the note", () => {
+  const b = browser();
+  const root = page();
+  let back;
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => { v.add("repeat", "none"); back = parts(b, v); });
+  type(b, back.add("mode:1", "mode", "manual", "SELECT"), "system");
+  assert.equal(view.d.note.hidden, false);
+});
+
+test("a box that is gone by the time of the drop is not kept", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = parts(b, drawn(b, hook));
+  type(b, first.add("param:1:percent", "value", "50"), "30");
+  type(b, first.add("mode:1", "mode", "system", "SELECT"), "manual");
+  first.drop("param:1:percent");
+  let back;
+  const view = bringBack(b, root, hook, "v1", (v) => { back = parts(b, v); back.add("mode:1", "mode", "system"); });
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.deepEqual(back.events, [["mode:1", "manual"]]);
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("a condition's number is sent at once: an answer about another box would redraw it", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  type(b, parts(b, drawn(b, hook)).add("param:1:percent", "value", "50"), "30");
+  const sent = [];
+  bringBack(b, root, hook, "v1", (v) => {
+    const number = parts(b, v).add("param:1:percent", "value", "50");
+    number.getAttribute = (k) => (k === "phx-debounce" ? "300" : null);
+    number.dispatchEvent = (e) => sent.push(e.type);
+  });
+  assert.deepEqual(sent, ["input", "blur"]);
+});
+
+test("two conditions, all boxes drawn: the check before its number, each number its own", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = parts(b, drawn(b, hook));
+  type(b, first.add("param:1:percent", "value", "50"), "30");
+  type(b, first.add("param:2:percent", "value", "50"), "70");
+  type(b, first.add("pick:1", "check_key", "a", "SELECT"), "paid");
+  let back;
+  bringBack(b, root, hook, "v1", (v) => {
+    back = parts(b, v);
+    back.add("param:1:percent", "value", "50");
+    back.add("param:2:percent", "value", "50");
+    back.add("pick:1", "check_key", "a");
+  });
+  assert.deepEqual(back.events, [["pick:1", "paid"], ["param:1:percent", "30"], ["param:2:percent", "70"]]);
+});
