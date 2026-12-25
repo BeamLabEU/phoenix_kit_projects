@@ -500,6 +500,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               invoice_ready?: false
             )
             |> WebHelpers.attach_open_embed_hook()
+            |> WebHelpers.comment_boxes([
+              "side-panel-comments-#{project.uuid}",
+              "comments-tab-project-#{project.uuid}"
+            ])
             |> ViewGuard.attach(&WebHelpers.refuse_view/1)
 
           {:ok,
