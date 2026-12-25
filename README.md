@@ -54,6 +54,17 @@ end
 
 Run `mix deps.get`, apply the database migrations below, then enable the module in **Admin > Modules**.
 
+### Public portal: the visitor's address
+
+The portal limits anonymous reports per visitor address (5 a minute and 30 a day per project). It reads the address from the LiveView socket, which carries it only when the host endpoint asks for it:
+
+```elixir
+socket "/live", Phoenix.LiveView.Socket,
+  websocket: [connect_info: [:peer_data, session: @session_options]]
+```
+
+Without `:peer_data` every visitor shares one bucket, so a handful of reports from anyone closes reporting for everybody until the window passes. Behind a reverse proxy the peer is the proxy: put `RemoteIp` (or an equivalent) in front of Phoenix so the socket sees the client's address. This module never reads forwarded headers itself.
+
 ## Database
 
 Tables are created by this module's own versioned chain, `PhoenixKitProjects.Migrations.Schema`, which runs staff's and entities' chains first. Run via `mix phoenix_kit.install` / `mix phoenix_kit.update` in the parent app.
