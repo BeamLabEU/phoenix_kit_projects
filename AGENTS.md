@@ -76,8 +76,8 @@ portal), dashboard widgets and a public issue portal.
   `priv/gettext/` and in core's for the shared strings (see Conventions →
   Gettext).
 - **No Errors module for HTTP error shapes** — `Errors.message/1` covers
-  `:not_found` / `:template_not_found` / `:task_not_found` plus a generic
-  fallback. Add a branch when a context function introduces a new
+  the context's own reasons (a record not found, why a block cannot be
+  inserted, …) plus a generic fallback. Add a branch when a context function introduces a new
   `{:error, atom}` shape.
 - **No direct `PhoenixKitStaff.*` calls** — the People doorway is the only
   sanctioned path (see Conventions).
@@ -463,6 +463,12 @@ lib/phoenix_kit_projects/
 │                            # the assignee SET of a task / project / library task
 ├── calendar_display.ex, gantt_display.ex   # The two display-settings customizers
 ├── refs.ex, project_move.ex # Short names (key / `KEY-42`); moving a project in the tree
+├── gate.ex, checks.ex, order.ex   # What holds a step back: its conditions, the strict order
+├── check_catalog.ex, system_checks.ex   # Conditions the application answers
+├── handoffs.ex, quick_done.ex     # Whose turn it is; a Done held for a few seconds
+├── assignee_access.ex       # What being on a task gives (`assignee_access`)
+├── open_steps.ex, my_steps.ex     # What can be worked now, in many projects / for one person
+├── schedule.ex, work_amount.ex    # A project against its plan; hours and days added up
 ├── activity.ex, pub_sub.ex, resource_links.ex, errors.ex, paths.ex
 ├── gettext.ex, l10n.ex      # Own backend + content-locale helpers
 ├── ai_translatable.ex, ai_translate_binding.ex, dashboard_widgets.ex
@@ -475,6 +481,10 @@ lib/phoenix_kit_projects/
     ├── helpers.ex       # embed identity, translate_catalog/1, smart-link glue
     ├── list_ui.ex       # column visibility, search coercion, client haystacks
     ├── project_list_columns.ex  # the projects list's columns as data: families, sorts, filters
+    ├── check_draft.ex   # the conditions a form holds until it is saved
+    ├── gate_hints.ex    # why a step is held back, said before the press
+    ├── insert_block.ex  # "Insert a block": who may, which templates, the window
+    ├── view_guard.ex    # `:view` asked again while a page is open (`assignee_access`)
     ├── routes.ex        # the public portal routes (route_module/0)
     ├── *_live.ex        # the LiveViews (below)
     └── widgets/*.ex     # the dashboards LiveComponents
@@ -541,6 +551,7 @@ dashboard); `PortalLive` (public); `ProjectsSettingsLive`; `ListRedirectLive`
 | `Schemas.ProjectKey` | `phoenix_kit_project_keys` (V22 — every key a project has had; trigger-maintained, read-only schema) |
 | `Schemas.AssignmentFile` | `phoenix_kit_project_assignment_files` (V27 — which task holds which Storage file; `inline` for a description picture) |
 | `Schemas.AssignmentAssignee` | `phoenix_kit_project_assignment_assignees` (V29 — a task's assignees, one person/team/department each; written only through `Assignment.changeset/2`, under the task row's lock) |
+| `Schemas.AssignmentCheck` | `phoenix_kit_project_assignment_checks` (V31, V32 — a task's conditions, before it starts / before it is closed: who ticks each and who ticked it; written only through `Checks`) |
 | `Schemas.ProjectAssignee` | `phoenix_kit_project_assignees` (V30 — a project's assignees, a sub-project's too; same shape as the task's, written only through `Project.changeset/2`, under the project row's lock) |
 | `Schemas.TaskDefaultAssignee` | `phoenix_kit_project_task_assignees` (V30 — a library task's default assignees; written only through `Task.changeset/2`, under the task row's lock) |
 | (no schema module) | `phoenix_kit_project_task_counters` (V22 — the last task number handed out per project) |
@@ -810,8 +821,14 @@ mirror, and `down` refuses while a task has several; V30:
 `phoenix_kit_project_assignees` and `phoenix_kit_project_task_assignees`, the
 same for a project — a sub-project is one — and a library task's defaults,
 backfilled from the single columns for a holder with exactly one and none
-otherwise; `down` rebuilds the mirror and refuses while a holder has several).
-⚠️ `ExpectedSchema` was extended by hand for V27–V30: core's
+otherwise; `down` rebuilds the mirror and refuses while a holder has several;
+V31: `phoenix_kit_project_assignment_checks`, the conditions of a task, and
+`tasks.checks JSONB`, a library task's defaults copied into the tasks made from
+it; V32: `mode` / `check_key` / `params` on a condition and the system's tick
+and hint, for conditions the application answers; V33: `optional` and `skipped`
+on assignments, a step that may not be needed and one closed that way — the
+`down` of each of the three refuses rather than lose what people entered).
+⚠️ `ExpectedSchema` was extended by hand for V27–V33: core's
 generator cannot build this chain without the staff/entities prerequisites —
 regenerate it with core when that is possible. `mix phoenix_kit.update` applies it
 in hosts by comparing `current_version/0` against
@@ -1694,6 +1711,55 @@ a host has to do:
 4. **Signal** what a check reads changing:
    `PhoenixKitProjects.SystemChecks.data_changed(project_uuid | [uuid])`,
    **after the commit**.
+
+### What holds a step back: conditions and the strict order
+
+`Gate` is the one place for the rule; every way to start or close a task (the
+page, the board, the forms, the typed list, the API, a parent closing with its
+subtasks) ends in it, and only a move forward is judged. A new way to change a
+status goes through `Projects` / `Outline`, never past them.
+
+- **Conditions** (`Checks`, the `conditions` flag). Off, none can be added; the
+  ones a task has are shown, ticked, removed and enforced all the same. A copy
+  of a task carries them unticked.
+- **The strict order** (`strict_order`, `Order`). A task cannot be started or
+  closed while a dependency of it, of a task above it or of the block it sits
+  in is open. Like `assignee_access`, `turn_passing` and `quick_done` it is off
+  by default, not in "Full", and acts on everything below a project that turns
+  it on: ask
+  `Order.enabled_map/1`, never `Features.on?/2` of the one project.
+- **A step that may not be needed** (`optional`, set on the task's form where
+  the strict order acts). "Not needed" closes it: `status` is `done` and
+  `skipped` is set, so what waits on it goes on. The order is asked, the
+  conditions are not. A reopen takes the mark away.
+- **What the page says in advance** (`Web.GateHints`). The page reads the
+  conditions, the order and the switches once for all the projects it draws
+  (`build_many/3`); keep it so, the reads must not grow with the sub-projects
+  that are open. A step held back is `aria-disabled`, not `disabled`: the keys
+  reach it, and where the press goes to the server it answers with the reason.
+- **The next step as a button on the row** is drawn only where `strict_order` or
+  `quick_done` acts; with both off a row is what it was before them. A flag may
+  carry a `note`, one line under its name on the project's modules page and on
+  the creation form: these two say it there.
+- **`assignee_access`** (`AssigneeAccess`). The people on a task, a team's and
+  a department's members too, see the project's tree and work their own tasks.
+  It is not a role, and the API does not read it. A page open under it asks
+  `:view` again (`Web.ViewGuard`), so someone taken off their task stops
+  reading.
+
+### Inserting a block
+
+`Projects.insert_template_copy/3` copies a root template into a project or a
+template as a sub-project, its row the last one, with no dependencies. The
+rights are the caller's to ask (`Web.InsertBlock.allowed?/2`). The template's
+`settings` are cut down to how the block works; who may see or do what is the
+new sub-project's default. Every step is copied as waiting, its conditions
+unticked; files, deadlines, own dates, the repeat rule and the description's
+translations stay behind, as in a project made from a template. Nothing is
+released by the insert itself: with `turn_passing` the block's start (or the
+end of what it waits on) lets its first steps go, elsewhere a person does. An
+ongoing block starts at once. A block without a task is never done by itself and
+holds what waits on it; the caption says so.
 
 ### Embedding host contract
 
