@@ -389,11 +389,20 @@ defmodule PhoenixKitProjects.Web.FeatureEnforcementTest do
       refute html =~ "Nest existing"
     end
 
-    test "Add sub-project button hidden on the show page", %{conn: conn, project: project} do
-      {:ok, _view, html} = live(conn, show_path(project))
-      refute html =~ "Add sub-project"
-      # Its place now: the "Add to project…" menu's item.
-      refute html =~ "kind=subproject"
+    test "the Add to project menu's Sub-project entry is hidden on the show page",
+         %{conn: conn, project: project} do
+      entry = ~s(#project-add-menu-#{project.uuid} [role="menuitem"])
+
+      {:ok, view, html} = live(conn, show_path(project))
+      refute has_element?(view, entry, "Sub-project")
+      # What the entry carries when it is there (the page opens it in a popup).
+      refute html =~ "&quot;kind&quot;:&quot;subproject&quot;"
+
+      # With the flag on, the same page has it.
+      {:ok, project} = Features.set_flags(project, %{"subprojects" => true})
+      {:ok, view, html} = live(conn, show_path(project))
+      assert has_element?(view, entry, "Sub-project")
+      assert html =~ "&quot;kind&quot;:&quot;subproject&quot;"
     end
   end
 
