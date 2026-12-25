@@ -8,8 +8,10 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
   use PhoenixKitProjects.LiveCase, async: false
 
+  import Ecto.Query, only: [from: 2]
+
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.{Extensions, Members, Projects}
+  alias PhoenixKitProjects.{Extensions, Features, Members, Projects, QueryCounter}
   alias PhoenixKitProjects.StatusFixtures
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web, as: W
@@ -355,6 +357,131 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
       assert secrets(render(view)) == []
     end
+
+    test "shows nothing as soon as the member is removed: the project page",
+         %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      topic = "gates-show-#{uniq()}"
+
+      {:ok, view, _} =
+        embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.other.uuid, "pubsub_topic" => topic})
+
+      assert secrets(render(view)) != []
+
+      PhoenixKitProjects.PubSub.subscribe(topic)
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      html = render(view)
+
+      assert secrets(html) == []
+      assert html =~ "You no longer have access to this project."
+      assert_receive {:projects, :closed, _}
+      assert_unanswered(view, "side_panel_wide", %{"wide" => true})
+
+      # Said and closed once, however many changes follow.
+      tell(view, ctx.other)
+      refute_received {:projects, :closed, _}
+    end
+
+    # The project's own page is told of the removal; a sub-project's is not:
+    # it learns with the next change there, whatever kind it is.
+    test "asks at every kind of change it reads again for: the project page",
+         %{conn: conn} = ctx do
+      own = %{uuid: ctx.other.uuid}
+
+      kept =
+        for {event, payload} <- [
+              {:assignment_updated, own},
+              {:task_updated, %{uuid: ctx.theirs.task_uuid}},
+              {:project_grants_changed, own},
+              {:project_updated, own},
+              {:project_features_changed, own},
+              {:project_deleted, %{uuid: Ecto.UUID.generate()}},
+              {:comment_added, own},
+              {:work_logged, own},
+              {:project_labels_changed, own}
+            ] do
+          add_viewer!(ctx)
+          {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.other.uuid})
+          remove_unheard!(ctx)
+
+          send(view.pid, {:projects, event, payload})
+          if secrets(render(view)) != [], do: event
+        end
+
+      assert Enum.reject(kept, &is_nil/1) == []
+    end
+
+    test "takes no step asked for by the task view: the project page", %{conn: conn} = ctx do
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.own.uuid})
+      {:ok, _} = Members.remove_member(ctx.own, ctx.user.uuid)
+
+      send(
+        view.pid,
+        {:projects, :intent,
+         %{event: "start_task", uuid: ctx.mine.uuid, user_uuid: ctx.user.uuid}}
+      )
+
+      render(view)
+      assert Projects.get_assignment(ctx.mine.uuid).status == "todo"
+    end
+  end
+
+  describe "an open project page" do
+    test "tells somebody who may view it nothing", %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.other.uuid})
+      before = secrets(render(view))
+
+      {:ok, _} = Members.add_member(ctx.other, user!("another").uuid, role: "member")
+      tell(view, ctx.other)
+
+      assert secrets(render(view)) == before
+      assigns = :sys.get_state(view.pid).socket.assigns
+      assert assigns.flash == %{}
+      refute assigns[:refused?]
+    end
+
+    # A template has no members: the module's permission opens it.
+    test "asks a template what its mount asked", %{conn: conn} = ctx do
+      scope = fake_scope(user_uuid: ctx.user.uuid, permissions: ["projects"], roles: [])
+
+      {:ok, view, _} =
+        live(put_test_scope(conn, scope), "/en/admin/projects/templates/#{ctx.template.uuid}")
+
+      tell(view, ctx.template)
+      assert secrets(render(view)) != []
+
+      :sys.replace_state(view.pid, fn %{socket: socket} = state ->
+        nobody = fake_scope(user_uuid: ctx.user.uuid, permissions: [], roles: [])
+        %{state | socket: Phoenix.Component.assign(socket, :phoenix_kit_current_scope, nobody)}
+      end)
+
+      send(view.pid, {:projects, :project_updated, %{uuid: ctx.template.uuid}})
+      assert_redirect(view)
+    end
+
+    test "asks once for a burst of changes", %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.other.uuid})
+      render(view)
+
+      reads = fn n ->
+        :sys.suspend(view.pid)
+
+        for _ <- 1..n,
+            do: send(view.pid, {:projects, :assignment_updated, %{uuid: ctx.other.uuid}})
+
+        {_, count} =
+          QueryCounter.count(fn ->
+            :sys.resume(view.pid)
+            render(view)
+          end)
+
+        count
+      end
+
+      assert reads.(40) == reads.(1)
+    end
   end
 
   # A refusal after opening lasts only while the right is missing; one at
@@ -392,6 +519,27 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       assert secrets(render(view)) != []
       refute unanswered?(view, "toggle_subproject", %{"event-id" => "x"})
       refute :sys.get_state(view.pid).socket.assigns.flash["error"]
+    end
+
+    # Nothing is followed while it is refused, so all of it is read again.
+    test "the project page: a member removed and added back", %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.other.uuid})
+
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      assert secrets(render(view)) == []
+
+      later = "Secretlater#{uniq()}"
+      task!(ctx.other, later)
+      {:ok, _} = Features.set_flags(ctx.other, %{"view_board" => false})
+
+      add_viewer!(ctx)
+
+      assert later in secrets(render(view))
+      assigns = :sys.get_state(view.pid).socket.assigns
+      refute assigns.fx.view_board
+      refute assigns.flash["error"]
+      refute unanswered?(view, "side_panel_wide", %{"wide" => true})
     end
 
     test "the task view: a member removed and added back", %{conn: conn} = ctx do
@@ -441,6 +589,16 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
   defp add_viewer!(ctx),
     do: {:ok, _} = Members.add_member(ctx.other, ctx.user.uuid, role: "member")
+
+  # A right that goes where the page hears nothing of it (a seat in the
+  # project above, a team's membership): the row, without the message.
+  defp remove_unheard!(ctx) do
+    Repo.delete_all(
+      from(m in PhoenixKitProjects.Schemas.ProjectMember,
+        where: m.project_uuid == ^ctx.other.uuid and m.user_uuid == ^ctx.user.uuid
+      )
+    )
+  end
 
   defp components(view), do: elem(:sys.get_state(view.pid).components, 0)
 

@@ -319,7 +319,11 @@ Repo-local aliases:
   router-mounted admin pages — never for an off-router `live_render`. So every
   embeddable page asks its own rights (`Authz`) of the viewer it rebuilds from
   `session["current_user_uuid"]`, at mount and at its events, and an embed
-  without the uuid is refused what needs one. Those checks trust the uuid: the
+  without the uuid is refused what needs one. A page that shows a project and
+  reloads on its messages asks `:view` again first
+  (`WebHelpers.while_viewable/3`, after folding a burst: one question is
+  several reads) and renders `refused_frame/1` while `refused?` is set.
+  Those checks trust the uuid: the
   **host** must source it from its own trusted server-side scope, never request
   params. Pass a string UUID, never a `%User{}`
   struct — a struct serializes the password hash into the client-readable
@@ -666,7 +670,8 @@ These gates are checked against the embed's reconstructed scope too, so an
 embed of `TasksLive` (writes), `TaskFormLive` or `ProjectsSettingsLive` must
 pass a `current_user_uuid` holding the sub-key. `TemplatesLive`, the list of
 `TasksLive` and the new-project form ask the module key: without it they show
-the refusal and read no template and no library task.
+the refusal and read no template and no library task, and `OverviewLive` counts
+0 on its Task Library and Templates tiles.
 
 Comment moderation (`phoenix_kit_comments`' `moderatable_resources/2`, on
 `ResourceLinks` and `CommentNotices`, answered by `CommentModeration`):
