@@ -48,6 +48,8 @@ defmodule PhoenixKitProjects.Web.AssigneeControlsTest do
   # duration, a tracked task.
   defp tree(opts \\ []) do
     ctx = tree!(:person, opts)
+    # Where a row has its next step as a button.
+    quick!(ctx.route)
 
     {:ok, _} = Projects.add_dependency(ctx.others.uuid, ctx.mine.uuid)
 

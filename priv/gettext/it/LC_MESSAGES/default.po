@@ -11613,7 +11613,7 @@ msgstr "Questo controllo è disattivato o non è offerto dall'applicazione."
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The list of conditions has changed — open the task again."
-msgstr "L'elenco delle condizioni è cambiato: riapra l'attività."
+msgstr "L'elenco delle condizioni è cambiato: riapri l'attività."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #: lib/phoenix_kit_projects/web/task_form_live.ex
@@ -11824,7 +11824,7 @@ msgstr "solo un'attività facoltativa ancora aperta può essere segnata come non
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Mark “%{task}” as not needed?"
-msgstr "Segnare “%{task}” come non necessaria?"
+msgstr "Segnare «%{task}» come non necessaria?"
 
 #: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
 #, elixir-autogen, elixir-format
@@ -11856,7 +11856,7 @@ msgstr "Può non essere necessaria"
 #: lib/phoenix_kit_projects/notices.ex
 #, elixir-autogen, elixir-format
 msgid "“%{task}”: “%{condition}” is met"
-msgstr "“%{task}”: “%{condition}” è soddisfatta"
+msgstr "«%{task}»: «%{condition}» è soddisfatta"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
@@ -11876,7 +11876,7 @@ msgstr "Assegnato a: %{names}"
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Nobody is told — nobody but you can be notified."
-msgstr "Nessuno viene avvisato: nessuno tranne lei può ricevere la notifica."
+msgstr "Nessuno viene avvisato: nessuno tranne te può ricevere la notifica."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
@@ -11970,3 +11970,48 @@ msgstr "Dipende da: %{task}"
 #, elixir-autogen, elixir-format
 msgid "Remove the dependency on “%{task}”"
 msgstr "Rimuovi la dipendenza da «%{task}»"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Each task's row also has its next step as a button."
+msgstr "La riga di ogni attività ha anche un pulsante per il passo successivo."
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr "Non è stato ancora salvato nulla: ricontrolla il modulo e salva di nuovo."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Sposta su la condizione «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Sposta giù la condizione «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Rimuovi la condizione «%{condition}»"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (senza attività)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "I primi passaggi della copia restano in attesa finché il blocco non viene avviato."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "I passaggi della copia restano in attesa finché qualcuno non li sblocca."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "I file, le scadenze e le date proprie non vengono copiati."

@@ -11970,3 +11970,48 @@ msgstr "Dépend de : %{task}"
 #, elixir-autogen, elixir-format
 msgid "Remove the dependency on “%{task}”"
 msgstr "Supprimer la dépendance envers « %{task} »"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Each task's row also has its next step as a button."
+msgstr "La ligne de chaque tâche a aussi un bouton pour son étape suivante."
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr "Rien n’a encore été enregistré : relisez le formulaire et enregistrez de nouveau."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Monter la condition « %{condition} »"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Descendre la condition « %{condition} »"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Supprimer la condition « %{condition} »"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (sans tâches)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Les premières étapes de la copie attendent le démarrage du bloc."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Les étapes de la copie attendent que quelqu’un les libère."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Les fichiers, les échéances et les dates propres ne sont pas copiés."

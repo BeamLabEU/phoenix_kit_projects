@@ -10914,7 +10914,7 @@ msgstr "Gdy będzie gotowe, te zadania mogą się zacząć: osoby poniżej zosta
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
 msgid "Press “Keep idle” on a task that should wait."
-msgstr "Naciśnij „Pozostaw w oczekiwaniu” przy zadaniu, które ma poczekać."
+msgstr "Naciśnij „Zostaw w oczekiwaniu” przy zadaniu, które ma poczekać."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format
@@ -11693,7 +11693,7 @@ msgstr "System zaznaczył „%{what}”"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "The system ticked “%{what}” on"
-msgstr "System zaznaczył „%{what}” w"
+msgstr "System zaznaczył „%{what}” w zadaniu"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
@@ -11703,17 +11703,17 @@ msgstr "System cofnął zaznaczenie „%{what}”"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "The system took back the tick of “%{what}” on"
-msgstr "System cofnął zaznaczenie „%{what}” w"
+msgstr "System cofnął zaznaczenie „%{what}” w zadaniu"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "took back the system's tick of “%{what}”"
-msgstr "cofnął zaznaczenie systemu przy „%{what}”"
+msgstr "cofnął(ęła) zaznaczenie systemu przy „%{what}”"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "took back the system's tick of “%{what}” on"
-msgstr "cofnął zaznaczenie systemu przy „%{what}” w"
+msgstr "cofnął(ęła) zaznaczenie systemu przy „%{what}” w zadaniu"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
@@ -11905,12 +11905,12 @@ msgstr "Niepotrzebne"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "marked it as not needed"
-msgstr "oznaczył jako niepotrzebne"
+msgstr "oznaczył(a) jako niepotrzebne"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "marked as not needed:"
-msgstr "oznaczył jako niepotrzebne:"
+msgstr "oznaczył(a) jako niepotrzebne:"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #, elixir-autogen, elixir-format
@@ -12035,3 +12035,48 @@ msgstr "Zależy od: %{task}"
 #, elixir-autogen, elixir-format
 msgid "Remove the dependency on “%{task}”"
 msgstr "Usuń zależność od „%{task}”"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Each task's row also has its next step as a button."
+msgstr "Wiersz każdego zadania ma wtedy także przycisk następnego kroku."
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr "Nic jeszcze nie zapisano: sprawdź formularz i zapisz ponownie."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Przesuń w górę warunek „%{condition}”"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Przesuń w dół warunek „%{condition}”"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Usuń warunek „%{condition}”"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (bez zadań)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Pierwsze kroki kopii czekają, aż blok zostanie rozpoczęty."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Kroki kopii czekają, aż ktoś pozwoli je rozpocząć."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Pliki, terminy i własne daty nie są kopiowane."

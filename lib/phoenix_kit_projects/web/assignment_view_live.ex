@@ -196,27 +196,23 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp reload(socket), do: socket
 
-  # Start is the one step the window stays open for, and the page under it
-  # runs it: a refusal the page says lands under this window (a dialog is on
-  # top of everything), unseen. So the rules are asked here first, of the
-  # task as stored now, and a refusal is said in the window itself. The
-  # menu's caption already says it where only this project holds the task
-  # back; this is the case it cannot (a step of a project above, which this
-  # window does not hear close). The page still judges the step it runs, and
-  # what it refuses for any other reason (the row changed meanwhile, a right
-  # taken away) is still said on the page.
+  # The page under the window runs the step, and a refusal it says lands under
+  # the window (a dialog is on top of everything), unseen. So the rules are
+  # asked here first, of the task as stored now, and a refusal is said in the
+  # window itself: of a step the menu's caption already says is held, and of one
+  # it cannot tell about (a step of a project above, which this window does not
+  # hear close). The page still judges the step it runs, and what it refuses for
+  # any other reason (the row changed meanwhile, a right taken away) is still
+  # said on the page.
   #
   # The answer belongs to the click, not to the task: it is kept while the
   # task stays in the status it was judged in (other events of the project
   # reload the window often) and dropped when the task moves.
-  defp start_refusal(socket, "start_task") do
+  defp held_refusal(socket, step) when step in ~w(start_task complete ask_ready) do
     %Assignment{uuid: uuid} = socket.assigns.assignment
 
     with %Assignment{} = fresh <- Projects.get_assignment(uuid),
-         # The system's conditions of the start are asked first: what is
-         # said is what is open now.
-         :ok <- SystemChecks.before_move(fresh, "in_progress"),
-         [_ | _] = reasons <- Gate.transition_refusals(fresh.project_uuid, fresh, "in_progress") do
+         [_ | _] = reasons <- held_by(fresh, step) do
       %{
         status: fresh.status,
         text: Projects.refusal_text(reasons, socket.assigns[:phoenix_kit_current_scope])
@@ -226,7 +222,18 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     end
   end
 
-  defp start_refusal(_socket, _step), do: nil
+  defp held_refusal(_socket, _step), do: nil
+
+  # A release is held by the order alone, a start and a close by both. The
+  # system's conditions are asked first: what is said is what is open now.
+  defp held_by(a, "ask_ready"),
+    do: a.project_uuid |> Gate.order_refusals([a]) |> Map.get(a.uuid, [])
+
+  defp held_by(a, step) do
+    to = if step == "complete", do: "done", else: "in_progress"
+    :ok = SystemChecks.before_move(a, to)
+    Gate.transition_refusals(a.project_uuid, a, to)
+  end
 
   defp kept_refusal(%{status: status} = refusal, %Assignment{status: status}), do: refusal
   defp kept_refusal(_refusal, _assignment), do: nil
@@ -508,7 +515,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         %{assigns: %{can_step?: true, step_intents?: true, assignment: %Assignment{}}} = socket
       )
       when step in @steps do
-    case start_refusal(socket, step) do
+    case held_refusal(socket, step) do
       nil ->
         extra = if to = params["to"], do: %{to: to}, else: %{}
         WebHelpers.emit_intent(socket, step, socket.assigns.assignment.uuid, extra)
@@ -1201,7 +1208,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   attr(:fx, :map, required: true)
   attr(:can_step?, :boolean, default: false)
   # `%{status => hint}` (`Web.GateHints`): a step held back says why, and is
-  # off when this project holds it.
+  # off when this project holds it. Off is not `disabled`: the keys reach it,
+  # and a press is answered with the reason.
   attr(:hints, :map, default: %{})
   # The status the badge reads (`GateHints.shown_status/2`).
   attr(:shown, :string, required: true)
@@ -1238,20 +1246,22 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       <ul class="dropdown-content z-30 mt-1 min-w-[11rem] rounded-box bg-base-100 border border-base-200 shadow-xl p-1">
         <li :for={status <- AssignmentStatusBadge.choices(@assignment, @fx)} role="none">
           <% hint = Map.get(@hints, status) %>
+          <% current? = status in [@assignment.status, @shown] %>
           <button
             type="button"
             id={"view-status-#{@assignment.uuid}-#{status}"}
             role="menuitemradio"
             aria-checked={to_string(status == @shown)}
             aria-describedby={hint && "view-status-hint-#{@assignment.uuid}-#{status}"}
-            disabled={status in [@assignment.status, @shown] or (hint != nil and hint.disabled?)}
+            aria-disabled={(current? or (hint != nil and hint.disabled?)) && "true"}
             phx-click={
-              JS.push("step")
-              |> JS.remove_attribute("open", to: "#view-status-pop-#{@assignment.uuid}")
+              not current? &&
+                JS.push("step")
+                |> JS.remove_attribute("open", to: "#view-status-pop-#{@assignment.uuid}")
             }
             phx-value-step={status_step(@assignment, status)}
             phx-value-to={status}
-            class="flex items-center max-sm:min-h-11 gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 disabled:cursor-default disabled:hover:bg-transparent"
+            class="flex items-center max-sm:min-h-11 gap-2 px-3 py-2 rounded-lg text-sm w-full text-left cursor-pointer hover:bg-base-200 aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
           >
             <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
             <span class="flex-1 min-w-0">

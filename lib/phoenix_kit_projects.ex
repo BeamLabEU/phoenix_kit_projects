@@ -732,10 +732,12 @@ defmodule PhoenixKitProjects do
           # open (its dependencies, and those of the tasks above it and of
           # the block it sits in). Off by default, and not in "Full": a
           # project opts in; it acts on everything below a project that
-          # turns it on.
+          # turns it on. This switch and "quick_done" also put the next step
+          # on the task's row as a button.
           %{
             key: "strict_order",
             label: gettext_noop("Strict order"),
+            note: gettext_noop("Each task's row also has its next step as a button."),
             default: false,
             requires: ["dependencies"]
           },
@@ -776,6 +778,7 @@ defmodule PhoenixKitProjects do
           %{
             key: "quick_done",
             label: gettext_noop("Done without questions, with Undo"),
+            note: gettext_noop("Each task's row also has its next step as a button."),
             default: false,
             requires: []
           }

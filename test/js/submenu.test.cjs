@@ -104,6 +104,42 @@ test("Enter on the entry goes into the list; a second press of the finger closes
   assert.deepEqual([p.open()[0], p.entered()], [true, 2]);
 });
 
+test("a second press of a keyboard or a screen reader closes it, a third opens it again", () => {
+  // Without a focus of the keyboard's, as a screen reader presses.
+  const p = page();
+  p.press(0);
+  assert.deepEqual([p.open(), p.entered()], [[true, "true"], 1]);
+  p.press(0);
+  assert.deepEqual([p.open(), p.entered()], [[false, "false"], 1]);
+  p.press(0);
+  assert.deepEqual([p.open(), p.entered()], [[true, "true"], 2]);
+});
+
+test("opened by the keys' focus: Enter goes in, back on the entry Enter closes it", () => {
+  const p = page();
+  p.focus(true, true);
+  p.press(0);
+  assert.deepEqual([p.open()[0], p.entered()], [true, 1]);
+  // Up from the list to its entry.
+  p.focus(true, true);
+  p.press(0);
+  assert.deepEqual(p.open(), [false, "false"]);
+  // Left and come back to: a new start.
+  p.focus(false, true);
+  p.focus(true, true);
+  p.press(0);
+  assert.deepEqual([p.open()[0], p.entered()], [true, 2]);
+});
+
+test("an update of the row does not forget that it was opened by a press", () => {
+  const p = page();
+  p.press(0);
+  p.update();
+  assert.equal(p.open()[0], true);
+  p.press(0);
+  assert.equal(p.open()[0], false);
+});
+
 test("a focus that is not the keyboard's does not open it", () => {
   const p = page();
   p.focus(true, false);

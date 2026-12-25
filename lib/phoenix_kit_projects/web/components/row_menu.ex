@@ -35,7 +35,7 @@ defmodule PhoenixKitProjects.Web.Components.RowMenu do
   that is greyed out. Such an item is not `disabled`: the arrow keys reach it, and
   a screen reader says that it is off and why.
   """
-  @spec item_action(boolean(), keyword()) :: keyword()
+  @spec item_action(boolean(), keyword() | map()) :: keyword() | map()
   def item_action(true, _events), do: ["aria-disabled": "true"]
   def item_action(false, events), do: events
 

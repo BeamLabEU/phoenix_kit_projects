@@ -75,6 +75,25 @@ defmodule PhoenixKitProjects.Web.InsertBlockLiveTest do
       assert :binary.match(html, "Alpha block") < :binary.match(html, "Beta block")
     end
 
+    test "the window says how the copy's steps begin and what is not copied", ctx do
+      note = fn project ->
+        {:ok, view, _} = show(ctx.conn, project)
+        view |> element("#insert-block-button") |> render_click()
+        view |> element("#insert-block-note") |> render()
+      end
+
+      assert note.(ctx.project) =~ "wait until somebody lets them go"
+      assert note.(ctx.project) =~ "Files, deadlines and own dates are not copied."
+
+      {:ok, passing} = Features.set_flags(ctx.project, %{"turn_passing" => true})
+      assert note.(passing) =~ "wait until the block is started"
+
+      # A template's steps wait for nothing yet.
+      template = note.(template!("Target"))
+      assert template =~ "Files, deadlines"
+      refute template =~ "wait until"
+    end
+
     test "the list is in the order of the names shown, without regard to case", ctx do
       template!("zulu block")
       template!("Mike block")

@@ -24,7 +24,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
   import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
   import PhoenixKitWeb.Components.Core.Modal, only: [modal: 1]
 
-  alias PhoenixKitProjects.{Authz, Errors, L10n, Projects}
+  alias PhoenixKitProjects.{Authz, Errors, Handoffs, L10n, Projects}
   alias PhoenixKitProjects.Schemas.Project
 
   @typedoc "One template of the window."
@@ -80,6 +80,23 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
 
   defp ancestors(%Project{uuid: uuid}), do: uuid |> Projects.parent_chain() |> Enum.map(& &1.uuid)
 
+  @doc """
+  What the window opens with. `waits`: how the copy's steps begin — every one
+  is copied as waiting. Where the turn passes by itself the block's start lets
+  the first ones go (`Handoffs.release_first/1`), elsewhere a person does; a
+  template runs nothing (`nil`).
+  """
+  @spec state(Project.t()) :: %{
+          items: [item()],
+          error: nil,
+          waits: :start | :person | nil
+        }
+  def state(%Project{} = target),
+    do: %{items: candidates(target), error: nil, waits: waits(target)}
+
+  defp waits(%Project{is_template: true}), do: nil
+  defp waits(target), do: if(Handoffs.passes?(target), do: :start, else: :person)
+
   @doc "What a refusal of `insert_template_copy/3` says."
   @spec error_text(term()) :: String.t()
   def error_text(%Ecto.Changeset{}), do: gettext("Could not insert the block.")
@@ -102,7 +119,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
 
   # ── The window ──────────────────────────────────────────────────────
 
-  attr(:state, :map, required: true, doc: "`%{items: [item()], error: String.t() | nil}`")
+  attr(:state, :map, required: true, doc: "`state/1`, with `error: String.t()` once refused")
 
   @doc """
   The window: a search over the templates already loaded (the browser filters
@@ -123,6 +140,16 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
       </:title>
       <p class="text-sm text-base-content/70">
         {gettext("A copy of the template becomes a sub-project here. The template itself stays as it is.")}
+      </p>
+      <p id="insert-block-note" class="mt-1 text-sm text-base-content/70">
+        <%= case @state.waits do %>
+          <% :start -> %>
+            {gettext("The first steps of the copy wait until the block is started.")}
+          <% :person -> %>
+            {gettext("The steps of the copy wait until somebody lets them go.")}
+          <% nil -> %>
+        <% end %>
+        {gettext("Files, deadlines and own dates are not copied.")}
       </p>
 
       <div

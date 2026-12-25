@@ -10853,7 +10853,7 @@ msgstr "Kui see on tehtud, saab neid ülesandeid alustada: allolevatele inimeste
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
 msgid "Press “Keep idle” on a task that should wait."
-msgstr "Vajuta „Jäta ootele” ülesandel, mis peab ootama."
+msgstr "Vajuta „Jäta ootele“ ülesandel, mis peab ootama."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format
@@ -11613,7 +11613,7 @@ msgstr "See kontroll on välja lülitatud või rakendus seda ei paku."
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The list of conditions has changed — open the task again."
-msgstr "Tingimuste loend on muutunud — avage ülesanne uuesti."
+msgstr "Tingimuste loend on muutunud — ava ülesanne uuesti."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #: lib/phoenix_kit_projects/web/task_form_live.ex
@@ -11689,7 +11689,7 @@ msgstr "Ootab süsteemi kontrolli"
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
 msgid "The check is switched off: tick the condition by hand"
-msgstr "Kontroll on välja lülitatud: märkige tingimus käsitsi"
+msgstr "Kontroll on välja lülitatud: märgi tingimus käsitsi"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
@@ -11969,4 +11969,49 @@ msgstr "Sõltub: %{task}"
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Remove the dependency on “%{task}”"
-msgstr "Eemalda sõltuvus ülesandest „%{task}”"
+msgstr "Eemalda sõltuvus ülesandest „%{task}“"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Each task's row also has its next step as a button."
+msgstr "Iga ülesande real on siis ka nupp järgmise sammu jaoks."
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr "Midagi pole veel salvestatud: vaata vorm üle ja salvesta uuesti."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Liiguta tingimus „%{condition}“ üles"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Liiguta tingimus „%{condition}“ alla"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Eemalda tingimus „%{condition}“"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (ülesandeid pole)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Koopia esimesed sammud ootavad, kuni plokki alustatakse."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Koopia sammud ootavad, kuni keegi lubab neid alustada."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Faile, tähtaegu ja oma kuupäevi ei kopeerita."

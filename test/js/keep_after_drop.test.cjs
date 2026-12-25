@@ -17,7 +17,8 @@ function stub() {
   });
 }
 
-function browser() {
+// `copies`: how many times the page has loaded the script.
+function browser(copies = 1) {
   const b = { now: 1000, href: "http://site/orders/1", timers: [] };
   const heard = [];
   const watching = [];
@@ -44,7 +45,8 @@ function browser() {
     CustomEvent: function (type) { this.type = type; },
     getComputedStyle: () => stub(), navigator: stub(), history: stub()
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8"), ctx);
+  const src = fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8");
+  for (let i = 0; i < copies; i += 1) vm.runInContext(src, ctx);
   b.tick = () => b.timers.splice(0).forEach((f) => f && f());
   b.hook = window.PhoenixKitProjectsHooks.PkpKeepStack;
   b.boxes = window.PhoenixKitProjectsHooks.PkpCheckBoxes;
@@ -73,8 +75,11 @@ function host(b, root, id, frames, typed = []) {
       querySelectorAll: (s) => form.elements.filter((el) => s === `[name="${el.name}"]`)
     };
     form.elements.forEach((el) => { el.form = form; el.fired = 0; el.dispatchEvent = () => { el.fired += 1; b.fire(el); }; });
-    const button = {};
-    const note = { hidden: true, querySelector: () => button };
+    // The note as the page draws it: its words, its button, and the line that
+    // says a Save did not happen.
+    const [button, words_, unsaved] = [{}, { hidden: false }, { hidden: true }];
+    const parts_ = { "[data-pkp-apply-kept]": button, "[data-pkp-kept-words]": words_, "[data-pkp-not-saved]": unsaved };
+    const note = { hidden: true, words: words_, unsaved, querySelector: (sel) => parts_[sel] || null };
     if (!untouched && value !== "writes") b.fire(field);
     return {
       field, words, note, button,
@@ -417,6 +422,22 @@ test("a touched one, nobody else saved: the text is back, and counts at the next
   second.dialog.button.onclick();
   assert.equal(second.dialog.field.value, "mine");
   assert.equal(second.dialog.words.value, "v2");
+});
+
+// The second copy's hooks are the ones in use, so it is the second that must
+// have heard the typing.
+test("the script loaded twice keeps what was typed as one copy does", () => {
+  const [one, two] = [1, 2].map((copies) => {
+    const b = browser(copies);
+    const root = page();
+    const hook = host(b, root, "k", ["t"], [saved("old", "v1")]);
+    hook.dialogs_[0].field.value = "mine";
+    b.fire(hook.dialogs_[0].field);
+    const { dialog } = cycle(b, root, hook, saved("old", "v1"));
+    return [dialog.field.value, dialog.field.fired, dialog.words.fired, dialog.note.hidden];
+  });
+  assert.equal(two[0], "mine");
+  assert.deepEqual(two, one);
 });
 
 // Closed before the script has looked at the page again (it looks every 200 ms).
@@ -1177,6 +1198,59 @@ test("Save waited and not everything has a place: the note, nothing is saved", (
   save(b, view, null);
   for (let i = 0; i < 40; i++) b.tick();
   assert.equal(view.d.note.hidden, false);
+  assert.equal(view.d.note.words.hidden, false);
+  assert.equal(view.d.note.unsaved.hidden, false);
+  // Its button puts the rest back; that nothing is saved stays said until Save.
+  view.add("every", "1");
+  view.add("unit", "week");
+  view.d.button.onclick();
+  assert.equal(view.d.note.hidden, false);
+  assert.equal(view.d.note.words.hidden, true);
+  assert.equal(view.d.note.unsaved.hidden, false);
+  assert.equal(save(b, view, null), true);
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("Save waited and the person typed on, or the record is a newer one: told that nothing is saved", () => {
+  for (const how of ["typed", "newer"]) {
+    const b = browser();
+    const root = page();
+    const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => { v.repeat = v.add("repeat", "none"); });
+    view.form.requestSubmit = () => assert.fail(`${how}: saved without a press`);
+    assert.equal(save(b, view, null), false);
+    if (how === "typed") type(b, view.repeat, "week");
+    if (how === "newer") view.form.attrs["data-pkp-version"] = "v2";
+    b.tick();
+    assert.equal(view.d.note.hidden, false, how);
+    assert.equal(view.d.note.unsaved.hidden, false, how);
+    // The next press goes out, and the line goes.
+    assert.equal(save(b, view, null), true, how);
+    assert.equal(view.d.note.unsaved.hidden, true, how);
+  }
+});
+
+test("Save waited and all that is left is in the form already: told all the same, with nothing to put back", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => { v.repeat = v.add("repeat", "none"); });
+  view.form.requestSubmit = () => assert.fail("saved without a press");
+  save(b, view, null);
+  view.add("every", "3");
+  view.add("unit", "day");
+  type(b, view.repeat, "custom");
+  assert.equal(view.d.note.hidden, false);
+  assert.equal(view.d.note.words.hidden, true);
+  assert.equal(view.d.button.hidden, true);
+  assert.equal(view.d.note.unsaved.hidden, false);
+});
+
+test("no Save was pressed: the note does not speak of one", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => v.add("repeat", "none"));
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.equal(view.d.note.hidden, false);
+  assert.equal(view.d.note.unsaved.hidden, true);
 });
 
 // ── A library task's conditions, known by their place only ────────────

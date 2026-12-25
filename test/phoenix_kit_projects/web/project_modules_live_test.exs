@@ -34,6 +34,18 @@ defmodule PhoenixKitProjects.Web.ProjectModulesLiveTest do
     assert Extensions.enabled?(project, "tasks")
   end
 
+  test "a switch that also changes the rows says so under its name", %{
+    conn: conn,
+    project: project
+  } do
+    {:ok, view, _} = live(conn, "/en/admin/projects/#{project.uuid}/modules")
+
+    for key <- ~w(strict_order quick_done),
+        do: assert(has_element?(view, "[data-flag-note='#{key}']", "next step as a button"))
+
+    refute has_element?(view, "[data-flag-note='conditions']")
+  end
+
   test "toggle_flag writes an explicit value", %{conn: conn, project: project} do
     {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}/modules")
 

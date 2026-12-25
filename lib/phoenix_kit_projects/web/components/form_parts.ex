@@ -332,7 +332,8 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   The hidden note inside a form that carries its record's version
   (`Helpers.record_version/1`). The `PkpKeepStack` hook shows it when the
   record has changed during a dropped connection, instead of putting the typed
-  text back over the newer save.
+  text back over the newer save. Its second line is for a Save pressed while the
+  text was still coming back and not sent.
   """
   def kept_note(assigns) do
     ~H"""
@@ -344,7 +345,12 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
       role="status"
       class="alert alert-warning text-sm py-2"
     >
-      <span>{render_slot(@inner_block)}</span>
+      <span>
+        <span data-pkp-kept-words>{render_slot(@inner_block)}</span>
+        <span data-pkp-not-saved hidden>
+          {gettext("Nothing has been saved yet: look the form over and save again.")}
+        </span>
+      </span>
       <button type="button" class="btn btn-sm" data-pkp-apply-kept>
         {gettext("Put my edits back")}
       </button>

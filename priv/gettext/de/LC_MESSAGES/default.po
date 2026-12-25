@@ -11305,7 +11305,7 @@ msgstr "Dieses Projekt wurde geändert, während Sie offline waren. Ihre Eingabe
 #: lib/phoenix_kit_projects/web/template_form_live.ex:503
 #, elixir-autogen, elixir-format
 msgid "This template changed while you were offline. What you typed was not put back."
-msgstr "Diese Vorlage wurde geändert, während Sie offline waren. Ihre Eingaben wurden nicht wiederhergestellt."
+msgstr "Diese Vorlage wurde geändert, während du offline warst. Was du eingegeben hast, wurde nicht wiederhergestellt."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:6511
 #, elixir-autogen, elixir-format
@@ -11406,17 +11406,17 @@ msgstr "Strenge Reihenfolge"
 #: lib/phoenix_kit_projects/projects.ex:6200
 #, elixir-autogen, elixir-format
 msgid "Tick the conditions first: %{list}"
-msgstr "Haken Sie zuerst die Bedingungen ab: %{list}"
+msgstr "Hake zuerst die Bedingungen ab: %{list}"
 
 #: lib/phoenix_kit_projects/projects.ex:6203
 #, elixir-autogen, elixir-format
 msgid "Close these first: %{list}"
-msgstr "Schließen Sie zuerst diese ab: %{list}"
+msgstr "Schließe zuerst diese ab: %{list}"
 
 #: lib/phoenix_kit_projects/projects.ex
 #, elixir-autogen, elixir-format
 msgid "Close the previous step outside this project first."
-msgstr "Schließen Sie zuerst den vorherigen Schritt außerhalb dieses Projekts ab."
+msgstr "Schließe zuerst den vorherigen Schritt außerhalb dieses Projekts ab."
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
@@ -11481,12 +11481,12 @@ msgstr "Die Bedingungen einer Vorlage werden nicht abgehakt, das geschieht in ei
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The task has changed since this page was opened. Reload it and try again."
-msgstr "Die Aufgabe hat sich geändert, seit diese Seite geöffnet wurde. Laden Sie sie neu und versuchen Sie es erneut."
+msgstr "Die Aufgabe hat sich geändert, seit diese Seite geöffnet wurde. Lade sie neu und versuche es noch einmal."
 
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The task is done: its conditions can no longer be changed. Reopen it first."
-msgstr "Die Aufgabe ist erledigt: ihre Bedingungen lassen sich nicht mehr ändern. Öffnen Sie sie zuerst wieder."
+msgstr "Die Aufgabe ist erledigt: ihre Bedingungen lassen sich nicht mehr ändern. Öffne sie zuerst wieder."
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
@@ -11501,12 +11501,12 @@ msgstr "%{who}, %{when}"
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "A sub-project has no conditions of its own."
-msgstr "Ein Teilprojekt hat keine eigenen Bedingungen."
+msgstr "Ein Unterprojekt hat keine eigenen Bedingungen."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
-msgstr "Speichern Sie zuerst die geänderten Bedingungen und schließen Sie die Aufgabe danach ab."
+msgstr "Speichere zuerst die geänderten Bedingungen und schließe die Aufgabe danach ab."
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format
@@ -11516,7 +11516,7 @@ msgstr "Block einfügen"
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format
 msgid "A copy of the template becomes a sub-project here. The template itself stays as it is."
-msgstr "Eine Kopie der Vorlage wird hier zu einem Teilprojekt. Die Vorlage selbst bleibt unverändert."
+msgstr "Eine Kopie der Vorlage wird hier zu einem Unterprojekt. Die Vorlage selbst bleibt unverändert."
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format
@@ -11566,7 +11566,7 @@ msgstr "Eine Vorlage kann nicht in sich selbst oder in etwas eingefügt werden, 
 #: lib/phoenix_kit_projects/errors.ex
 #, elixir-autogen, elixir-format
 msgid "Sub-projects are nested too deeply: a block of this template does not fit here."
-msgstr "Teilprojekte sind zu tief verschachtelt: Ein Block dieser Vorlage passt hier nicht hinein."
+msgstr "Unterprojekte sind zu tief verschachtelt: Ein Block dieser Vorlage passt hier nicht hinein."
 
 #: lib/phoenix_kit_projects/errors.ex
 #, elixir-autogen, elixir-format
@@ -11613,7 +11613,7 @@ msgstr "Diese Prüfung ist abgeschaltet oder wird von der Anwendung nicht angebo
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The list of conditions has changed — open the task again."
-msgstr "Die Liste der Bedingungen hat sich geändert — öffnen Sie die Aufgabe erneut."
+msgstr "Die Liste der Bedingungen hat sich geändert — öffne die Aufgabe noch einmal."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #: lib/phoenix_kit_projects/web/task_form_live.ex
@@ -11689,7 +11689,7 @@ msgstr "Wartet auf die Prüfung des Systems"
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
 msgid "The check is switched off: tick the condition by hand"
-msgstr "Die Prüfung ist ausgeschaltet: Haken Sie die Bedingung von Hand ab"
+msgstr "Die Prüfung ist ausgeschaltet: Hake die Bedingung von Hand ab"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
@@ -11744,12 +11744,12 @@ msgstr "Prüfungen"
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex
 #, elixir-autogen, elixir-format
 msgid "A check lets a condition of a task be ticked by the system. A check is off until you switch it on here."
-msgstr "Eine Prüfung lässt die Bedingung einer Aufgabe vom System abhaken. Eine Prüfung ist aus, bis Sie sie hier einschalten."
+msgstr "Eine Prüfung lässt die Bedingung einer Aufgabe vom System abhaken. Eine Prüfung ist aus, bis du sie hier einschaltest."
 
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex
 #, elixir-autogen, elixir-format
 msgid "Could not get the list of checks from: %{apps}. Try again in a moment."
-msgstr "Die Liste der Prüfungen von %{apps} konnte nicht abgerufen werden. Versuchen Sie es gleich noch einmal."
+msgstr "Die Liste der Prüfungen von %{apps} konnte nicht abgerufen werden. Versuche es gleich noch einmal."
 
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex
 #, elixir-autogen, elixir-format
@@ -11841,12 +11841,12 @@ msgstr "Nicht nötig"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "marked it as not needed"
-msgstr "als nicht nötig markiert"
+msgstr "hat sie als nicht nötig markiert"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "marked as not needed:"
-msgstr "als nicht nötig markiert:"
+msgstr "hat als nicht nötig markiert:"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #, elixir-autogen, elixir-format
@@ -11876,7 +11876,7 @@ msgstr "Zugewiesen an: %{names}"
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Nobody is told — nobody but you can be notified."
-msgstr "Niemand wird informiert — außer Ihnen kann niemand benachrichtigt werden."
+msgstr "Niemand wird informiert — außer dir kann niemand benachrichtigt werden."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
@@ -11916,7 +11916,7 @@ msgstr "Erledigt. Als Nächstes: %{steps}"
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "It is done already. Reopen it if that was a mistake."
-msgstr "Sie ist schon erledigt. Öffnen Sie sie wieder, falls das ein Versehen war."
+msgstr "Sie ist schon erledigt. Öffne sie wieder, falls das ein Versehen war."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
@@ -11970,3 +11970,48 @@ msgstr "Abhängig von: %{task}"
 #, elixir-autogen, elixir-format
 msgid "Remove the dependency on “%{task}”"
 msgstr "Abhängigkeit von „%{task}“ entfernen"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Each task's row also has its next step as a button."
+msgstr "Jede Aufgabenzeile hat dann auch ihren nächsten Schritt als Schaltfläche."
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr "Es wurde noch nichts gespeichert: Sieh das Formular durch und speichere noch einmal."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Bedingung „%{condition}“ nach oben"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Bedingung „%{condition}“ nach unten"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Bedingung „%{condition}“ entfernen"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (ohne Aufgaben)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Die ersten Schritte der Kopie warten, bis der Block gestartet wird."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Die Schritte der Kopie warten, bis jemand sie freigibt."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Dateien, Fristen und eigene Termine werden nicht kopiert."

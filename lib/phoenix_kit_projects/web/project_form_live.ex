@@ -3149,6 +3149,9 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
                       />
                       <span class="text-sm">
                         {translate_catalog_string(flag.label)}
+                        <span :if={flag.note} class="block text-xs opacity-50" data-flag-note={flag.key}>
+                          {translate_catalog_string(flag.note)}
+                        </span>
                         <span :if={flag.requires != []} class="block text-xs opacity-40">
                           {gettext("Needs: %{list}",
                             list:

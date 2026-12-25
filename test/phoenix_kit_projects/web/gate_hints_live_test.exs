@@ -59,14 +59,14 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       a = task!(ctx.project, "Measure", [c("start", "Keys"), c("start", "Plan")])
       {:ok, view, _} = show(ctx)
 
-      assert has_element?(view, "#board-start-#{a.uuid}[disabled]")
+      assert has_element?(view, "#board-start-#{a.uuid}[aria-disabled=true]")
       assert text(view, "#board-start-hint-#{a.uuid}") == "tick 2 conditions"
 
       tick_all!(a)
       {:ok, view, _} = show(ctx)
 
       assert has_element?(view, "#board-start-#{a.uuid}")
-      refute has_element?(view, "#board-start-#{a.uuid}[disabled]")
+      refute has_element?(view, "#board-start-#{a.uuid}[aria-disabled=true]")
       refute has_element?(view, "#board-start-hint-#{a.uuid}")
     end
 
@@ -84,7 +84,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       # A task not started has Start on the board; its Done is in the menu.
       assert has_element?(view, "#board-status-#{todo.uuid}-done[aria-disabled=true]")
       assert text(view, "#board-status-hint-#{todo.uuid}-done") == "tick 2 conditions"
-      assert has_element?(view, "#board-done-#{started.uuid}[disabled]")
+      assert has_element?(view, "#board-done-#{started.uuid}[aria-disabled=true]")
       assert text(view, "#board-done-hint-#{started.uuid}") == "tick 1 condition"
     end
 
@@ -93,8 +93,32 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       {:ok, view, _} = show(ctx)
 
       assert has_element?(view, "#board-start-#{a.uuid}")
-      refute has_element?(view, "#board-start-#{a.uuid}[disabled]")
+      refute has_element?(view, "#board-start-#{a.uuid}[aria-disabled=true]")
       refute has_element?(view, "[id*=hint]")
+    end
+  end
+
+  describe "a press on a step held back" do
+    # Not `disabled`: such a button takes no focus, so its reason is never read out.
+    test "the board's buttons are reached by the keys, and a press says why", ctx do
+      todo = task!(ctx.project, "Measure", [c("start", "Keys")])
+      started = task!(ctx.project, "Paint", [c("finish", "Paid")], "in_progress")
+      {:ok, view, _} = show(ctx)
+
+      for {button, row, status} <- [
+            {"#board-start-#{todo.uuid}", todo, "todo"},
+            {"#board-done-#{started.uuid}", started, "in_progress"}
+          ] do
+        assert has_element?(
+                 view,
+                 "#{button}[aria-disabled=true][aria-describedby]:not([disabled])"
+               )
+
+        assert view |> element(button) |> render_click() =~ "Tick the conditions first"
+        assert Projects.get_assignment(row.uuid).status == status
+      end
+
+      refute has_element?(view, "[id^='project-next-up-']")
     end
   end
 
@@ -137,13 +161,13 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
 
       {:ok, view, _} = show(ctx, project)
 
-      assert has_element?(view, "#board-start-#{second.uuid}[disabled]")
+      assert has_element?(view, "#board-start-#{second.uuid}[aria-disabled=true]")
       assert text(view, "#board-start-hint-#{second.uuid}") == "waiting for: Pour the base"
-      refute has_element?(view, "#board-start-#{first.uuid}[disabled]")
+      refute has_element?(view, "#board-start-#{first.uuid}[aria-disabled=true]")
 
       {:ok, _} = Projects.complete_assignment(Projects.get_assignment(first.uuid), nil)
       {:ok, view, _} = show(ctx, project)
-      refute has_element?(view, "#board-start-#{second.uuid}[disabled]")
+      refute has_element?(view, "#board-start-#{second.uuid}[aria-disabled=true]")
     end
 
     test "both: the conditions and what is waited for, in one line", ctx do
@@ -254,6 +278,62 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
 
       assert n.many_with - n.many_without == n.few_with - n.few_without, inspect(n)
     end
+
+    # What a reload of a page with `n` open sub-projects reads, by table.
+    defp reload_reads(ctx, flags, n) do
+      project = project!(flags)
+
+      links =
+        for i <- 1..n do
+          {:ok, %{assignment: link, child_project: child}} =
+            Projects.create_subproject(project.uuid, %{"name" => "Block #{i}"})
+
+          first = task!(child, "First #{i}", [c("start", "Keys")])
+          second = task!(child, "Second #{i}")
+          {:ok, _} = Projects.add_dependency(second.uuid, first.uuid)
+
+          # A block of the block, held too: its row says what it waits for.
+          {:ok, %{assignment: inner}} =
+            Projects.create_subproject(child.uuid, %{"name" => "Inner #{i}"})
+
+          {:ok, _} = Projects.add_dependency(inner.uuid, second.uuid)
+          link
+        end
+
+      {:ok, view, _} = show(ctx, project)
+
+      for l <- links,
+          not MapSet.member?(
+            :sys.get_state(view.pid).socket.assigns.expanded_subprojects,
+            l.uuid
+          ),
+          do: render_click(view, "toggle_subproject", %{"uuid" => l.uuid})
+
+      statements =
+        QueryCounter.statements(fn ->
+          send(view.pid, {:projects, :assignment_updated, %{project_uuid: project.uuid}})
+          render(view)
+        end)
+
+      # The page did reload its rows.
+      assert Enum.any?(statements, &String.contains?(&1, "phoenix_kit_project_assignments"))
+
+      for table <-
+            ~w(project_assignment_checks project_dependencies project_modules projects),
+          into: %{} do
+        {table, Enum.count(statements, &String.contains?(&1, ~s("phoenix_kit_#{table}")))}
+      end
+    end
+
+    test "open sub-projects do not each add reads of the conditions, the order or the switches",
+         ctx do
+      assert reload_reads(ctx, %{}, 1) == reload_reads(ctx, %{}, 4)
+    end
+
+    test "nor where the strict order acts", ctx do
+      flags = %{"strict_order" => true}
+      assert reload_reads(ctx, flags, 1) == reload_reads(ctx, flags, 4)
+    end
   end
 
   describe "the hint is the server's answer" do
@@ -339,6 +419,46 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
     end
   end
 
+  describe "several projects judged at once" do
+    test "a page and its open blocks read as each would alone", ctx do
+      for flags <- [%{}, %{"strict_order" => true}] do
+        project = project!(flags)
+        base = task!(project, "Base")
+
+        {:ok, %{assignment: link, child_project: child}} =
+          Projects.create_subproject(project.uuid, %{"name" => "Kid"})
+
+        {:ok, _} = Projects.add_dependency(link.uuid, base.uuid)
+        keyed = task!(child, "Keyed", [c("start", "Keys"), c("finish", "Paid")])
+        free = task!(child, "Free")
+        after_free = task!(child, "After free")
+        {:ok, _} = Projects.add_dependency(after_free.uuid, free.uuid)
+
+        # A parent held by its subtask's condition, and one waiting to be released.
+        parent = task!(child, "Parent")
+        below = task!(child, "Below", [c("finish", "Photo")])
+        {:ok, _} = Outline.move(Projects.get_assignment(below.uuid), parent.uuid, :last)
+        task!(child, "Idle", [], "waiting")
+
+        {:ok, view, _} = show(ctx, project)
+        assigns = fn -> :sys.get_state(view.pid).socket.assigns end
+
+        unless MapSet.member?(assigns.().expanded_subprojects, link.uuid),
+          do: render_click(view, "toggle_subproject", %{"uuid" => link.uuid})
+
+        # What the write would answer, asked project by project.
+        alone =
+          for p <- [project, child], into: %{} do
+            {p.uuid, GateHints.build(p, Projects.list_assignments(p.uuid), :unrestricted).rows}
+          end
+
+        assert assigns.().gate_hints.rows == Map.merge(alone[project.uuid], alone[child.uuid])
+        assert Map.has_key?(assigns.().gate_hints.rows, keyed.uuid)
+        assert Map.has_key?(assigns.().gate_hints.rows, parent.uuid)
+      end
+    end
+  end
+
   describe "judging one row" do
     test "only: gives the hints of that row alone", ctx do
       project = project!(%{"strict_order" => true})
@@ -381,7 +501,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
 
       assert text(view, "#board-start-hint-#{inner.uuid}") == "waiting for: Ancestor row"
       assert has_element?(view, "#board-start-#{inner.uuid}")
-      refute has_element?(view, "#board-start-#{inner.uuid}[disabled]")
+      refute has_element?(view, "#board-start-#{inner.uuid}[aria-disabled=true]")
       assert has_element?(view, "#board-status-#{inner.uuid}-in_progress")
       refute has_element?(view, "#board-status-#{inner.uuid}-in_progress[aria-disabled]")
 
@@ -437,7 +557,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       {view, session} = open_window!(ctx, inner, [ctx.child, ctx.parent])
 
       refute has_element?(view, "#view-step-refusal-#{inner.uuid}")
-      refute has_element?(view, "#view-status-#{inner.uuid}-in_progress[disabled]")
+      refute has_element?(view, "#view-status-#{inner.uuid}-in_progress[aria-disabled=true]")
 
       render_click(view, "step", %{"step" => "start_task"})
 
@@ -502,7 +622,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       {:ok, _} = Projects.add_dependency(inner.uuid, before_it.uuid)
       {:ok, view, _} = show(ctx, ctx.child)
 
-      assert has_element?(view, "#board-start-#{inner.uuid}[disabled]")
+      assert has_element?(view, "#board-start-#{inner.uuid}[aria-disabled=true]")
       assert text(view, "#board-start-hint-#{inner.uuid}") =~ "Before it"
       assert text(view, "#board-start-hint-#{inner.uuid}") =~ "Ancestor row"
     end
@@ -511,7 +631,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       inner = task!(ctx.child, "Inner", [c("start", "Keys")])
       {:ok, view, _} = show(ctx, ctx.child)
 
-      assert has_element?(view, "#board-start-#{inner.uuid}[disabled]")
+      assert has_element?(view, "#board-start-#{inner.uuid}[aria-disabled=true]")
       assert text(view, "#board-start-hint-#{inner.uuid}") =~ "tick 1 condition"
     end
   end
@@ -520,14 +640,14 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
     test "ticking the last condition turns the button on without a new mount", ctx do
       a = task!(ctx.project, "Measure", [c("start", "Keys")])
       {:ok, view, _} = show(ctx)
-      assert has_element?(view, "#board-start-#{a.uuid}[disabled]")
+      assert has_element?(view, "#board-start-#{a.uuid}[aria-disabled=true]")
 
       [keys] = Checks.list(a.uuid)
       {:ok, _} = Checks.tick(keys.uuid, assignment_uuid: a.uuid)
 
       # The tick tells the project's pages (`:assignment_updated`).
       _ = render(view)
-      refute has_element?(view, "#board-start-#{a.uuid}[disabled]")
+      refute has_element?(view, "#board-start-#{a.uuid}[aria-disabled=true]")
       refute has_element?(view, "#board-start-hint-#{a.uuid}")
     end
   end
@@ -601,12 +721,12 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
 
       {:ok, view, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
 
-      assert has_element?(view, "#view-status-#{a.uuid}-in_progress[disabled]")
+      assert has_element?(view, "#view-status-#{a.uuid}-in_progress[aria-disabled=true]")
       assert text(view, "#view-status-hint-#{a.uuid}-in_progress") == "tick 1 condition"
 
       tick_all!(a)
       {:ok, view, _} = live_isolated(ctx.conn, AssignmentViewLive, session: session)
-      refute has_element?(view, "#view-status-#{a.uuid}-in_progress[disabled]")
+      refute has_element?(view, "#view-status-#{a.uuid}-in_progress[aria-disabled=true]")
       refute has_element?(view, "#view-status-hint-#{a.uuid}-in_progress")
     end
 
@@ -646,7 +766,7 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
       end
 
       view = open.()
-      assert has_element?(view, "#view-status-#{a.uuid}-todo[disabled]")
+      assert has_element?(view, "#view-status-#{a.uuid}-todo[aria-disabled=true]")
       assert text(view, "#view-status-hint-#{a.uuid}-todo") == "waiting for: First"
 
       {:ok, _} = Projects.complete_assignment(Projects.get_assignment(first.uuid), nil)
@@ -655,10 +775,62 @@ defmodule PhoenixKitProjects.Web.GateHintsLiveTest do
         Projects.update_assignment_status(Projects.get_assignment(a.uuid), %{status: "waiting"})
 
       view = open.()
-      assert has_element?(view, "#view-status-#{a.uuid}-in_progress[disabled]")
+      assert has_element?(view, "#view-status-#{a.uuid}-in_progress[aria-disabled=true]")
       assert has_element?(view, "#view-status-#{a.uuid}-todo")
-      refute has_element?(view, "#view-status-#{a.uuid}-todo[disabled]")
+      refute has_element?(view, "#view-status-#{a.uuid}-todo[aria-disabled=true]")
       refute has_element?(view, "#view-status-hint-#{a.uuid}-todo")
+    end
+  end
+
+  describe "a press on a held step of the task window" do
+    test "is answered in the window, for each step", ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+      first = task!(ctx.project, "First")
+      a = task!(ctx.project, "Measure", [c("finish", "Paid")])
+      {:ok, _} = Projects.add_dependency(a.uuid, first.uuid)
+      idle!(a)
+
+      {:ok, user} =
+        Auth.register_user(%{
+          "email" => "hints-press-#{System.unique_integer([:positive])}@example.com",
+          "password" => "ValidPassword123!"
+        })
+
+      {:ok, _} = Members.add_member(ctx.project, user.uuid, role: "member")
+      topic = "hints-press-#{System.unique_integer([:positive])}"
+      PhoenixKitProjects.PubSub.subscribe(topic)
+
+      {:ok, view, _} =
+        live_isolated(ctx.conn, AssignmentViewLive,
+          session: %{
+            "project_id" => ctx.project.uuid,
+            "id" => a.uuid,
+            "current_user_uuid" => user.uuid,
+            "mode" => "emit",
+            "pubsub_topic" => topic,
+            "frame_ref" => 1,
+            "step_intents" => "1"
+          }
+        )
+
+      for status <- ~w(todo in_progress done) do
+        item = "#view-status-#{a.uuid}-#{status}"
+        assert has_element?(view, "#{item}[aria-disabled=true][aria-describedby]:not([disabled])")
+        view |> element(item) |> render_click()
+        assert text(view, "#view-step-refusal-#{a.uuid}") =~ "First"
+      end
+
+      refute_receive {:projects, :intent, _}, 100
+      assert Projects.get_assignment(a.uuid).status == "waiting"
+      # The one it has already: nothing to press.
+      refute has_element?(view, "#view-status-#{a.uuid}-waiting[phx-click]")
+    end
+
+    defp idle!(a) do
+      {:ok, a} =
+        Projects.update_assignment_status(Projects.get_assignment(a.uuid), %{status: "waiting"})
+
+      a
     end
   end
 

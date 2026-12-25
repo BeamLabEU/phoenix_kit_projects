@@ -110,6 +110,16 @@ defmodule PhoenixKitProjects.Web.ConditionsFlagTest do
                })
     end
 
+    test "its buttons name the condition", ctx do
+      a = task!(ctx.project, start!("Keys"))
+      {:ok, view, _} = edit(ctx, a)
+
+      for {button, label} <- [up: "up", down: "down", remove: "Remove"] do
+        element = "[id^=check-#{button}-][aria-label*='“Keys”']"
+        assert view |> element(element) |> render() =~ label
+      end
+    end
+
     test "lets one be removed", ctx do
       a = task!(ctx.project, start!("Keys"))
       {:ok, view, _} = edit(ctx, a)

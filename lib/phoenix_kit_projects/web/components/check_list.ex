@@ -484,7 +484,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
                 phx-value-to="up"
                 disabled={i == 0}
                 class="btn btn-ghost btn-square size-11 min-h-11"
-                aria-label={gettext("Move up")}
+                aria-label={row_label(:up, e)}
               >
                 <.icon name="hero-arrow-up" class="w-4 h-4" />
               </button>
@@ -496,7 +496,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
                 phx-value-to="down"
                 disabled={i == length(rows) - 1}
                 class="btn btn-ghost btn-square size-11 min-h-11"
-                aria-label={gettext("Move down")}
+                aria-label={row_label(:down, e)}
               >
                 <.icon name="hero-arrow-down" class="w-4 h-4" />
               </button>
@@ -506,7 +506,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
                 phx-click="check_remove"
                 phx-value-key={e.key}
                 class="btn btn-ghost btn-square size-11 min-h-11 hover:text-error"
-                aria-label={gettext("Remove")}
+                aria-label={row_label(:remove, e)}
               >
                 <.icon name="hero-x-mark" class="w-4 h-4" />
               </button>
@@ -666,5 +666,18 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
       />
     </label>
     """
+  end
+
+  # What a row's button is called for a screen reader: with several conditions
+  # the bare words are the same on every row. A row not filled in yet has none.
+  defp row_label(what, e) do
+    case {what, String.trim(Checks.shown_title(e) || "")} do
+      {:up, ""} -> gettext("Move up")
+      {:down, ""} -> gettext("Move down")
+      {:remove, ""} -> gettext("Remove")
+      {:up, name} -> gettext("Move the condition “%{condition}” up", condition: name)
+      {:down, name} -> gettext("Move the condition “%{condition}” down", condition: name)
+      {:remove, name} -> gettext("Remove the condition “%{condition}”", condition: name)
+    end
   end
 end
