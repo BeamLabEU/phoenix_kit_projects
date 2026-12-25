@@ -6060,6 +6060,14 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp order_reasons(%{uuid: uuid, project_uuid: project_uuid} = row),
     do: project_uuid |> Gate.order_refusals([row]) |> Map.get(uuid, [])
 
+  # The write judges the start of a step, not that of a block which follows its
+  # tasks (`Gate`): the page draws no such button.
+  defp held_block_reasons(%{child_project_uuid: child, status: status} = row)
+       when is_binary(child) and status in ["waiting", "todo"],
+       do: order_reasons(row)
+
+  defp held_block_reasons(_row), do: []
+
   # A release of a step the order holds is refused with what it waits for, as
   # its start is.
   defp release_held(socket, reasons),
@@ -6427,11 +6435,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   defp gated_handle_event("start_task", %{"uuid" => uuid}, socket) do
-    case scoped_assignment(socket, uuid) do
+    a = scoped_assignment(socket, uuid)
+
+    case a && held_block_reasons(a) do
       nil ->
         {:noreply, socket}
 
-      a ->
+      [_ | _] = reasons ->
+        release_held(socket, reasons)
+
+      [] ->
         new_pct = if a.progress_pct == 100, do: 0, else: a.progress_pct
 
         attrs = %{

@@ -65,6 +65,18 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
     assert Projects.get_assignment(ctx.two_link.uuid).status == "todo"
   end
 
+  test "a start sent for its row is refused with what it waits for", ctx do
+    lv = page(ctx)
+    html = render_click(lv, "start_task", %{"uuid" => ctx.two_link.uuid})
+    assert html =~ "One"
+    assert Projects.get_assignment(ctx.two_link.uuid).status == "todo"
+
+    # Its turn has come: as before.
+    finish!(ctx.x)
+    render_click(lv, "start_task", %{"uuid" => ctx.two_link.uuid})
+    assert Projects.get_assignment(ctx.two_link.uuid).status == "in_progress"
+  end
+
   test "a block inside it too", ctx do
     lv = page(ctx)
     render_click(lv, "toggle_subproject", %{"uuid" => ctx.two_link.uuid})
