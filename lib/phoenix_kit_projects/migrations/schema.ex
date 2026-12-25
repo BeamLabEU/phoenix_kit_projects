@@ -1411,8 +1411,9 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     """)
   end
 
-  # Down refuses while a row is skipped: without the mark it would read as
-  # work that was done (the same rule as V31's).
+  # Down refuses while a row is skipped (without the mark it would read as
+  # work that was done) or optional (nothing would say it may be left out):
+  # the same rule as V31's.
   defp down_v33(p) do
     t = "#{p}phoenix_kit_project_assignments"
 
@@ -1425,6 +1426,15 @@ defmodule PhoenixKitProjects.Migrations.Schema do
       ) THEN
         IF EXISTS (SELECT 1 FROM #{t} WHERE skipped) THEN
           RAISE EXCEPTION 'phoenix_kit_projects V33 down: some tasks are marked as not needed; reopen them first';
+        END IF;
+      END IF;
+
+      IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('#{t}') AND attname = 'optional' AND NOT attisdropped
+      ) THEN
+        IF EXISTS (SELECT 1 FROM #{t} WHERE optional) THEN
+          RAISE EXCEPTION 'phoenix_kit_projects V33 down: some tasks are optional; make them ordinary ones first';
         END IF;
       END IF;
     END $$;
@@ -1444,7 +1454,8 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # (microseconds: the clock of the database server). A library task's
   # defaults (`tasks.checks`, JSONB) need no column: an element may carry
   # `mode`, `check_key` and `params`, and one without `mode` is manual.
-  # Every constraint is dropped and added, so a replay is harmless.
+  # A constraint is added only where it is absent, so a replay neither checks
+  # the whole table again nor undoes what a later version widens.
   defp v32_system_checks(p) do
     t = "#{p}phoenix_kit_project_assignment_checks"
 
@@ -1458,15 +1469,39 @@ defmodule PhoenixKitProjects.Migrations.Schema do
       ADD COLUMN IF NOT EXISTS system_asked_at TIMESTAMPTZ
     """)
 
+    # V31's `checked_check` does not know the system's tick. It is told by
+    # what it says, not by its name: the wide one bears the same.
+    execute("""
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = '#{t}'::regclass
+          AND conname = 'phoenix_kit_project_assignment_checks_checked_check'
+          AND pg_get_constraintdef(oid) NOT LIKE '%checked_by_system%'
+      ) THEN
+        ALTER TABLE #{t} DROP CONSTRAINT phoenix_kit_project_assignment_checks_checked_check;
+      END IF;
+    END $$;
+    """)
+
     for {name, definition} <- v32_constraints() do
-      execute("ALTER TABLE #{t} DROP CONSTRAINT IF EXISTS #{name}")
-      execute("ALTER TABLE #{t} ADD CONSTRAINT #{name} CHECK (#{definition})")
+      execute("""
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = '#{t}'::regclass AND conname = '#{name}'
+        ) THEN
+          ALTER TABLE #{t} ADD CONSTRAINT #{name} CHECK (#{definition});
+        END IF;
+      END $$;
+      """)
     end
   end
 
   # `checked_check` is the V31 one widened by the new tick column; the rest
-  # are new. Dropped and added in this order by `up`, and in the reverse by
-  # `down_v32`.
+  # are new. Added in this order by `up`, dropped in the reverse by `down_v32`.
   defp v32_constraints do
     [
       {"phoenix_kit_project_assignment_checks_mode_check",
