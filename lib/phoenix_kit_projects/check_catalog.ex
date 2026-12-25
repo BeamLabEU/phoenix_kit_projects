@@ -25,8 +25,8 @@ defmodule PhoenixKitProjects.CheckCatalog do
   keep the title's `%{param}` holes, else the check is shown as declared.
 
   The catalog is memoized in `:persistent_term`; `Extensions.Registry.refresh/0`
-  rebuilds it. While a provider raises it is **degraded**: not remembered, and
-  a key it lacks is `:unavailable`, not `:undeclared`. A check is off until the
+  rebuilds it. While a provider raises it is **degraded**: remembered for 5 s
+  only, and a key it lacks is `:unavailable`, not `:undeclared`. A check is off until the
   site switches it on (`set_enabled/2`). `state/1` says where one stands.
   """
 
@@ -38,6 +38,11 @@ defmodule PhoenixKitProjects.CheckCatalog do
   alias PhoenixKitProjects.Schemas.AssignmentCheck
 
   @pt_key {__MODULE__, :catalog}
+  # `{catalog, built_at}` of a degraded one. The catalog is asked for every
+  # condition drawn: without the pause each of them would call every provider
+  # and log its failure again.
+  @degraded_key {__MODULE__, :degraded}
+  @degraded_pause :timer.seconds(5)
   @provider_callback :phoenix_kit_project_checks
   @setting_prefix "projects_check_enabled:"
   @types [:integer]
@@ -66,25 +71,32 @@ defmodule PhoenixKitProjects.CheckCatalog do
 
   # ── The catalog ─────────────────────────────────────────────────────
 
-  @doc "The catalog: memoized when healthy, built anew while a provider fails."
+  @doc "The catalog: memoized when healthy, built anew every 5 s while a provider fails."
   @spec catalog() :: catalog()
-  def catalog do
-    case :persistent_term.get(@pt_key, :miss) do
-      :miss -> refresh()
-      catalog -> catalog
-    end
-  end
+  def catalog, do: kept() || refresh()
 
-  @doc "Rebuild the catalog from every provider; a degraded one is not kept."
+  @doc "Rebuild the catalog from every provider now; a degraded one is kept for a moment only."
   @spec refresh() :: catalog()
   def refresh do
     catalog = build()
 
-    if catalog.degraded?,
-      do: :persistent_term.erase(@pt_key),
-      else: :persistent_term.put(@pt_key, catalog)
+    if catalog.degraded? do
+      :persistent_term.erase(@pt_key)
+      :persistent_term.put(@degraded_key, {catalog, System.monotonic_time(:millisecond)})
+    else
+      :persistent_term.put(@pt_key, catalog)
+      :persistent_term.erase(@degraded_key)
+    end
 
     catalog
+  end
+
+  defp kept, do: :persistent_term.get(@pt_key, nil) || kept_degraded()
+
+  defp kept_degraded do
+    with {catalog, built_at} <- :persistent_term.get(@degraded_key, nil) do
+      if System.monotonic_time(:millisecond) - built_at < @degraded_pause, do: catalog
+    end
   end
 
   @doc """
@@ -94,12 +106,7 @@ defmodule PhoenixKitProjects.CheckCatalog do
   """
   @spec declared?() :: boolean()
   def declared? do
-    catalog =
-      case :persistent_term.get(@pt_key, :miss) do
-        :miss -> build()
-        catalog -> catalog
-      end
-
+    catalog = kept() || build()
     catalog.checks != %{} or catalog.degraded?
   rescue
     _ -> true

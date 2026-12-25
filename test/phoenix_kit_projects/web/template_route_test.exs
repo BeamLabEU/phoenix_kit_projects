@@ -50,7 +50,7 @@ defmodule PhoenixKitProjects.Web.TemplateRouteTest do
         "start_mode" => "immediate"
       })
 
-    Projects.get_project(project.uuid)
+    under_way!(project)
   end
 
   defp tree(project) do

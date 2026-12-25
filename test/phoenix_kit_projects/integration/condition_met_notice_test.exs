@@ -146,9 +146,15 @@ defmodule PhoenixKitProjects.Integration.ConditionMetNoticeTest do
       told(ctx)
     end
 
+    # The system leaves it alone, so there is nothing to tell either.
     test "archived", ctx do
       {:ok, project} = Projects.archive_project(ctx.project)
-      assert told_in(ctx, project) == []
+      a = step!(%{ctx | project: project}, "Buy boards", [paid()])
+      answer(a, no())
+      answer(a, yes())
+
+      assert [%{checked_at: nil, system_hint: nil}] = Checks.list(a.uuid)
+      assert told(ctx) == []
     end
 
     test "not started", ctx do

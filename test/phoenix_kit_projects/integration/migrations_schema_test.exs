@@ -805,5 +805,18 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
 
       assert step_columns() == @columns
     end
+
+    test "down refuses while a row is optional, though nothing is skipped" do
+      TestRepo.query!(
+        "UPDATE phoenix_kit_project_assignments SET optional = true WHERE uuid = $1",
+        [Ecto.UUID.dump!(task_row().uuid)]
+      )
+
+      assert_raise Postgrex.Error, ~r/V33 down: some tasks are optional/, fn ->
+        run33!(DownV33)
+      end
+
+      assert step_columns() == @columns
+    end
   end
 end

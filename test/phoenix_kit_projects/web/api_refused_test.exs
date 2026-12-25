@@ -11,8 +11,9 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
   import Ecto.Query, only: [from: 2]
 
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.{ApiKeys, Checks, Features, Projects}
-  alias PhoenixKitProjects.Test.Repo
+  alias PhoenixKitProjects.{ApiKeys, Checks, Features, Outline, Projects, TaskConversion}
+  alias PhoenixKitProjects.Schemas.ApiIdempotency
+  alias PhoenixKitProjects.Test.{FakeCheckProvider, Repo}
 
   @base "/api/projects/v1"
 
@@ -60,6 +61,26 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
   defp failed_entries(uuid),
     do: Enum.filter(list_activities(), &(&1.resource_uuid == uuid and &1.mode == "failed"))
 
+  test "a task that went to another project while it was being closed: 409 conflict", ctx do
+    paid = %{"phase" => "finish", "mode" => "system", "check_key" => "host.paid"}
+    parent = task!(ctx.project, "Fit")
+    a = task!(ctx.project, "Cut", [])
+    {:ok, _} = Outline.move(a, parent.uuid, :last)
+
+    # The application is asked between the read and the write.
+    FakeCheckProvider.install(fn questions ->
+      {:ok, _} = TaskConversion.to_subproject(Projects.get_assignment(parent.uuid))
+      FakeCheckProvider.yes(questions)
+    end)
+
+    {:ok, _} = Checks.replace(a, [Map.put(paid, "title", "Paid")], system_rights?: true)
+
+    body = ctx.conn |> post_to(ctx.token, "/tasks/#{a.uuid}/complete") |> json_response(409)
+    assert %{"error" => %{"code" => "conflict"}} = body
+    assert %{status: "todo", project_uuid: moved_to} = Projects.get_assignment(a.uuid)
+    assert moved_to != ctx.project.uuid
+  end
+
   test "start: 409 refused with the conditions as data, then 200 once they are ticked", ctx do
     a = task!(ctx.project, "Measure", [%{"phase" => "start", "title" => "Keys"}])
 
@@ -78,6 +99,24 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
 
     assert %{"task" => %{"status" => "in_progress"}} =
              ctx.conn |> post_to(ctx.token, "/tasks/#{a.uuid}/start") |> json_response(200)
+  end
+
+  test "a refusal is not kept under an Idempotency-Key; the answer that follows is", ctx do
+    a = task!(ctx.project, "Measure", [%{"phase" => "start", "title" => "Keys"}])
+    conn = put_req_header(ctx.conn, "idempotency-key", "start-#{a.uuid}")
+
+    assert conn |> post_to(ctx.token, "/tasks/#{a.uuid}/start") |> json_response(409)
+    assert Repo.aggregate(ApiIdempotency, :count) == 0
+
+    for c <- Checks.list(a.uuid), do: {:ok, _} = Checks.tick(c.uuid, assignment_uuid: a.uuid)
+
+    started = post_to(conn, ctx.token, "/tasks/#{a.uuid}/start")
+    assert %{"task" => %{"status" => "in_progress"}} = json_response(started, 200)
+    assert get_resp_header(started, "idempotent-replayed") == []
+
+    again = post_to(conn, ctx.token, "/tasks/#{a.uuid}/start")
+    assert %{"task" => %{"status" => "in_progress"}} = json_response(again, 200)
+    assert get_resp_header(again, "idempotent-replayed") == ["true"]
   end
 
   test "complete: both kinds are named, and a jump from todo is judged", ctx do

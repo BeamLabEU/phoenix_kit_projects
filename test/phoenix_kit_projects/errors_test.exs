@@ -28,6 +28,11 @@ defmodule PhoenixKitProjects.ErrorsTest do
                "Task not found — it may have been deleted."
     end
 
+    test ":stale" do
+      assert Errors.message(:stale) ==
+               "The task has changed since this page was opened. Reload it and try again."
+    end
+
     test "unknown atom falls back to the generic message" do
       assert Errors.message(:never_mapped_atom) ==
                "Something went wrong. Please try again."

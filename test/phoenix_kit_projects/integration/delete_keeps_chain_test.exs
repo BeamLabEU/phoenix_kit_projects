@@ -1,8 +1,8 @@
 defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
   @moduledoc """
   Deleting a task where the strict order acts keeps the chain: what waited on
-  it waits on what it waited on, and whose turn has come goes on. Where the
-  strict order is off a delete changes nothing around it.
+  it waits on what it waited on. Where the strict order is off nothing is
+  re-wired. Whose turn has come goes on either way, where the turn passes.
   """
 
   use PhoenixKitProjects.DataCase, async: false
@@ -24,7 +24,7 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
         "turn_passing" => Map.get(context, :passing, true)
       })
 
-    %{project: project}
+    %{project: under_way!(project)}
   end
 
   defp step!(project, title, status \\ "waiting")
@@ -76,7 +76,20 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
   end
 
   @tag strict: false
-  test "with the strict order off nothing is re-wired or released", %{project: p} do
+  test "with the strict order off nothing is re-wired, and the turn passes", %{project: p} do
+    a = step!(p, "a", "todo")
+    b = p |> step!("b", "todo") |> after!(a)
+    c = p |> step!("c") |> after!(b)
+
+    delete!(b)
+
+    assert waits_on(c) == []
+    assert status(c) == "todo"
+  end
+
+  @tag strict: false
+  @tag passing: false
+  test "with both off a delete changes nothing around it", %{project: p} do
     a = step!(p, "a", "done")
     b = p |> step!("b", "todo") |> after!(a)
     c = p |> step!("c") |> after!(b)
@@ -241,8 +254,8 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
       hold!(p, b)
 
       assert PhoenixKitProjects.Order.load(p.uuid).projects[p.uuid].deps[c.uuid] == [b.uuid]
-      assert PhoenixKitProjects.Handoffs.due?(Projects.get_assignment(c.uuid))
-      assert status(c) == "waiting"
+      # So nothing stands before it any more.
+      assert status(c) == "todo"
     end
 
     test "blocks the same before and after it is deleted for good", %{project: p} do
@@ -366,6 +379,43 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
 
       assert waits_of_c(copy.uuid) == ["a"]
       assert waits_of_c(block_of(copy.uuid)) == ["a"]
+    end
+
+    # A template with no order of its own, and a block in it like it.
+    defp plain_template_with_block do
+      template = fixture_template()
+      held_chain!(template)
+      {block, _link} = subproject!(template, "Block")
+      held_chain!(block)
+      template
+    end
+
+    test "keeps the chain when the order is the target's", %{project: strict} do
+      {:ok, %{child_project: copy}} =
+        Projects.insert_template_copy(strict.uuid, plain_template_with_block().uuid)
+
+      assert waits_of_c(copy.uuid) == ["a"]
+      assert waits_of_c(block_of(copy.uuid)) == ["a"]
+    end
+
+    test "keeps the chain when the order is above the target", %{project: strict} do
+      {inner, _link} = subproject!(strict, "Inner")
+
+      {:ok, %{child_project: copy}} =
+        Projects.insert_template_copy(inner.uuid, plain_template_with_block().uuid)
+
+      assert waits_of_c(block_of(copy.uuid)) == ["a"]
+    end
+
+    test "keeps the chain when the order is chosen for the new project" do
+      {:ok, project} =
+        Projects.create_project_from_template(plain_template_with_block().uuid, %{
+          "name" => "From it",
+          "settings" => %{"features" => %{"strict_order" => true}}
+        })
+
+      assert waits_of_c(project.uuid) == ["a"]
+      assert waits_of_c(block_of(project.uuid)) == ["a"]
     end
 
     test "is copied as before where the strict order is off" do

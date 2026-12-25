@@ -99,7 +99,7 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
 
   test "the first steps and the blocks whose turn it is open; nobody is told", ctx do
     route = route(ctx)
-    passing!(route.root)
+    passing_flag!(route.root)
     before = notices()
 
     {:ok, _} = Projects.start_project(route.root)
@@ -110,7 +110,7 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
 
   test "a second start, and a second call, release nothing more", ctx do
     route = route(ctx)
-    passing!(route.root)
+    passing_flag!(route.root)
     {:ok, started} = Projects.start_project(route.root)
     {:ok, _} = Projects.complete_assignment(Projects.get_assignment(route.rows.a.uuid), nil)
     once = releases()
@@ -123,7 +123,7 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
 
   test "a step somebody put back is left", ctx do
     route = route(ctx)
-    passing!(route.root)
+    passing_flag!(route.root)
 
     PhoenixKitProjects.Activity.log("projects.assignment_made_idle",
       resource_type: "assignment",
@@ -140,7 +140,7 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
 
   test "silent inside with_overrides and a page's holding too", ctx do
     route = route(ctx)
-    passing!(route.root)
+    passing_flag!(route.root)
     before = notices()
     overrides = %{route.rows.a.uuid => %{only: [ctx.person.user_uuid], note: "Go"}}
 
@@ -165,7 +165,7 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
 
   test "a block whose turn it is not is left alone", ctx do
     route = route(ctx)
-    passing!(route.root)
+    passing_flag!(route.root)
     {:ok, _} = Projects.start_project(route.root)
     two = Projects.get_project(Projects.get_assignment(route.rows.two.uuid).child_project_uuid)
 

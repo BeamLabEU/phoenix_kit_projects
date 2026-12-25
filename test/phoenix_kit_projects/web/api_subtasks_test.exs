@@ -122,6 +122,29 @@ defmodule PhoenixKitProjects.Web.ApiSubtasksTest do
     assert top["depth"] == 0
   end
 
+  test "a task is not moved under one that waits for it where the order is strict", %{
+    conn: conn,
+    token: token
+  } do
+    c = api(conn, token)
+    [p, t, s] = for title <- ~w(P T S), do: create(c, %{"title" => title})
+    project = Projects.get_project!(Repo.get!(Assignment, p["uuid"]).project_uuid)
+    {:ok, _} = PhoenixKitProjects.Features.set_flags(project, %{"strict_order" => true})
+    {:ok, _} = Projects.add_dependency(p["uuid"], t["uuid"])
+    {:ok, _} = Projects.add_dependency(t["uuid"], s["uuid"])
+
+    for move <- [
+          &post_json(&1, "#{@base}/tasks/#{s["uuid"]}/move", %{"parent" => p["ref"]}),
+          &patch_json(&1, "#{@base}/tasks/#{s["uuid"]}", %{"parent" => p["ref"]})
+        ] do
+      assert %{"error" => %{"code" => "cycle", "message" => message}} =
+               c |> move.() |> json_response(409)
+
+      assert message =~ "wait on itself"
+      assert Repo.get!(Assignment, s["uuid"]).parent_uuid == nil
+    end
+  end
+
   test "move places a task exactly: after a sibling, first, or last", %{conn: conn, token: token} do
     c = api(conn, token)
     p = create(c, %{"title" => "P"})

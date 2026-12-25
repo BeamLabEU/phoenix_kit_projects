@@ -8,15 +8,21 @@ defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
 
   use PhoenixKitProjects.DataCase, async: false
 
-  alias PhoenixKitProjects.{Checks, Outline, Projects, TaskConversion}
+  alias PhoenixKitProjects.{Checks, Features, Outline, Projects, TaskConversion}
   alias PhoenixKitProjects.Schemas.{Assignment, AssignmentCheck, Task}
 
   setup do
     project = fixture_project()
     {:ok, _} = Projects.start_project(project)
-    # Every copy here is made with adding switched off.
-    refute PhoenixKitProjects.Features.on?(project, "conditions")
+    # Every copy of a row is made with adding switched off; what a project
+    # takes from the library asks for the switch (`adds_conditions/1`).
+    refute Features.on?(project, "conditions")
     %{project: project}
+  end
+
+  defp adds_conditions(%{project: project}) do
+    {:ok, _} = Features.set_flags(project, %{"conditions" => true})
+    :ok
   end
 
   defp c(phase, title), do: %{"phase" => phase, "title" => title}
@@ -158,7 +164,58 @@ defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
     end
   end
 
+  describe "a library task in a project that adds no conditions" do
+    test "leaves them in the library: one task, the root of several, the ones pulled in", %{
+      project: p
+    } do
+      pre = library_task([c("start", "Pre")])
+      root = library_task([c("start", "Root default")])
+      {:ok, _} = Projects.add_task_dependency(root.uuid, pre.uuid)
+
+      {:ok, one} =
+        Projects.create_assignment_from_template(root.uuid, %{"project_uuid" => p.uuid})
+
+      assert titles(one.uuid) == []
+
+      assert {:ok, %{root: r, extras: [extra]}} =
+               Projects.create_assignments_with_closure(root.uuid, p.uuid, %{"status" => "todo"})
+
+      assert titles(r.uuid) == []
+      assert titles(extra.uuid) == []
+
+      # Nothing holds it, then.
+      assert {:ok, %{status: "done"}} =
+               Projects.update_assignment_status(one, %{status: "done"})
+    end
+
+    test "a switch on above it acts here too", %{project: p} do
+      {:ok, _} = Features.set_flags(p, %{"conditions" => true})
+      {:ok, %{child_project: child}} = Projects.create_subproject(p.uuid, %{"name" => "Child"})
+      task = library_task([c("start", "Measured")])
+
+      {:ok, a} =
+        Projects.create_assignment_from_template(task.uuid, %{"project_uuid" => child.uuid})
+
+      assert titles(a.uuid) == [{"start", "Measured"}]
+    end
+  end
+
+  test "a row that links a sub-project is not made with conditions", %{project: p} do
+    child = fixture_project()
+    attrs = %{"project_uuid" => p.uuid, "child_project_uuid" => child.uuid}
+
+    assert {:error, %Ecto.Changeset{} = cs} =
+             Projects.create_assignment(attrs, checks: [c("start", "Measured")])
+
+    assert %{checks: ["A sub-project has no conditions of its own."]} = errors_on(cs)
+    assert Projects.list_assignments(p.uuid) == []
+
+    assert {:ok, _} = Projects.create_assignment(attrs, checks: [])
+  end
+
   describe "create_assignment_from_template/3" do
+    setup :adds_conditions
+
     test "takes the library task's conditions", %{project: p} do
       task = library_task([c("start", "Measured"), c("finish", "Paid")])
 
@@ -191,6 +248,8 @@ defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
   end
 
   describe "create_assignments_with_closure/4" do
+    setup :adds_conditions
+
     setup do
       pre = library_task([c("start", "Pre")])
       root = library_task([c("start", "Root default")])
@@ -573,6 +632,8 @@ defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
   end
 
   describe "nil is \"not sent\"" do
+    setup :adds_conditions
+
     test "create_assignment_from_template takes the library's conditions for checks: nil", %{
       project: p
     } do

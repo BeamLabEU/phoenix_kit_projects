@@ -23,6 +23,15 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
     :ok
   end
 
+  # How many times the provider was asked what it declares since the last time.
+  defp flush_built(n \\ 0) do
+    receive do
+      :provider_asked_what_it_declares -> flush_built(n + 1)
+    after
+      0 -> n
+    end
+  end
+
   defp with_providers(list) do
     Application.put_env(:phoenix_kit_projects, :extension_providers, list)
 
@@ -78,7 +87,7 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
     assert %{key: "host.second"} = CheckCatalog.get("host.second")
   end
 
-  test "a provider that raises: the catalog is degraded, not remembered, a missing key is unavailable" do
+  test "a provider that raises: the catalog is degraded, a missing key is unavailable, and it heals" do
     FakeCheckProvider.set_degraded(true)
 
     capture_log(fn ->
@@ -88,8 +97,9 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
       assert CheckCatalog.describe("host.paid") == :error
     end)
 
-    # Not remembered: the next call asks again, and heals.
+    # Kept for a moment only: the next call after it asks again, and heals.
     FakeCheckProvider.set_degraded(false)
+    FakeCheckProvider.end_pause()
     refute CheckCatalog.degraded?()
     assert CheckCatalog.state("host.paid") == :disabled
     assert CheckCatalog.state("host.other") == :undeclared
@@ -107,6 +117,37 @@ defmodule PhoenixKitProjects.CheckCatalogTest do
   end
 
   describe "a degraded catalog" do
+    test "is not built again for every condition drawn, only after a pause" do
+      FakeCheckProvider.set_degraded(true)
+
+      log =
+        capture_log(fn ->
+          CheckCatalog.refresh()
+          flush_built()
+
+          for _ <- 1..5, do: assert(CheckCatalog.state("host.paid") == :unavailable)
+          assert CheckCatalog.declared?()
+          assert flush_built() == 0
+
+          FakeCheckProvider.end_pause()
+          assert CheckCatalog.state("host.paid") == :unavailable
+          assert flush_built() == 1
+        end)
+
+      assert length(String.split(log, "raised")) == 3
+    end
+
+    test "is built anew at once when it is asked to be" do
+      capture_log(fn ->
+        FakeCheckProvider.set_degraded(true)
+        assert CheckCatalog.refresh().degraded?
+        FakeCheckProvider.set_degraded(false)
+        refute CheckCatalog.refresh().degraded?
+      end)
+
+      assert CheckCatalog.state("host.paid") == :disabled
+    end
+
     test "a check can be switched off whatever the catalog says, and on only if it holds it" do
       FakeCheckProvider.set_degraded(true)
 

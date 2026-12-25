@@ -134,6 +134,15 @@ defmodule PhoenixKitProjects.Notices do
     end)
   end
 
+  @doc "Whether a notice about a task of the project would reach the user: they may open it."
+  @spec reaches?(binary(), binary()) :: boolean()
+  def reaches?(user_uuid, project_uuid) do
+    case Projects.get_project(project_uuid) do
+      %Project{} = project -> may_view?(user_uuid, project)
+      _ -> false
+    end
+  end
+
   # The words someone wrote with the act — the "Can be started" / Done
   # dialog's comment (`"note"`), the reopen reason (`"reason"`), a comment
   # that mentions the reader (`:quote`) — go in core's quote block, shown

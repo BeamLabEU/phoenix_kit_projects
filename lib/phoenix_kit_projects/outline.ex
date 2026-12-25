@@ -31,6 +31,7 @@ defmodule PhoenixKitProjects.Outline do
   alias PhoenixKit.RepoHelper
   alias PhoenixKitProjects.AssigneeSet
   alias PhoenixKitProjects.Gate
+  alias PhoenixKitProjects.Handoffs
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
 
@@ -696,7 +697,7 @@ defmodule PhoenixKitProjects.Outline do
   defp announce_and_hand_off(changes) do
     changes
     |> Enum.map(&announce_status_change/1)
-    |> PhoenixKitProjects.Handoffs.statuses_changed(:auto)
+    |> Handoffs.statuses_changed(:auto)
   end
 
   # Inside another lock's transaction (`outer` is its buffer) nothing has
@@ -722,13 +723,17 @@ defmodule PhoenixKitProjects.Outline do
   under that parent; `:last`: after its last sibling).
 
   `{:error, :not_found}` for a parent or sibling that is not an accepted
-  row of the same project, `{:error, :cycle}` for a place under itself.
+  row of the same project, `{:error, :cycle}` for a place under itself,
+  `{:error, :dependency_cycle}` where the strict order acts and the task would
+  come to wait on itself through its new parents (`Order.circle_by_move?/3`).
   Broadcasts `:assignment_reordered` — unless `broadcast: false`, for a
   caller running the move inside its own transaction, who broadcasts once
-  that has committed.
+  that has committed. Whose turn has come by leaving a parent that waits
+  goes on (`Handoffs.let_go/2`).
   """
   @spec move(Assignment.t(), binary() | nil, binary() | nil | :last, keyword()) ::
-          {:ok, Assignment.t()} | {:error, :not_found | :cycle | :subproject | term()}
+          {:ok, Assignment.t()}
+          | {:error, :not_found | :cycle | :subproject | :dependency_cycle | term()}
   def move(%Assignment{} = a, parent_uuid, after_uuid \\ :last, opts \\ []) do
     result =
       with_project_lock(a.project_uuid, fn _project ->
@@ -736,24 +741,27 @@ defmodule PhoenixKitProjects.Outline do
         by_uuid = Map.new(rows, &{&1.uuid, &1})
         branch = [a.uuid | rows |> descendants(a.uuid) |> Enum.map(& &1.uuid)]
 
-        case move_error(by_uuid, branch, a.uuid, parent_uuid, after_uuid) do
+        case move_error(by_uuid, branch, a.uuid, parent_uuid, after_uuid) ||
+               circle_error(a.project_uuid, by_uuid[a.uuid], parent_uuid) do
           nil ->
+            held = held_before_move(a.project_uuid, by_uuid[a.uuid], parent_uuid)
             place_branch(a, rows, by_uuid, branch, parent_uuid, after_uuid)
             settle_tree(a.project_uuid)
-            repo().get!(Assignment, a.uuid)
+            {repo().get!(Assignment, a.uuid), held}
 
           error ->
             repo().rollback(error)
         end
       end)
 
-    with {:ok, moved} <- result do
+    with {:ok, {moved, held}} <- result do
       if Keyword.get(opts, :broadcast, true) do
         ProjectsPubSub.broadcast_assignment(:assignment_reordered, %{
           project_uuid: moved.project_uuid
         })
       end
 
+      Handoffs.let_go(moved.project_uuid, held)
       {:ok, moved}
     end
   end
@@ -778,6 +786,17 @@ defmodule PhoenixKitProjects.Outline do
       true ->
         nil
     end
+  end
+
+  # A place among the same siblings changes nothing a row waits on.
+  defp held_before_move(_project_uuid, %{parent_uuid: same}, same), do: []
+  defp held_before_move(project_uuid, _row, _parent_uuid), do: Handoffs.held_up(project_uuid)
+
+  defp circle_error(_project_uuid, %{parent_uuid: same}, same), do: nil
+
+  defp circle_error(project_uuid, %{uuid: uuid}, parent_uuid) do
+    if PhoenixKitProjects.Order.circle_by_move?(project_uuid, uuid, parent_uuid),
+      do: :dependency_cycle
   end
 
   defp sibling_of?(by_uuid, branch, uuid, parent_uuid) do
@@ -872,6 +891,8 @@ defmodule PhoenixKitProjects.Outline do
 
   def sync(project_uuid, lines, known, opts) when is_binary(project_uuid) and is_list(lines) do
     known = Map.new(known, &{&1, true})
+    # A line taken out or out from under another may let what waited go on.
+    held = Handoffs.held_up(project_uuid)
     result = with_project_lock(project_uuid, &do_sync(&1, lines, known, opts))
 
     with {:ok, summary} <- result do
@@ -880,25 +901,8 @@ defmodule PhoenixKitProjects.Outline do
       end)
 
       ProjectsPubSub.broadcast_assignment(:assignment_reordered, %{project_uuid: project_uuid})
-      go_on_past(project_uuid, summary.held)
+      Handoffs.let_go(project_uuid, held)
       {:ok, Map.delete(summary, :renamed_tasks)}
-    end
-  end
-
-  # A held row is read through where the strict order acts (`Order.waits/2`):
-  # what waited on it goes on if its turn has come, as after a delete.
-  defp go_on_past(_project_uuid, []), do: :ok
-
-  defp go_on_past(project_uuid, held) do
-    if PhoenixKitProjects.Order.enabled?(project_uuid) do
-      waiting =
-        from(d in PhoenixKitProjects.Schemas.Dependency,
-          where: d.depends_on_uuid in ^held,
-          select: d.assignment_uuid
-        )
-        |> repo().all()
-
-      PhoenixKitProjects.Handoffs.predecessor_deleted(project_uuid, waiting)
     end
   end
 
@@ -1210,7 +1214,8 @@ defmodule PhoenixKitProjects.Outline do
   Whether taking this task out of the list should hold it instead of
   deleting it: it carries something a stray keystroke must not destroy —
   logged hours or AI usage, a discussion or notes, a description, an owner,
-  dates, an estimate, a dependency, or work already begun by someone.
+  dates, an estimate, a dependency, a condition (with who ticked it), or work
+  already begun by someone.
   `carrying` is `carrying/1` for a set that includes the row.
   """
   @spec protected?(Assignment.t(), %{optional(binary()) => true}) :: boolean()
@@ -1244,8 +1249,10 @@ defmodule PhoenixKitProjects.Outline do
 
   @doc """
   Among `uuids`: the tasks with logged entries, comments, notes,
-  dependencies or files of their own (V27 — deleting the task would take
-  the links to its files with it, leaving the files nowhere).
+  dependencies, files (V27 — deleting the task would take the links to its
+  files with it, leaving the files nowhere) or conditions of their own (V31 —
+  they go with the task, and who ticked them and when; to remove one the
+  system answers is a right of its own, which taking a line out does not ask).
   """
   @spec carrying([binary()]) :: %{optional(binary()) => true}
   def carrying([]), do: %{}
@@ -1275,9 +1282,17 @@ defmodule PhoenixKitProjects.Outline do
       )
       |> repo().all()
 
+    conditions =
+      from(c in PhoenixKitProjects.Schemas.AssignmentCheck,
+        where: c.assignment_uuid in ^uuids,
+        distinct: true,
+        select: c.assignment_uuid
+      )
+      |> repo().all()
+
     asked = Map.new(uuids, &{&1, true})
 
-    for uuid <- logged ++ comments ++ notes ++ deps ++ files,
+    for uuid <- logged ++ comments ++ notes ++ deps ++ files ++ conditions,
         Map.has_key?(asked, uuid),
         into: %{},
         do: {uuid, true}

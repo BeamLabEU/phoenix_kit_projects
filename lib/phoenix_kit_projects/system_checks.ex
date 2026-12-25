@@ -21,8 +21,8 @@ defmodule PhoenixKitProjects.SystemChecks do
       not durable: the next page or door heals a lost one.
 
   Asked: conditions that are not manual, of a switched-on check, on an open
-  task row outside templates; for `system_or_manual` not where a person's tick
-  stands.
+  task row outside templates and archived projects (read-only for the system
+  too); for `system_or_manual` not where a person's tick stands.
   """
 
   require Logger
@@ -94,8 +94,8 @@ defmodule PhoenixKitProjects.SystemChecks do
       join: p in Project,
       on: p.uuid == a.project_uuid,
       where:
-        a.project_uuid in ^project_uuids and not p.is_template and is_nil(a.child_project_uuid) and
-          c.mode != "manual" and c.check_key in ^keys and
+        a.project_uuid in ^project_uuids and not p.is_template and is_nil(p.archived_at) and
+          is_nil(a.child_project_uuid) and c.mode != "manual" and c.check_key in ^keys and
           (c.mode == "system" or is_nil(c.checked_at) or c.checked_by_system),
       select: {c.uuid, a}
     )
@@ -115,21 +115,24 @@ defmodule PhoenixKitProjects.SystemChecks do
     Enum.reject(pairs, fn {_uuid, row} -> MapSet.member?(closed, row.uuid) end)
   end
 
-  # One `UPDATE`, no lock: the condition is taken for this question. With a
-  # `max_age`, only a condition not taken lately. What it returns is what is
-  # asked, and what the answer is judged against.
+  # The conditions are taken for this question. With a `max_age`, only those
+  # not taken lately. What it returns is what is asked, and what the answer is
+  # judged against. One statement, its rows locked by uuid as the write of the
+  # answers locks them: in another order a page's question and a person's Done
+  # could wait for each other.
   defp capture(uuids, keys, max_age) do
-    query =
+    taken =
       from(c in AssignmentCheck,
         where: c.uuid in ^uuids and c.mode != "manual" and c.check_key in ^keys,
-        update: [set: [system_asked_at: fragment("clock_timestamp()")]],
-        select: c
+        order_by: c.uuid,
+        lock: "FOR NO KEY UPDATE",
+        select: %{uuid: c.uuid}
       )
 
-    query =
+    taken =
       if max_age > 0 do
         where(
-          query,
+          taken,
           [c],
           is_nil(c.system_asked_at) or
             c.system_asked_at <
@@ -139,10 +142,18 @@ defmodule PhoenixKitProjects.SystemChecks do
               )
         )
       else
-        query
+        taken
       end
 
-    {_n, captured} = repo().update_all(query, [])
+    {_n, captured} =
+      from(c in AssignmentCheck,
+        join: t in subquery(taken),
+        on: t.uuid == c.uuid,
+        update: [set: [system_asked_at: fragment("clock_timestamp()")]],
+        select: c
+      )
+      |> repo().update_all([])
+
     captured
   end
 
@@ -190,34 +201,40 @@ defmodule PhoenixKitProjects.SystemChecks do
   end
 
   # `%{ref => answer}` — every group in parallel, each bounded by the timeout,
-  # in tasks nobody is linked to.
-  defp ask_groups([]), do: %{}
-
-  # The stream is linked to the process that runs it: asking a supervisor that
-  # is not there would end the caller with an exit signal nothing catches.
+  # in tasks nobody is linked to. Not a stream: that one is linked to its
+  # caller, and a supervisor that stops under it would take the caller along.
   defp ask_groups(groups) do
-    if Process.whereis(PhoenixKitProjects.AskSupervisor) do
-      PhoenixKitProjects.AskSupervisor
-      |> Task.Supervisor.async_stream_nolink(
-        groups,
-        fn {{m, f}, questions} -> {questions, apply(m, f, [Enum.map(questions, &wire/1)])} end,
-        timeout: @ask_timeout,
-        on_timeout: :kill_task,
-        ordered: false,
-        max_concurrency: length(groups),
-        zip_input_on_exit: true
+    started =
+      for {_fun, questions} = group <- groups, task = start_question(group), into: %{} do
+        {task.ref, {task, questions}}
+      end
+
+    started
+    |> Enum.map(fn {_ref, {task, _questions}} -> task end)
+    |> Task.yield_many(timeout: @ask_timeout, on_timeout: :kill_task)
+    |> Enum.reduce(%{}, fn {task, result}, acc ->
+      {_task, questions} = Map.fetch!(started, task.ref)
+      collect(result, questions, acc)
+    end)
+  end
+
+  defp start_question({{m, f}, questions}) do
+    Task.Supervisor.async_nolink(PhoenixKitProjects.AskSupervisor, fn ->
+      apply(m, f, [Enum.map(questions, &wire/1)])
+    end)
+  catch
+    :exit, reason ->
+      Logger.warning(
+        "[Projects.SystemChecks] the application was not asked, no answer: #{inspect(reason)}"
       )
-      |> Enum.reduce(%{}, &collect/2)
-    else
-      Logger.warning("[Projects.SystemChecks] the application was not asked: no answer")
-      %{}
-    end
+
+      nil
   end
 
   # What the application sees of a question.
   defp wire(q), do: Map.take(q, [:ref, :key, :params, :root_project_uuid, :project_uuid])
 
-  defp collect({:ok, {questions, answers}}, acc) when is_map(answers) do
+  defp collect({:ok, answers}, questions, acc) when is_map(answers) do
     Enum.reduce(questions, acc, fn q, acc ->
       case Map.fetch(answers, q.ref) do
         {:ok, answer} -> Map.put(acc, q.ref, answer)
@@ -226,7 +243,7 @@ defmodule PhoenixKitProjects.SystemChecks do
     end)
   end
 
-  defp collect({:ok, {questions, other}}, acc) do
+  defp collect({:ok, other}, questions, acc) do
     Logger.warning(
       "[Projects.SystemChecks] the application answered #{inspect(other)} (not a map): no answer to " <>
         inspect(Enum.map(questions, & &1.key))
@@ -235,17 +252,14 @@ defmodule PhoenixKitProjects.SystemChecks do
     acc
   end
 
-  defp collect({:exit, {{_fun, questions}, reason}}, acc) do
+  defp collect(failed, questions, acc) do
+    reason = with {:exit, reason} <- failed, do: reason
+
     Logger.warning(
       "[Projects.SystemChecks] the check #{inspect(Enum.map(questions, & &1.key))} did not answer: " <>
-        inspect(reason)
+        inspect(reason || :timeout)
     )
 
-    acc
-  end
-
-  defp collect({:exit, reason}, acc) do
-    Logger.warning("[Projects.SystemChecks] a question did not answer: #{inspect(reason)}")
     acc
   end
 

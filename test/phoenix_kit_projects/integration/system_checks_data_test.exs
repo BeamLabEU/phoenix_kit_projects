@@ -10,7 +10,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
 
   use PhoenixKitProjects.DataCase, async: false
 
-  alias PhoenixKitProjects.{Checks, Projects}
+  alias PhoenixKitProjects.{Checks, Features, Projects}
   alias PhoenixKitProjects.Schemas.{AssignmentCheck, Task}
   alias PhoenixKitProjects.Test.FakeCheckCatalog
 
@@ -332,6 +332,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
 
   describe "what a row takes from the library is a copy" do
     setup %{project: p} do
+      {:ok, _} = Features.set_flags(p, %{"conditions" => true})
       %{task: library!([sys("start", "Lib"), c("finish", "Plain")]), project: p}
     end
 
@@ -680,6 +681,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
     end
 
     test "a copy from the library is not asked: its params stay as they were", %{project: p} do
+      {:ok, _} = Features.set_flags(p, %{"conditions" => true})
       task = library!([sys("start", "x", %{"params" => %{"percent" => 50}})])
       FakeCheckCatalog.set_states(%{})
 

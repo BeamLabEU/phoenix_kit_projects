@@ -7,7 +7,7 @@ defmodule PhoenixKitProjects.Integration.TaskConversionTest do
 
   use PhoenixKitProjects.DataCase, async: false
 
-  alias PhoenixKitProjects.{Ledger, Outline, Projects, TaskConversion}
+  alias PhoenixKitProjects.{Checks, Features, Ledger, Outline, Projects, TaskConversion}
   alias PhoenixKitProjects.Schemas.{Assignment, Dependency, Project}
 
   defp task!(project, title, opts \\ []) do
@@ -40,6 +40,65 @@ defmodule PhoenixKitProjects.Integration.TaskConversionTest do
     assert {:error, :subtask} = TaskConversion.to_subproject(stale)
     {:ok, _} = TaskConversion.to_subproject(parent)
     assert {:error, :not_found} = TaskConversion.to_subproject(stale)
+  end
+
+  describe "a copy of a subtask read before its project changed" do
+    test "does not close it past its condition", %{project: p} do
+      parent = task!(p, "Fit")
+      cut = task!(p, "Cut", under: parent)
+      {:ok, _} = Checks.replace(cut, [%{"phase" => "finish", "title" => "Paid"}])
+      stale = Projects.get_assignment(cut.uuid)
+
+      {:ok, _} = TaskConversion.to_subproject(parent)
+
+      assert {:error, :stale} = Projects.update_assignment_status(stale, %{status: "done"})
+      assert {:error, :stale} = Projects.update_assignment_form(stale, %{"status" => "done"})
+      assert {:error, :stale} = Projects.close_assignment(stale, nil)
+      assert {:error, :stale} = Projects.reopen_assignment(stale)
+      assert Projects.get_assignment(cut.uuid).status == "todo"
+    end
+
+    test "nor after the way back", %{project: p} do
+      parent = task!(p, "Fit")
+      cut = task!(p, "Cut", under: parent)
+      {:ok, _} = Checks.replace(cut, [%{"phase" => "finish", "title" => "Paid"}])
+      {:ok, _} = TaskConversion.to_subproject(parent)
+      stale = Projects.get_assignment(cut.uuid)
+
+      {:ok, _} = TaskConversion.to_task(Projects.get_assignment(parent.uuid))
+
+      assert {:error, :stale} = Projects.update_assignment_status(stale, %{status: "done"})
+      assert Projects.get_assignment(cut.uuid).status == "todo"
+    end
+
+    test "nor past the strict order", %{project: p} do
+      {:ok, _} = Features.set_flags(p, %{"strict_order" => true})
+      parent = task!(p, "Fit")
+      first = task!(p, "Cut", under: parent)
+      second = task!(p, "Glue", under: parent)
+      {:ok, _} = Projects.add_dependency(second.uuid, first.uuid)
+      stale = Projects.get_assignment(second.uuid)
+
+      {:ok, _} = TaskConversion.to_subproject(parent)
+
+      assert {:error, :stale} = Projects.update_assignment_status(stale, %{status: "done"})
+      assert Projects.get_assignment(second.uuid).status == "todo"
+    end
+
+    test "a form that sends its conditions writes neither them nor the row", %{project: p} do
+      parent = task!(p, "Fit")
+      cut = task!(p, "Cut", under: parent)
+      stale = Projects.get_assignment(cut.uuid)
+      {:ok, _} = TaskConversion.to_subproject(parent)
+
+      assert {:error, :stale} =
+               Projects.update_assignment_form(stale, %{"description" => "x"},
+                 checks: [%{"phase" => "finish", "title" => "Paid"}]
+               )
+
+      assert Checks.list(cut.uuid) == []
+      assert Projects.get_assignment(cut.uuid).description == nil
+    end
   end
 
   test "a task becomes a sub-project and its subtasks the sub-project's tasks", %{project: p} do

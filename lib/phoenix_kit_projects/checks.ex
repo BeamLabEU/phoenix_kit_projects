@@ -32,7 +32,9 @@ defmodule PhoenixKitProjects.Checks do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKitProjects.Activity
+  alias PhoenixKitProjects.AssigneeAccess
   alias PhoenixKitProjects.CheckCatalog
+  alias PhoenixKitProjects.Features
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, AssignmentCheck, Project, Task}
 
@@ -548,6 +550,23 @@ defmodule PhoenixKitProjects.Checks do
       nil -> :error
       match -> {:ok, match, List.delete(library, match)}
     end
+  end
+
+  @doc """
+  What a task made in the project takes of its library task's conditions
+  (`Task.checks`): all of them where the project's `conditions` switch is on,
+  there or above it, else none. Only for a copy from the library: a row copied
+  from a template or another project keeps the conditions it has.
+  """
+  @spec from_library(Task.t(), binary() | nil) :: [map()]
+  def from_library(%Task{checks: checks}, project_uuid) when checks == [] or is_nil(project_uuid),
+    do: []
+
+  def from_library(%Task{checks: checks}, project_uuid) do
+    if Features.on?(project_uuid, "conditions") or
+         AssigneeAccess.acting(project_uuid, "conditions") == :on,
+       do: checks,
+       else: []
   end
 
   @doc """
@@ -1581,7 +1600,9 @@ defmodule PhoenixKitProjects.Checks do
   end
 
   # What an answer does to a condition as it stands: nothing, a change of the
-  # tick (with the hint), or a change of the hint alone.
+  # tick (with the hint), or a change of the hint alone. A person's tick is
+  # theirs where the check was switched off since the question, as in
+  # `may_person?/3`: the answer says nothing of who may tick now.
   defp plan(check, %{outcome: outcome}) do
     case {outcome, tick_state(check)} do
       {true, :open} ->
@@ -1591,13 +1612,13 @@ defmodule PhoenixKitProjects.Checks do
         hint_plan(check, nil)
 
       {true, :person} ->
-        if check.mode == "system", do: {:tick, tick_attrs()}, else: :skip
+        if open_mode(check, nil) == "system", do: {:tick, tick_attrs()}, else: :skip
 
       {{false, code}, :system} ->
         {:untick, unset_tick_attrs() ++ [system_hint: code]}
 
       {{false, code}, :person} ->
-        if check.mode == "system",
+        if open_mode(check, nil) == "system",
           do: {:untick, unset_tick_attrs() ++ [system_hint: code]},
           else: :skip
 
@@ -1632,17 +1653,19 @@ defmodule PhoenixKitProjects.Checks do
   defp changes?(a, check), do: current?(check, a) and plan(check, a) != :skip
 
   # Project, then the rows, then the conditions: the order of every writer.
+  # Nothing is written in a template, nor in a project archived since the
+  # question: its tasks are read-only.
   defp locked_system(project_uuid, answers) do
-    template? =
+    open? =
       repo().one(
         from(p in Project,
           where: p.uuid == ^project_uuid,
-          select: p.is_template,
+          select: not p.is_template and is_nil(p.archived_at),
           lock: "FOR NO KEY UPDATE"
         )
       )
 
-    if template? in [nil, true] do
+    if open? != true do
       []
     else
       row_uuids = answers |> Enum.map(& &1.assignment_uuid) |> Enum.uniq() |> Enum.sort()

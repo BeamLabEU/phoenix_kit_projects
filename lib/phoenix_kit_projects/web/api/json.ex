@@ -489,6 +489,9 @@ defmodule PhoenixKitProjects.Web.Api.Json do
       allowed_transitions: Map.get(@transitions, a.status, []),
       priority: a.priority,
       progress_pct: a.progress_pct,
+      # may be closed as not needed; and was: `done`, but no work was done
+      optional: a.optional,
+      skipped: a.skipped,
       estimated_duration: a.estimated_duration,
       estimated_duration_unit: a.estimated_duration_unit,
       position: a.position,

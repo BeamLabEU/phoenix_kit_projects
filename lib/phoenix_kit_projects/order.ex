@@ -177,11 +177,13 @@ defmodule PhoenixKitProjects.Order do
   # What each row of the project waits on, from its dependency `pairs`. Where
   # the strict order acts, a row held out of the list before it was done also
   # passes on what it waits on. Nothing is rewritten: it can be restored.
-  @spec waits(binary(), [{binary(), binary()}]) :: %{binary() => [binary()]}
-  def waits(project_uuid, pairs),
-    do: waits_many([project_uuid], %{project_uuid => pairs})[project_uuid]
+  # `strict?`: read so wherever the project's own switch stands, for a copy the
+  # order acts on.
+  @spec waits(binary(), [{binary(), binary()}], boolean()) :: %{binary() => [binary()]}
+  def waits(project_uuid, pairs, strict? \\ false),
+    do: waits_many([project_uuid], %{project_uuid => pairs}, strict?)[project_uuid]
 
-  defp waits_many(project_uuids, pairs) do
+  defp waits_many(project_uuids, pairs, strict? \\ false) do
     held =
       from(a in Assignment,
         where:
@@ -197,7 +199,7 @@ defmodule PhoenixKitProjects.Order do
     Map.new(project_uuids, fn uuid ->
       deps = pairs |> Map.get(uuid, []) |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-      if strict[uuid] do
+      if held[uuid] && (strict? or strict[uuid]) do
         held = MapSet.new(held[uuid])
         {uuid, Map.new(deps, fn {row, on} -> {row, through(on, deps, held, @max_hops)} end)}
       else
@@ -249,6 +251,109 @@ defmodule PhoenixKitProjects.Order do
         order
     end
   end
+
+  # ── A circle through a parent ───────────────────────────────────────
+
+  @doc """
+  Whether the dependency of `uuid` on `on_uuid` would close a circle no written
+  dependency shows. A task needs what it waits on, what the tasks above it
+  wait on, and the tasks under it, which are closed with it; a task that needs
+  itself this way can never be started. False where the strict order does not
+  act: a circle stops nothing there. Ask under the project's lock.
+  """
+  @spec circle_by_wait?(binary(), binary(), binary()) :: boolean()
+  def circle_by_wait?(project_uuid, uuid, on_uuid) do
+    enabled?(project_uuid) and
+      (
+        tree = tree(project_uuid)
+        needs_any?(tree, on_uuid, branch(tree, uuid))
+      )
+  end
+
+  @doc """
+  `circle_by_wait?/3` for `uuid` moved, with everything under it, under
+  `parent_uuid`: its rows would wait on what the new parents wait on, and the
+  parents would need them. A circle that is there already is not the move's:
+  taking a task out of one is how it is undone.
+  """
+  @spec circle_by_move?(binary(), binary(), binary() | nil) :: boolean()
+  def circle_by_move?(_project_uuid, _uuid, nil), do: false
+
+  def circle_by_move?(project_uuid, uuid, parent_uuid) do
+    enabled?(project_uuid) and
+      (
+        tree = project_uuid |> tree() |> detach(uuid)
+        branch = branch(tree, uuid)
+
+        MapSet.member?(needed(tree, [uuid], MapSet.new()), parent_uuid) or
+          Enum.any?(inherited(tree, parent_uuid, @max_hops), &needs_any?(tree, &1, branch))
+      )
+  end
+
+  # Every row of the project, held and pending ones too: they come back into
+  # the list with their place and their dependencies.
+  defp tree(project_uuid) do
+    parents =
+      from(a in Assignment,
+        where: a.project_uuid == ^project_uuid,
+        select: {a.uuid, a.parent_uuid}
+      )
+      |> repo().all()
+      |> Map.new()
+
+    waits =
+      from(d in Dependency,
+        join: a in Assignment,
+        on: a.uuid == d.assignment_uuid,
+        where: a.project_uuid == ^project_uuid,
+        select: {d.assignment_uuid, d.depends_on_uuid}
+      )
+      |> repo().all()
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    with_children(%{parents: parents, waits: waits})
+  end
+
+  defp detach(tree, uuid), do: with_children(put_in(tree, [:parents, uuid], nil))
+
+  defp with_children(%{parents: parents} = tree) do
+    children = Enum.group_by(parents, &elem(&1, 1), &elem(&1, 0)) |> Map.delete(nil)
+    Map.put(tree, :children, children)
+  end
+
+  defp branch(tree, uuid), do: under(tree, [uuid], MapSet.new())
+
+  defp under(_tree, [], seen), do: seen
+
+  defp under(tree, [uuid | rest], seen) do
+    if MapSet.member?(seen, uuid),
+      do: under(tree, rest, seen),
+      else: under(tree, Map.get(tree.children, uuid, []) ++ rest, MapSet.put(seen, uuid))
+  end
+
+  # Whether `uuid` needs one of `rows` other than itself: a whole that waits
+  # on one of its own parts holds the other parts, not that one.
+  defp needs_any?(tree, uuid, rows) do
+    not MapSet.disjoint?(needed(tree, [uuid], MapSet.new()), MapSet.delete(rows, uuid))
+  end
+
+  defp needed(_tree, [], seen), do: seen
+
+  defp needed(tree, [uuid | rest], seen) do
+    if MapSet.member?(seen, uuid) do
+      needed(tree, rest, seen)
+    else
+      next = inherited(tree, uuid, @max_hops) ++ Map.get(tree.children, uuid, [])
+      needed(tree, next ++ rest, MapSet.put(seen, uuid))
+    end
+  end
+
+  # What the row waits on, and every row above it.
+  defp inherited(_tree, nil, _hops), do: []
+  defp inherited(_tree, _uuid, 0), do: []
+
+  defp inherited(tree, uuid, hops),
+    do: Map.get(tree.waits, uuid, []) ++ inherited(tree, tree.parents[uuid], hops - 1)
 
   # ── Free or not ─────────────────────────────────────────────────────
 

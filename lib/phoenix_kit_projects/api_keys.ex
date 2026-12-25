@@ -968,8 +968,8 @@ defmodule PhoenixKitProjects.ApiKeys do
   # Holding the lock, no other live request has this pair. The key is
   # RESERVED before the work runs (a pending row, status 0); a pending row
   # found here belongs to a request that died (it would hold the lock
-  # otherwise), so it is taken over. A 5xx frees the key again so a retry
-  # may run the work.
+  # otherwise), so it is taken over. A 5xx and a `refused` free the key
+  # again so a retry may run the work.
   defp locked(key_uuid, idempotency_key, fun) do
     case reserve(key_uuid, idempotency_key) do
       {:reserved, row} -> run_reserved(row, fun)
@@ -1044,7 +1044,7 @@ defmodule PhoenixKitProjects.ApiKeys do
       # Pending, and we hold the lock: the request that reserved it is gone.
       %ApiIdempotency{status: 0} -> {:reserved, pending_row(key_uuid, idempotency_key)}
       %ApiIdempotency{} = stored -> {:stored, stored}
-      # Freed between the conflict and the read (a 5xx released it): ours now.
+      # Freed between the conflict and the read (its request released it): ours now.
       nil -> reserve(key_uuid, idempotency_key)
     end
   end
@@ -1053,12 +1053,12 @@ defmodule PhoenixKitProjects.ApiKeys do
     do: %ApiIdempotency{api_key_uuid: key_uuid, idempotency_key: idempotency_key, status: 0}
 
   # The work runs exactly once; what it answered is stored under the
-  # reservation. A 5xx or a crash frees the reservation and the answer
-  # (or the raise) goes out as it is — never a second run.
+  # reservation. A 5xx, a `refused` or a crash frees the reservation and the
+  # answer (or the raise) goes out as it is — never a second run.
   defp run_reserved(row, fun) do
     {status, body} = fun.()
 
-    if status < 500 do
+    if final?(status, body) do
       RepoHelper.repo().update_all(
         from(i in ApiIdempotency,
           where: i.api_key_uuid == ^row.api_key_uuid and i.idempotency_key == ^row.idempotency_key
@@ -1075,6 +1075,12 @@ defmodule PhoenixKitProjects.ApiKeys do
       release(row)
       reraise e, __STACKTRACE__
   end
+
+  # `refused` wrote nothing and asks to be sent again once the conditions are
+  # ticked and the open tasks closed: kept, it would be the answer to that
+  # request for ever.
+  defp final?(409, %{error: %{code: "refused"}}), do: false
+  defp final?(status, _body), do: status < 500
 
   defp release(row) do
     RepoHelper.repo().delete_all(
