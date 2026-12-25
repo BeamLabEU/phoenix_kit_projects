@@ -6551,7 +6551,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         <div
           :if={@live_action == :edit}
           id="assignment-save-bar"
-          class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 mt-2 py-2 px-3 rounded-box border border-base-300 bg-base-100 shadow"
+          class="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 mt-2 py-2 px-3 max-sm:px-2 rounded-box border border-base-300 bg-base-100 shadow"
         >
           <span id="assignment-save-state" role="status" class="inline-flex items-center gap-1.5 text-xs text-base-content/60">
             <%= cond do %>
@@ -6565,7 +6565,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
               <% true -> %>
             <% end %>
           </span>
-          <div class="flex items-center gap-1">
+          <%!-- On a phone Delete is its icon, and what does not fit wraps. --%>
+          <div class="flex flex-wrap items-center justify-end gap-1 ml-auto">
             <%!-- Deleting a task from its own form (Max, 2026-10-14: "I'm not
                  seeing a delete button"). Its subtasks go with it, and the
                  question says how many. --%>
@@ -6577,11 +6578,12 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
                 title: delete_question(@subtask_total),
                 confirm: gettext("Delete")
               )}
-              class="btn btn-ghost btn-sm text-error"
+              class="btn btn-ghost btn-sm max-sm:px-2 text-error"
             >
-              <.icon name="hero-trash" class="w-4 h-4" /> {gettext("Delete")}
+              <.icon name="hero-trash" class="w-4 h-4" />
+              <span class="max-sm:sr-only">{gettext("Delete")}</span>
             </button>
-            <button type="button" id="assignment-close-edit" {ConfirmAction.close("close_form", @dirty?)} class="btn btn-ghost btn-sm">
+            <button type="button" id="assignment-close-edit" {ConfirmAction.close("close_form", @dirty?)} class="btn btn-ghost btn-sm max-sm:px-2">
               {if @from_view?, do: gettext("Back to task"), else: gettext("Close")}
             </button>
             <button

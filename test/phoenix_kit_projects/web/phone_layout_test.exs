@@ -104,6 +104,16 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
     assert render(page) =~ ".pkp-frame { --pkp-sticky-top: 0.5rem; }"
   end
 
+  test "the buttons under a task's form fit: Delete is its icon, the rest wraps", ctx do
+    path = "/en/admin/projects/#{ctx.root.uuid}/assignments/#{ctx.a.uuid}/edit"
+    {:ok, view, _} = live(ctx.conn, path)
+
+    [buttons] = classes(view, "#assignment-save-bar > div")
+    assert "flex-wrap" in buttons and "justify-end" in buttons
+    # Read out by its name still.
+    assert has_element?(view, "#assignment-delete > .max-sm\\:sr-only", "Delete")
+  end
+
   # What a phone does not draw is in the row's or the page's menu.
   defp wide_only?(view, selector) do
     found = classes(view, selector)
