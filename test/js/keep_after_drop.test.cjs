@@ -482,7 +482,14 @@ function drawn(b, hook, version = "v1", lang = null) {
   };
   const drop = (el) => form.elements.splice(form.elements.indexOf(el), 1);
   const query = d.querySelector;
-  d.querySelector = (s) => (s === "[data-pkp-lang]" ? (live.lang ? { getAttribute: () => live.lang } : null) : query(s));
+  // `live.there`: false while the window is there and its form is not yet,
+  // "joining" while the form is there and its view is not connected.
+  live.there = true;
+  d.querySelector = (s) => {
+    if (s === "[data-pkp-lang]") return live.lang && live.there ? { getAttribute: () => live.lang } : null;
+    if (s.endsWith(TYPED_FORM) && (!live.there || (live.there === "joining" && s.includes(".phx-connected")))) return null;
+    return query(s);
+  };
   hook.pushEventTo = (to, name, payload) => { assert.equal(to, form); live.asked.push([name, payload.lang]); };
   form.attrs["data-pkp-version"] = version;
   return Object.assign(live, { d, form, add, drop });
@@ -785,4 +792,59 @@ test("a field the person did not change and that is gone: no waiting, no note", 
   assert.equal(back.repeat.value, "week");
   for (let i = 0; i < 40; i++) b.tick();
   assert.equal(back.d.note.hidden, true);
+});
+
+// On a slow line the window is on the page before its form: the open language
+// is not known yet, nor is there a place for anything.
+for (const what of ["description", "field", "both"]) {
+  test(`the window is there and its form is not yet: ${what}`, () => {
+    const b = browser();
+    const root = page();
+    const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+    const first = drawn(b, hook, "v1", "en");
+    if (what !== "field") editors(b, first).put("text--en", "en", "", "some text");
+    if (what !== "description") type(b, first.add("words[title]", "Hello", "en"), "Hello there");
+    const view = bringBack(b, root, hook, "v1", (v) => { v.there = false; v.lang = "en"; });
+    for (let i = 0; i < 3; i++) b.tick();
+    view.there = true;
+    const sync = editors(b, view).put("text--en", "en", "");
+    const title = view.add("words[title]", "Hello", "en");
+    b.tick();
+    assert.equal(sync.value, what === "field" ? "" : "some text");
+    assert.equal(title.value, what === "description" ? "Hello" : "Hello there");
+    assert.equal(view.d.note.hidden, true);
+    assert.deepEqual(view.asked, []);
+  });
+}
+
+test("time runs out with a form that never connects: the note, not silence", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => { v.there = "joining"; v.repeat = v.add("repeat", "none"); });
+  for (let i = 0; i < 60; i++) b.tick();
+  assert.equal(view.repeat.value, "none");
+  assert.equal(view.d.note.hidden, false);
+});
+
+for (const lang of ["en", null]) {
+  test(`time runs out for an editor that is not drawn: the note (language: ${lang})`, () => {
+    const b = browser();
+    const root = page();
+    const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+    editors(b, drawn(b, hook, "v1", lang)).put("text", lang, "", "some text");
+    const view = bringBack(b, root, hook, "v1", (v) => { v.lang = lang; });
+    for (let i = 0; i < 90; i++) b.tick();
+    assert.equal(view.d.note.hidden, false);
+    const sync = editors(b, view).put("text", lang, "");
+    view.d.button.onclick();
+    assert.equal(sync.value, "some text");
+  });
+}
+
+test("a language tab is asked for once, however long the server takes", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, twoLanguages(b, root), "v1", (v) => { v.lang = "en"; v.add("words[title]", "Hello", "en"); });
+  for (let i = 0; i < 10; i++) b.tick();
+  assert.deepEqual(view.asked, [["switch_language", "et"]]);
 });

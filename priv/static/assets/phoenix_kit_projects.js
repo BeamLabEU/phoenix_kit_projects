@@ -2918,17 +2918,21 @@
       for (var i = 0; i < values.length; i++) {
         if (done[i]) continue;
         var d = dialogs[i];
-        var formReady = d && (!values[i] || values[i].length === 0 || d.querySelector(".phx-connected " + TYPED_FORM));
+        // The window can be there before its form, and only the form says
+        // which language is open: an editor of a language waits for it too.
+        var needsForm = (values[i] || []).length > 0 || (rich[i] || []).some(function (e) { return e.lang; });
+        var formReady = d && (!needsForm || d.querySelector(".phx-connected " + TYPED_FORM));
         // The editors of the open language; the others' come with their tab.
         var lang = d && shownLang(d);
         var here = (rich[i] || []).filter(function (e) { return !e.lang || e.lang === lang; });
         var richOk = d && richReady(d, here);
         if (formReady && (richOk || last)) {
-          // At the deadline: the editors that are there.
-          var back = (rich[i] || []).filter(function (e) { return here.indexOf(e) < 0 || richReady(d, [e]); });
-          replayFrame(this, d, values[i] || [], back, (kept.versions || [])[i], (kept.langs || [])[i]);
+          // At the deadline an editor may still be missing: `applyKept` ends
+          // with the note for it.
+          replayFrame(this, d, values[i] || [], rich[i] || [], (kept.versions || [])[i], (kept.langs || [])[i]);
           done[i] = true;
         } else {
+          if (last && d) offerKept(this, d, d.querySelector(TYPED_FORM), values[i] || [], rich[i] || [], (kept.langs || [])[i]);
           pending = true;
         }
       }
@@ -3061,11 +3065,11 @@
   }
 
   // One step of it. What has no place yet stays in `later`: only fields the
-  // person changed, and editors of another language.
+  // person changed, and editors not drawn yet.
   function putBack(dialog, form, later, lang, force) {
     var ready = later.rich.filter(function (e) { return (!e.lang || e.lang === lang) && richReady(dialog, [e]); });
     var last = restoreRich(dialog, ready, force);
-    later.rich = later.rich.filter(function (e) { return e.lang && ready.indexOf(e) < 0; });
+    later.rich = later.rich.filter(function (e) { return ready.indexOf(e) < 0; });
     if (!form) return;
     // The input event goes out from a field the FORM's `phx-change`
     // answers: LiveView sends an element's own `phx-change` in place of the
