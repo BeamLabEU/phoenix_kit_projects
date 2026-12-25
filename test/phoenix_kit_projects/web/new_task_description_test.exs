@@ -247,6 +247,26 @@ defmodule PhoenixKitProjects.Web.NewTaskDescriptionTest do
     end
   end
 
+  test "a branch unticked under a library task stays unticked after a dropped connection",
+       %{conn: conn, project: p} do
+    {:ok, lib} = Projects.create_task(%{"title" => "Lib"})
+    {:ok, pulled} = Projects.create_task(%{"title" => "Pulled in"})
+    {:ok, unticked} = Projects.create_task(%{"title" => "Unticked"})
+    {:ok, _} = Projects.add_task_dependency(lib.uuid, pulled.uuid)
+    {:ok, _} = Projects.add_task_dependency(lib.uuid, unticked.uuid)
+
+    view = open(conn, p)
+    render_click(view, "set_task_mode", %{"tab" => "existing"})
+    render_click(view, "library_toggle", %{"uuid" => lib.uuid})
+    render_click(view, "toggle_closure_task", %{"uuid" => unticked.uuid})
+
+    view = reconnect(conn, p, view)
+    view |> form("#assignment-form") |> render_submit()
+
+    assert ["Lib", "Pulled in"] =
+             p.uuid |> Projects.list_assignments() |> Enum.map(&Assignment.label/1) |> Enum.sort()
+  end
+
   test "a refused save keeps the editor and its text", %{conn: conn, project: p} do
     view = open(conn, p)
     {id, _} = editor(view)

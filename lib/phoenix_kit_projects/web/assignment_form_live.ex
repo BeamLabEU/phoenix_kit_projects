@@ -170,9 +170,14 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
   # The page is back after a dropped connection: its title is drawn empty
   # before the typed one is posted, and LiveView does not write into a box
-  # that has the cursor, so the title is not focused then.
-  defp rejoined?(socket),
+  # that has the cursor, so the title is not focused then. Only a form that is
+  # the page itself: in a window the script writes the title back, and a nested
+  # view counts its mounts from its parent's, so one opened long after a drop
+  # looks the same as one that is back.
+  defp rejoined?(%{parent_pid: nil} = socket),
     do: connected?(socket) and (get_connect_params(socket)["_mounts"] || 0) > 0
+
+  defp rejoined?(_socket), do: false
 
   # The Create-new title is a real `Task` changeset so it goes through the
   # same `<.translatable_field>` as every other translatable column —
@@ -2181,7 +2186,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
               do:
                 socket
                 |> assign(library_picked: [task_uuid])
-                |> prefill_from_template(task_uuid, attrs),
+                |> prefill_from_template(task_uuid, attrs)
+                |> take_unticked(params),
               else: socket
 
           cs =
@@ -3574,6 +3580,16 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   end
 
   defp take_editor_seq(socket, _params), do: {false, socket}
+
+  # The branches unticked under the pick ("This task pulls in other tasks"):
+  # their boxes post nothing, and ticked again they would be added.
+  defp take_unticked(%{assigns: %{closure_tree: %{task: root}}} = socket, %{"unticked" => posted})
+       when is_binary(posted) do
+    uuids = posted |> String.split(",", trim: true) |> Enum.reject(&(&1 == root.uuid))
+    assign(socket, excluded_closure_uuids: MapSet.new(uuids))
+  end
+
+  defp take_unticked(socket, _params), do: socket
 
   defp merge_attrs(attrs, socket) do
     in_flight = WebHelpers.in_flight_record(socket, :form, :assignment)
@@ -5409,8 +5425,10 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
                    data so existing `validate`/`save` handlers don't
                    need to special-case socket reads. --%>
               <input type="hidden" name="task_mode" value={@task_mode} />
-              <%!-- Read back after a dropped connection (`take_editor_seq/2`). --%>
+              <%!-- Read back after a dropped connection (`take_editor_seq/2`,
+                   `take_unticked/2`). --%>
               <input type="hidden" name="editor_seq" value={@editor_seq} />
+              <input type="hidden" name="unticked" value={Enum.join(@excluded_closure_uuids, ",")} />
               <%!-- Create new first and default; the library is the deliberate
                    second choice — and no choice at all while it is empty
                    (a new install sees one clean form, not a dead tab). --%>
