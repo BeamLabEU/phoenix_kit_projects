@@ -9859,24 +9859,29 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                           >
                             <.icon name={if sp_expanded?, do: "hero-chevron-down", else: "hero-chevron-right"} class="w-4 h-4" />
                           </button>
-                          <%!-- Name opens the child project, same as the
-                               row's Open action. --%>
-                          <.smart_link
-                            navigate={Paths.project(child.uuid)}
-                            emit={{PhoenixKitProjects.Web.ProjectShowLive, %{"id" => child.uuid}}}
-                            embed_mode={@embed_mode}
-                            popup={false}
-                            class={[
-                              "font-medium min-w-0 text-left link link-hover sm:truncate",
-                              if(sp_line?, do: "truncate", else: "break-words max-sm:line-clamp-2 max-sm:leading-snug")
-                            ]}
-                          >
-                            {Project.localized_name(child, sp_lang)}
-                          </.smart_link>
-                          <span :if={sp_line?} class="flex items-center gap-2 shrink-0 text-xs text-base-content/70 max-sm:ml-2" data-block-done>
-                            <.assignment_status_badge status="done" skipped={a.skipped} subproject />
-                            {L10n.format_short_date(a.completed_at)}
-                          </span>
+                          <%!-- On a phone the name is whole and a done block's
+                               day goes under it where they do not both fit. --%>
+                          <div class="min-w-0 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2 sm:contents">
+                            <%!-- Name opens the child project, same as the
+                                 row's Open action. --%>
+                            <.smart_link
+                              navigate={Paths.project(child.uuid)}
+                              emit={{PhoenixKitProjects.Web.ProjectShowLive, %{"id" => child.uuid}}}
+                              embed_mode={@embed_mode}
+                              popup={false}
+                              class={[
+                                "font-medium min-w-0 text-left link link-hover sm:truncate",
+                                "break-words max-sm:leading-snug",
+                                not sp_line? && "max-sm:line-clamp-2"
+                              ]}
+                            >
+                              {Project.localized_name(child, sp_lang)}
+                            </.smart_link>
+                            <span :if={sp_line?} class="flex items-center gap-2 shrink-0 text-xs text-base-content/70" data-block-done>
+                              <.assignment_status_badge status="done" skipped={a.skipped} subproject />
+                              {L10n.format_short_date(a.completed_at)}
+                            </span>
+                          </div>
                         </div>
 
                         <div class="flex items-center gap-1 shrink-0 max-sm:justify-end max-sm:[&_.btn]:min-h-11 max-sm:[&_.btn]:min-w-11">

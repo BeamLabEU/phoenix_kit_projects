@@ -276,6 +276,20 @@ defmodule PhoenixKitProjects.Web.RouteFoldTest do
     end
   end
 
+  test "on a phone a done block's name is whole, the day under it where they do not both fit",
+       ctx do
+    ctx = plan!(ctx)
+    view = page(ctx)
+    title = "#task-#{dom(view, ctx.done_link)} [data-row-title]"
+
+    # One wrapping line on a phone, no box of its own from `sm:` up.
+    line = "#{title} > div > div.max-sm\\:flex-wrap.sm\\:contents"
+    assert has_element?(view, "#{line} > .link-hover.sm\\:truncate.break-words")
+    assert has_element?(view, "#{line} > [data-block-done]")
+    refute has_element?(view, "#{line} > .truncate")
+    refute has_element?(view, "#{line} > .max-sm\\:line-clamp-2")
+  end
+
   test "a done block is one line: name, done, the day", ctx do
     ctx = plan!(ctx)
     view = page(ctx)
