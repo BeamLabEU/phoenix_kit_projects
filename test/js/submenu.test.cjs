@@ -9,7 +9,7 @@ const vm = require("node:vm");
 
 const src = fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8");
 
-function page() {
+function page({ phone = false, top = 100, height = 300, listed = 0, left = null } = {}) {
   const on = {};
   const attrs = (own) => ({
     own,
@@ -19,9 +19,16 @@ function page() {
     toggleAttribute(n, yes) { if (yes) own[n] = ""; else delete own[n]; }
   });
   let toggle, list, watch = null, entered = 0;
+  // The menu as drawn: it grows by the list (`listed`) once that is open, and
+  // is no higher than the screen lets it.
+  const screen = 600;
+  const box = (t, h) => ({ top: t, height: h, bottom: t + h });
+  const drawn = () => height + (list.hasAttribute("data-open") ? listed : 0);
   const menu = {
     contains: (node) => node === list,
-    querySelectorAll: () => [list]
+    querySelectorAll: () => [list],
+    style: { top: top + "px" }, scrollTop: 0,
+    getBoundingClientRect: () => box(parseFloat(menu.style.top), Math.min(drawn(), screen - 16))
   };
   // One "Change status" with its list, as the server draws it: shut.
   const draw = () => {
@@ -29,7 +36,10 @@ function page() {
     list = {
       ...attrs({}),
       querySelector: (s) => (s.includes("-list]") ? { focus: () => { entered += 1; } } : toggle),
-      closest: () => menu
+      closest: () => menu,
+      // Its entry is the menu's last.
+      getBoundingClientRect: () =>
+        box(parseFloat(menu.style.top) - menu.scrollTop + height - 44, 44 + (list.hasAttribute("data-open") ? listed : 0))
     };
     const [item, entry] = [list, toggle];
     toggle.closest = (s) => ({ "[data-pkp-submenu]": item, "[data-pkp-submenu-toggle]": entry })[s] || null;
@@ -41,10 +51,11 @@ function page() {
     removeEventListener() {}, createElement: () => style,
     getElementById: (id) => ({ focus() { document.activeElement = id; } }),
     querySelector: () => null,
-    querySelectorAll: (s) => (s === "[data-pkp-submenu][data-open]" && list.hasAttribute("data-open") ? [list] : []),
+    querySelectorAll: (s) => (s === "[data-pkp-submenu][data-open]" ? [left, list].filter((l) => l && l.hasAttribute("data-open")) : []),
     head: { appendChild() {} }, documentElement: { style: {} }, body: {}
   };
-  const window = { document, addEventListener() {}, removeEventListener() {}, CSS: { escape: (s) => s } };
+  const window = { document, addEventListener() {}, removeEventListener() {}, CSS: { escape: (s) => s },
+    innerHeight: screen, matchMedia: () => ({ matches: phone }) };
   window.window = window;
   vm.runInContext(src, vm.createContext({
     window, document, console, setTimeout, clearTimeout,
@@ -69,7 +80,7 @@ function page() {
     document.activeElement = active || document.body;
     if (watch) watch([]);
   };
-  return { focus, press, update, focused: () => document.activeElement, entered: () => entered, open: () => [list.hasAttribute("data-open"), toggle.own["aria-expanded"]] };
+  return { menu, focus, press, update, focused: () => document.activeElement, entered: () => entered, open: () => [list.hasAttribute("data-open"), toggle.own["aria-expanded"]] };
 }
 
 test("the keyboard opens the list, keeps it inside and closes it on the way out", () => {
@@ -126,4 +137,48 @@ test("a focus that went elsewhere meanwhile is left there", () => {
   p.focus(true, true, "status-done");
   p.update("elsewhere");
   assert.deepEqual([p.open()[0], p.focused()], [true, "elsewhere"]);
+});
+
+test("a list another row's menu was closed with does not take the watch along", () => {
+  const own = { "data-open": "" };
+  const left = {
+    hasAttribute: (n) => n in own,
+    toggleAttribute: (n, yes) => { if (!yes) delete own[n]; },
+    querySelector: () => ({ setAttribute() {} })
+  };
+  const p = page({ left });
+  p.press(1);
+  p.focus(true, false, "status-done");
+  assert.equal(left.hasAttribute("data-open"), false);
+  p.update();
+  assert.deepEqual([p.open()[0], p.focused()], [true, "status-done"]);
+});
+
+// On a phone the list is drawn in the menu, which grows by it.
+test("a menu that grew past the screen's end moves up, and no further", () => {
+  const p = page({ phone: true, top: 250, height: 300, listed: 200 });
+  p.press(1);
+  assert.deepEqual([p.menu.style.top, p.menu.scrollTop], ["92px", 0]);
+
+  const stays = page({ phone: true, top: 50, height: 300, listed: 200 });
+  stays.press(1);
+  assert.equal(stays.menu.style.top, "50px");
+});
+
+test("one higher than the screen is scrolled to its list", () => {
+  const p = page({ phone: true, top: 50, height: 500, listed: 200 });
+  p.press(1);
+  assert.equal(p.menu.style.top, "8px");
+  // 500 + 200 in 584.
+  assert.equal(p.menu.scrollTop, 116);
+  // Walking in it leaves the scroll to the browser.
+  p.menu.scrollTop = 40;
+  p.focus(true, true, "status-done");
+  assert.equal(p.menu.scrollTop, 40);
+});
+
+test("from 640 px the list stands beside the menu, which stays where it is", () => {
+  const p = page({ top: 250, height: 300, listed: 200 });
+  p.press(1);
+  assert.deepEqual([p.menu.style.top, p.menu.scrollTop], ["250px", 0]);
 });

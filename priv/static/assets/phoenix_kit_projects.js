@@ -2080,17 +2080,37 @@
   if (!window.__pkpSubmenu) {
     window.__pkpSubmenu = true;
     // The row menu is a popover, which the browser clips (`overflow:auto`):
-    // a menu holding a side list lets it out.
+    // a menu holding a side list lets it out. On a phone there is no room
+    // beside it: the list is drawn in the menu, which scrolls when it is
+    // higher than the screen.
     var subStyle = adoptStyle(document.createElement("style"));
-    subStyle.textContent = "[data-row-menu-content]:has([data-pkp-submenu]){overflow:visible}";
+    subStyle.textContent = "[data-row-menu-content]:has([data-pkp-submenu]){overflow:visible}" +
+      "@media (width < 40rem){[data-row-menu-content]:has([data-pkp-submenu])" +
+      "{overflow:hidden auto;overscroll-behavior:contain;max-height:calc(100dvh - 1rem)}}";
     document.head.appendChild(subStyle);
+    // Core places the menu as it opens. Grown by the list, it is moved up as
+    // far as it must to stay on the screen, then scrolled to the list.
+    var fitSubmenu = function (item, menu) {
+      if (!window.matchMedia("(width < 40rem)").matches) return;
+      var room = window.innerHeight - 8;
+      var box = menu.getBoundingClientRect();
+      if (box.bottom > room) {
+        menu.style.top = parseFloat(menu.style.top) + Math.max(8, room - box.height) - box.top + "px";
+        box = menu.getBoundingClientRect();
+      }
+      var part = item.getBoundingClientRect();
+      if (part.bottom > box.bottom) menu.scrollTop += Math.min(part.bottom - box.bottom, part.top - box.top);
+    };
     // An update of the row while its menu is open puts fresh items into the
     // menu (core's RowMenu), the list shut among them, and the focus falls to
     // the page: the open one is opened again, the focus back on its item.
-    var subWatch = null, subFocus = null;
+    var subWatch = null, subWatched = null, subFocus = null;
     var openSubmenu = function (item, open) {
-      if (subWatch) subWatch.disconnect();
-      subWatch = null;
+      if (open && item.hasAttribute("data-open") && subWatched === item) return;
+      if (subWatch && (open || subWatched === item)) {
+        subWatch.disconnect();
+        subWatch = subWatched = null;
+      }
       item.toggleAttribute("data-open", open);
       item.querySelector("[data-pkp-submenu-toggle]").setAttribute("aria-expanded", open ? "true" : "false");
       var menu = open && item.closest("[data-row-menu-content]");
@@ -2105,6 +2125,8 @@
         if (last) last.focus({ preventScroll: true });
       });
       subWatch.observe(menu, { childList: true });
+      subWatched = item;
+      fitSubmenu(item, menu);
     };
     // The keyboard's focus opens it, and it stays open while the focus is in
     // it. By CSS alone (`:focus-visible`) it closed between two items, as the

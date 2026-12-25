@@ -11087,7 +11087,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # Not on focus alone: the core menu focuses its first item as it opens,
   # and the list was open before anyone asked (the boss, 2026-11-02). Focus
   # opens it only when it is the keyboard's (`:focus-visible`). The ‹ sits
-  # on the side the list opens to.
+  # on the side the list opens to. On a phone there is no room beside the menu:
+  # the list is drawn in it, under its entry, on a press only.
   attr(:a, :map, required: true)
   attr(:dom, :string, required: true)
   attr(:choices, :list, required: true)
@@ -11103,9 +11104,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         aria-haspopup="menu"
         aria-expanded="false"
         data-pkp-submenu-toggle
-        class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 transition-colors cursor-pointer"
+        class="flex items-center gap-2 px-3 py-2 max-sm:min-h-11 rounded-lg text-sm w-full text-left hover:bg-base-200 transition-colors cursor-pointer"
       >
-        <.icon name="hero-chevron-left" class="w-4 h-4 shrink-0 opacity-70" />
+        <.icon name="hero-chevron-left" class="w-4 h-4 shrink-0 opacity-70 max-sm:-rotate-90 max-sm:group-data-[open]/pkpsub:rotate-90" />
         <span class="flex-1">{pgettext("task action", "Change status")}</span>
       </button>
       <ul
@@ -11114,7 +11115,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         class={[
           "hidden absolute right-full top-0 min-w-[11rem] rounded-box bg-base-100",
           "border border-base-200 shadow-xl p-1 z-10",
-          "group-hover/pkpsub:block group-has-[:focus-visible]/pkpsub:block group-data-[open]/pkpsub:block"
+          "sm:group-hover/pkpsub:block group-has-[:focus-visible]/pkpsub:block group-data-[open]/pkpsub:block",
+          # As wide as the menu, and no part of what makes it wide.
+          "max-sm:static max-sm:w-0 max-sm:min-w-full max-sm:ps-4 max-sm:border-0 max-sm:shadow-none",
+          "max-sm:[overflow-wrap:anywhere]"
         ]}
       >
         <.status_menu_items a={@a} dom={@dom} choices={@choices} hints={@hints} shown={@shown} />
@@ -11154,7 +11158,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         role="menuitem"
         aria-checked={to_string(status == @shown)}
         aria-describedby={hint && "#{@id_prefix}-hint-#{@dom}-#{status}"}
-        class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 transition-colors cursor-pointer aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
+        class="flex items-center gap-2 px-3 py-2 max-sm:min-h-11 rounded-lg text-sm w-full text-left hover:bg-base-200 transition-colors cursor-pointer aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
         {item_action(off?,
           "phx-click": "set_status",
           "phx-value-uuid": @a.uuid,

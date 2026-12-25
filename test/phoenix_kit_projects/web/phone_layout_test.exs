@@ -104,6 +104,20 @@ defmodule PhoenixKitProjects.Web.PhoneLayoutTest do
     assert render(page) =~ ".pkp-frame { --pkp-sticky-top: 0.5rem; }"
   end
 
+  test "the statuses of a row's menu are drawn in the menu, not beside it", ctx do
+    menu = "#assignment-menu-#{ctx.b.uuid}"
+    view = standalone(ctx)
+    [list] = classes(view, "#{menu} [data-pkp-submenu-list]")
+    assert "max-sm:static" in list
+    # It takes the menu's width and adds nothing to it: a long reason wraps.
+    assert "max-sm:w-0" in list and "max-sm:min-w-full" in list
+    # A finger's press opens it, not a pointer passing over.
+    refute "group-hover/pkpsub:block" in list
+
+    for item <- classes(view, "#{menu} [data-pkp-submenu] [role=menuitem]"),
+        do: assert("max-sm:min-h-11" in item)
+  end
+
   test "the buttons under a task's form fit: Delete is its icon, the rest wraps", ctx do
     path = "/en/admin/projects/#{ctx.root.uuid}/assignments/#{ctx.a.uuid}/edit"
     {:ok, view, _} = live(ctx.conn, path)
