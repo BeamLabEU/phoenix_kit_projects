@@ -2579,6 +2579,27 @@
     }).observe(document.body, { childList: true, subtree: true });
   }
 
+  // The fields the person has changed, by their form: only these may go back
+  // over a newer record, and a form without one keeps nothing. The events this
+  // script sends itself (`applyKept`) are not theirs.
+  var touched = typeof WeakMap === "function" ? new WeakMap() : null;
+  var replaying = false;
+
+  function touch(form, name) {
+    if (!touched.has(form)) touched.set(form, Object.create(null));
+    touched.get(form)[name] = true;
+  }
+
+  function noteTouch(e) {
+    var el = e.target;
+    if (!replaying && el && el.form && el.name && !ownChange(el)) touch(el.form, el.name);
+  }
+
+  if (touched) {
+    document.addEventListener("input", noteTouch, true);
+    document.addEventListener("change", noteTouch, true);
+  }
+
   // The rich (Leaf) editors of one frame: each editor's text as the person
   // left it (its live sync input; Leaf's markdown textarea as a fallback)
   // and what the server had rendered for it, so a newer server value is
@@ -2741,7 +2762,8 @@
         }),
         values: dialogs.map(function (dialog) {
           var form = dialog.querySelector(TYPED_FORM);
-          if (!form) return [];
+          var own = form && touched && touched.get(form);
+          if (!own) return [];
           return Array.prototype.slice
             .call(form.elements)
             .filter(function (el) {
@@ -2753,6 +2775,7 @@
             .map(function (el) {
               return {
                 name: el.name,
+                own: !!own[el.name],
                 value: el.value,
                 checked: el.type === "checkbox" || el.type === "radio" ? el.checked : null
               };
@@ -2790,15 +2813,13 @@
       this.timer = setTimeout(function () {
         if (self.gone) return;
         self.read();
-        // One window for one, and nothing typed in ours: the page's stays.
-        var typed = kept.rich.concat(kept.values).some(function (list) { return list.length > 0; });
-        var enough = self.frames.length === 1 && kept.frames.length === 1 && !typed;
-        if (self.frames.length > 1 || enough || self.shows(kept)) {
+        if (self.frames.length > 1 || self.shows(kept)) {
           self.giving = null;
           return;
         }
+        var typed = kept.rich.concat(kept.values).some(function (list) { return list.length > 0; });
         // Called with the host's answer already on the page.
-        self.pushEvent("pkp_restore_stack", { frames: kept.frames }, function () {
+        self.pushEvent("pkp_restore_stack", { frames: kept.frames, typed: typed }, function () {
           if (self.giving === kept) self.answered = true;
         });
         self.replay(kept, 0);
@@ -2884,6 +2905,7 @@
   }
 
   function offerKept(dialog, form, saved, kept) {
+    saved = saved.filter(function (field) { return field.own !== false; });
     if (!form || !keptDiffers(form, saved, kept)) return;
     var note = dialog.querySelector("[data-pkp-kept-note]");
     if (!note) return;
@@ -2898,6 +2920,15 @@
   }
 
   function applyKept(dialog, saved, kept, force) {
+    replaying = true;
+    try {
+      putBack(dialog, saved, kept, force);
+    } finally {
+      replaying = false;
+    }
+  }
+
+  function putBack(dialog, saved, kept, force) {
     var form = dialog.querySelector(TYPED_FORM);
     var restoredRich = restoreRich(dialog, kept, force);
     if (!form || (saved.length === 0 && !restoredRich)) return;
@@ -2907,6 +2938,7 @@
     // and the server never heard the restored values.
     var last = restoredRich;
     saved.forEach(function (field) {
+      if (field.own && touched) touch(form, field.name);
       var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
       Array.prototype.forEach.call(els, function (el) {
         if (el.type === "hidden" || ownChange(el)) return;
@@ -3342,6 +3374,7 @@
   window.PhoenixKitProjectsInternals.keepRich = keepRich;
   window.PhoenixKitProjectsInternals.restoreRich = restoreRich;
   window.PhoenixKitProjectsInternals.noteServer = noteServer;
+  window.PhoenixKitProjectsInternals.noteTouch = noteTouch;
   window.PhoenixKitProjectsInternals.keepStackReplay = function (values, rich, versions) {
     var hook = Object.create(KeepStack);
     hook.dialogs = function () {

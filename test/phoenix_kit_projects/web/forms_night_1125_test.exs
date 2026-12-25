@@ -257,7 +257,12 @@ defmodule PhoenixKitProjects.Web.FormsNight1125Test do
       render_click(view, "close_top_modal", %{"frame-ref" => to_string(kept.frame_ref)})
       reopened = open.()
 
+      # Nothing typed in it: the reopened one stays.
       render_hook(view, "pkp_restore_stack", %{"frames" => [kept.restore_token]})
+      assert stack(view) == [reopened]
+
+      payload = %{"frames" => [kept.restore_token], "typed" => true}
+      render_hook(view, "pkp_restore_stack", payload)
       assert [restored] = stack(view)
       refute restored.frame_ref == reopened.frame_ref
       assert restored.restore_token == kept.restore_token

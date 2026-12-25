@@ -19,7 +19,12 @@ function stub() {
 
 function browser() {
   const b = { now: 1000, href: "http://site/orders/1", timers: [] };
-  const document = stub();
+  const heard = [];
+  const document = new Proxy({ addEventListener: (type, f) => { if (type === "input" || type === "change") heard.push([type, f]); } }, {
+    get: (t, k) => (k in t ? t[k] : stub())
+  });
+  // An input event as the document hears it.
+  b.fire = (target) => heard.forEach(([type, f]) => type === "input" && f({ type, target }));
   const location = { get href() { return b.href; } };
   const window = { document, location, addEventListener() {}, removeEventListener() {} };
   window.window = window;
@@ -28,6 +33,7 @@ function browser() {
     Date: { now: () => b.now },
     setTimeout: (f) => b.timers.push(f), clearTimeout: (n) => { b.timers[n - 1] = null; },
     MutationObserver: function () { return stub(); },
+    Event: function (type) { this.type = type; },
     getComputedStyle: () => stub(), navigator: stub(), history: stub()
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8"), ctx);
@@ -44,11 +50,32 @@ const page = () => ({ parentElement: null });
 // each one's form.
 function host(b, root, id, frames, typed = []) {
   const view = { parentElement: { closest: () => root } };
-  const dialogOf = (value) => {
+  // A value is typed by the person unless it is given as `{ value }`, with
+  // the record's `version` where the form has one.
+  const dialogOf = (typedOr) => {
+    const untouched = typeof typedOr === "object";
+    const { value, version } = untouched ? typedOr : { value: typedOr, version: typedOr === "versioned" ? "v1" : null };
     const field = { name: "title", type: "text", value, getAttribute: () => null };
-    const attrs = { "data-pkp-version": value === "versioned" ? "v1" : null, "phx-auto-recover": value === "writes" ? "ignore" : undefined };
-    const form = { elements: [field], attrs, getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; } };
-    return { closest: () => view, querySelector: (s) => (s === "form[phx-change]" || (s === TYPED_FORM && attrs["phx-auto-recover"] !== "ignore") ? form : null), querySelectorAll: () => [] };
+    const words = { name: "words", type: "text", value: version || "", getAttribute: () => null };
+    const attrs = { "data-pkp-version": version, "phx-auto-recover": value === "writes" ? "ignore" : undefined };
+    const form = {
+      elements: [field, words], attrs, getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; },
+      querySelectorAll: (s) => form.elements.filter((el) => s === `[name="${el.name}"]`)
+    };
+    form.elements.forEach((el) => { el.form = form; el.fired = 0; el.dispatchEvent = () => { el.fired += 1; b.fire(el); }; });
+    const button = {};
+    const note = { hidden: true, querySelector: () => button };
+    if (!untouched && value !== "writes") b.fire(field);
+    return {
+      field, words, note, button,
+      closest: () => view,
+      querySelector: (s) => {
+        if (s === "[data-pkp-kept-note]") return note;
+        if (s === "form[phx-change]") return form;
+        return s.endsWith(TYPED_FORM) && attrs["phx-auto-recover"] !== "ignore" ? form : null;
+      },
+      querySelectorAll: () => []
+    };
   };
   const dialogs = typed.map(dialogOf);
   view.querySelectorAll = () => dialogs;
@@ -68,12 +95,14 @@ function host(b, root, id, frames, typed = []) {
   hook.replayed = [];
   hook.replay = (kept) => hook.replayed.push(kept.values[0] && kept.values[0][0] && kept.values[0][0].value);
   hook.el = { id, isConnected: true, dataset: { frames: JSON.stringify(frames) }, closest: () => view };
+  hook.dialogs_ = dialogs;
   hook.forms = dialogs.map((d) => d.querySelector("form[phx-change]"));
   hook.mounted();
   return hook;
 }
 
-const given = (...frames) => [["pkp_restore_stack", { frames }]];
+const given = (...frames) => [["pkp_restore_stack", { frames, typed: true }]];
+const givenUntyped = (...frames) => [["pkp_restore_stack", { frames, typed: false }]];
 
 test("the windows open at the drop are handed to the hook mounted after it, with what was typed", () => {
   const b = browser();
@@ -221,7 +250,7 @@ test("a form that writes at once is not kept, its window still comes back", () =
   assert.equal(first.kept.values[0].length, 0);
   const next = host(b, root, "k", []);
   b.tick();
-  assert.deepEqual(next.sent, given("project"));
+  assert.deepEqual(next.sent, givenUntyped("project"));
   assert.deepEqual(next.replayed, [undefined]);
 });
 
@@ -304,10 +333,10 @@ test("the windows are back, one not filled in yet: its copy goes on, the other's
   assert.deepEqual(last.giving.values.map((v) => v[0].value).join("|"), "one, typed on|two");
 });
 
-// The task in the address is open again before the copy goes back: it is
-// replaced only for the sake of what was typed.
-test("the one window the page reopened by itself is left alone when nothing was typed", () => {
-  for (const [value, sent] of [["writes", []], ["typed", given("view")]]) {
+// The task in the address is open again before the copy goes back: the host
+// replaces that window only for the sake of what was typed in it.
+test("the host is told whether anything was typed", () => {
+  for (const [value, sent] of [[{ value: "server" }, givenUntyped("view")], ["typed", given("view")]]) {
     const b = browser();
     const root = page();
     host(b, root, "k", ["view"], [value]).destroyed();
@@ -315,5 +344,84 @@ test("the one window the page reopened by itself is left alone when nothing was 
     hook.now(["view again"], [value]);
     b.tick();
     assert.deepEqual(hook.sent, sent);
+  }
+});
+
+// One window dropped and back, its form then as the server has it (`after`).
+function cycle(b, root, hook, after) {
+  hook.destroyed();
+  const back = host(b, root, "k", []);
+  delete back.replay;
+  b.tick();
+  back.answer(back.sent[0][1].frames);
+  back.now(null, [after]);
+  b.tick();
+  return Object.assign(back, { dialog: back.dialogs_[0] });
+}
+
+const saved = (value, version) => ({ value, version });
+
+test("a form nobody touched comes back as the server has it, without the note", () => {
+  const b = browser();
+  const root = page();
+  const { dialog } = cycle(b, root, host(b, root, "k", ["t"], [saved("old", "v1")]), saved("by another", "v2"));
+  assert.equal(dialog.field.value, "by another");
+  assert.equal(dialog.field.fired + dialog.words.fired, 0);
+  assert.equal(dialog.note.hidden, true);
+});
+
+test("the same for a form without a version", () => {
+  const b = browser();
+  const root = page();
+  const { dialog } = cycle(b, root, host(b, root, "k", ["t"], [saved("old", null)]), saved("by another", null));
+  assert.equal(dialog.field.value, "by another");
+  assert.equal(dialog.field.fired + dialog.words.fired, 0);
+});
+
+test("a touched one: the note, and its button puts back only what the person typed", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("old", "v1")]);
+  hook.dialogs_[0].field.value = "mine";
+  b.fire(hook.dialogs_[0].field);
+  const { dialog } = cycle(b, root, hook, saved("by another", "v2"));
+  assert.equal(dialog.field.value, "by another");
+  assert.equal(dialog.note.hidden, false);
+  dialog.button.onclick();
+  assert.equal(dialog.field.value, "mine");
+  assert.equal(dialog.words.value, "v2");
+});
+
+test("a touched one, nobody else saved: the text is back, and counts at the next drop too", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("old", "v1")]);
+  hook.dialogs_[0].field.value = "mine";
+  b.fire(hook.dialogs_[0].field);
+  const first = cycle(b, root, hook, saved("old", "v1"));
+  assert.equal(first.dialog.field.value, "mine");
+  assert.equal(first.dialog.note.hidden, true);
+  const second = cycle(b, root, first, saved("by another", "v2"));
+  assert.equal(second.dialog.note.hidden, false);
+  second.dialog.button.onclick();
+  assert.equal(second.dialog.field.value, "mine");
+  assert.equal(second.dialog.words.value, "v2");
+});
+
+// Closed before the script has looked at the page again (it looks every 200 ms).
+test("a window that came back, closed at once, another opened: the next drop keeps the other", () => {
+  for (const reopened of [null, ["a again"]]) {
+    const b = browser();
+    const root = page();
+    host(b, root, "k", ["a"], ["old"]).destroyed();
+    const hook = host(b, root, "k", []);
+    delete hook.replay;
+    if (reopened) hook.now(reopened, [{ value: "old" }]);
+    b.tick();
+    hook.answer(["a"]);
+    hook.now([], []);
+    hook.now(["b"], ["new"]);
+    hook.destroyed();
+    assert.deepEqual(next(b, root).sent, given("b"));
   }
 });

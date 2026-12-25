@@ -136,6 +136,26 @@ defmodule PhoenixKitProjects.Web.ReconnectWritesTest do
       refute version(conn, path, "subproject-form") == before
     end
 
+    # The page after the reconnect, saved as it stands by someone who had not
+    # touched it.
+    test "saved after the return, an untouched form writes no old value", %{conn: conn} do
+      template = fixture_project(%{"is_template" => "true"})
+      task = fixture_task()
+      {:ok, _} = Projects.update_project(template, %{"name" => "By another"})
+      {:ok, _} = Projects.update_task(task, %{"title" => "By another"})
+
+      for {path, form} <- [
+            {"templates/#{template.uuid}/edit", "template-form"},
+            {"tasks/#{task.uuid}/edit", "task-form"}
+          ] do
+        {:ok, view, _html} = live(conn, "/en/admin/projects/#{path}")
+        view |> form("##{form}") |> render_submit()
+      end
+
+      assert Projects.get_project(template.uuid).name == "By another"
+      assert Projects.get_task(task.uuid).title == "By another"
+    end
+
     test "a new one has none: nothing to write over", %{conn: conn, project: p} do
       for {path, form} <- [
             {"templates/new", "template-form"},

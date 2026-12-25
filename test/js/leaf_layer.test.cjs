@@ -79,9 +79,13 @@ test("nothing happens without an open dialog, or for a part already inside it", 
 });
 
 test("reconnect captures only forms owned by this popup host", () => {
+  const title = { name: "title", value: "Mine" };
+  const form = { elements: [title] };
+  title.form = form;
+  bundle.PhoenixKitProjectsInternals.noteTouch({ target: title });
   const own = {
     closest: () => host,
-    querySelector: () => ({ elements: [{ name: "title", value: "Mine" }] }),
+    querySelector: () => form,
     // The rich-editor capture reads each kept dialog's editors.
     querySelectorAll: () => []
   };

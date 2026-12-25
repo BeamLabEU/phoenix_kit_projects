@@ -682,8 +682,10 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
   # only while nothing is open, each through the same checks an `:opened`
   # passes: an embeddable LV, a session stripped of the host's own keys,
   # the depth cap.
-  def handle_event("pkp_restore_stack", %{"frames" => frames}, socket) when is_list(frames) do
-    if restorable?(socket, frames) and length(frames) <= socket.assigns.max_stack_depth do
+  def handle_event("pkp_restore_stack", %{"frames" => frames} = params, socket)
+      when is_list(frames) do
+    if restorable?(socket, frames, params["typed"] == true) and
+         length(frames) <= socket.assigns.max_stack_depth do
       restored =
         Enum.reduce_while(frames, assign(socket, modal_stack: []), fn token, acc ->
           case verify_frame(acc, token) do
@@ -705,9 +707,9 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
   # task: opening a task puts it in the address, so after every reconnect
   # that view came back first and the frames that were open (an edit form
   # with what was typed) were never restored (found 2026-11-26 checking the
-  # panel's restore fix in the browser). The view alone is handed back too: a
-  # comment may have been typed in it, and the browser asks only then.
-  defp restorable?(socket, frames) do
+  # panel's restore fix in the browser). The view alone goes back only when the
+  # browser says something was typed in it (a comment).
+  defp restorable?(socket, frames, typed?) do
     case socket.assigns.modal_stack do
       [] ->
         true
@@ -715,7 +717,8 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
       [%{lv: AssignmentViewLive, task_ref: ref}] when is_binary(ref) ->
         with [first | _] <- frames,
              {:ok, {lv, session}} <- verify_frame(socket, first) do
-          frame_task_ref(lv, session) == ref
+          frame_task_ref(lv, session) == ref and
+            (lv != AssignmentViewLive or length(frames) > 1 or typed?)
         else
           _ -> false
         end
