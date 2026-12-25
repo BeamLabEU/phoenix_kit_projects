@@ -196,6 +196,61 @@ defmodule PhoenixKitProjects.Web.RouteBoardTest do
              Enum.map([ctx.n1, n3, ctx.n2, sub], & &1.uuid)
   end
 
+  # The steps of a project in the plan's order, by title.
+  defp order(project), do: for(a <- Projects.list_assignments(project.uuid), do: a.task.title)
+
+  test "a drop into another column changes the status, never the order of the steps", ctx do
+    ctx = plan!(ctx)
+    [n3, n4] = for title <- ~w(n3 n4), do: step!(ctx.now, title)
+    view = board(ctx)
+
+    # Into an empty column, and above and below another card of the block.
+    drop(view, ctx.n1, "in_progress", [ctx.n1])
+    assert stored(ctx.n1).status == "in_progress"
+    assert order(ctx.now) == ~w(n1 n2 n3 n4)
+
+    drop(view, n4, "in_progress", [n4, ctx.n1])
+    drop(view, n3, "in_progress", [n4, ctx.n1, n3])
+    assert stored(n4).status == "in_progress" and stored(n3).status == "in_progress"
+    assert order(ctx.now) == ~w(n1 n2 n3 n4)
+
+    # Within the column it is the order that is meant.
+    drop(view, n4, "in_progress", [n4, ctx.n1, n3])
+    assert order(ctx.now) == ~w(n4 n1 n2 n3)
+  end
+
+  test "on the block's own page too, where no step waits for another", ctx do
+    root = fixture_project(%{"start_mode" => "immediate"})
+    {:ok, root} = Features.set_flags(root, %{"strict_order" => true})
+    {block, _} = subproject!(root, "Block")
+    [a, _b] = for title <- ~w(a b), do: step!(block, title)
+    {:ok, _} = Projects.start_project(root)
+    {:ok, block} = Features.set_flags(block, %{"view_board" => true})
+    {:ok, view, _} = live(ctx.conn, "/en/admin/projects/#{block.uuid}")
+
+    render_hook(view, "board_move", %{
+      "fromStatus" => "todo",
+      "moved_id" => a.uuid,
+      "status" => "in_progress",
+      "ordered_ids" => [a.uuid]
+    })
+
+    assert stored(a).status == "in_progress"
+    assert order(block) == ~w(a b)
+  end
+
+  test "a refused drop stores no order either", ctx do
+    ctx = plan!(ctx)
+    n3 = step!(ctx.now, "n3")
+    view = board(ctx)
+    drop(view, n3, "in_progress")
+
+    assert drop(view, ctx.n2, "in_progress", [n3, ctx.n2]) =~ "Close these first: n1"
+    drop_from(view, ctx.n1, "done", "in_progress", [n3, ctx.n1])
+    assert stored(ctx.n1).status == "todo"
+    assert order(ctx.now) == ~w(n1 n2 n3)
+  end
+
   test "a held step moved within its column is only reordered, inside its own block", ctx do
     ctx = plan!(ctx)
     n3 = step!(ctx.now, "n3")

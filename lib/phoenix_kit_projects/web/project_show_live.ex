@@ -5936,40 +5936,56 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   #
   # The column's `ordered_ids` is a PARTIAL list, so writing it as positions
   # would shove every card in the other columns to the end of the plan. Only
-  # ONE thing is taken from it — which card the moved one now sits before —
-  # and the new order is then rebuilt from the server's complete list. Every
-  # card the client never saw keeps its relative place; exactly one moves.
+  # ONE thing is taken from it — which card the moved one now sits before, or
+  # after when it is the last — and the new order is then rebuilt from the
+  # server's complete list. Every card the client never saw keeps its relative
+  # place; exactly one moves. With no card of its project beside it the order
+  # stays.
+  @spec reposition_from_drop(Phoenix.LiveView.Socket.t(), Assignment.t(), term()) ::
+          :moved | :kept
   defp reposition_from_drop(socket, %{uuid: uuid} = row, ordered_ids)
        when is_list(ordered_ids) do
     rows = rows_beside(socket.assigns, row.project_uuid)
     all = Enum.map(rows, & &1.uuid)
 
-    with idx when is_integer(idx) <- Enum.find_index(ordered_ids, &(&1 == uuid)),
-         rest <- Enum.reject(all, &(&1 == uuid)),
-         true <- uuid in all do
-      # The card it was dropped ABOVE. Looked up in the server's own list,
-      # so a uuid the client invented simply is not found and the move
-      # falls through to "leave the order alone".
-      anchor = ordered_ids |> Enum.drop(idx + 1) |> Enum.find(&(&1 in rest))
+    rest = List.delete(all, uuid)
 
-      reordered =
-        case anchor && Enum.find_index(rest, &(&1 == anchor)) do
-          nil -> rest ++ [uuid]
-          at -> List.insert_at(rest, at, uuid)
-        end
-
-      Projects.reorder_assignments(
-        row.project_uuid,
-        keep_outline(reordered, rows),
+    with true <- uuid in all,
+         {above, [_moved | below]} <- Enum.split_while(ordered_ids, &(&1 != uuid)),
+         at when is_integer(at) <- drop_index(rest, above, below),
+         reordered when reordered != all <- rest |> List.insert_at(at, uuid) |> keep_outline(rows) do
+      Projects.reorder_assignments(row.project_uuid, reordered,
         actor_uuid: Activity.actor_uuid(socket),
         broadcast: false
       )
+
+      :moved
     else
-      _ -> :ok
+      _ -> :kept
     end
   end
 
-  defp reposition_from_drop(_socket, _row, _ordered_ids), do: :ok
+  defp reposition_from_drop(_socket, _row, _ordered_ids), do: :kept
+
+  # Before the first card below it, else after the nearest one above. Looked up
+  # in the server's own list, so a uuid the client invented is not found.
+  defp drop_index(rest, above, below) do
+    place = &Enum.find_index(rest, fn uuid -> uuid == &1 end)
+
+    case Enum.find_value(below, place) do
+      nil ->
+        with at when is_integer(at) <- above |> Enum.reverse() |> Enum.find_value(place),
+             do: at + 1
+
+      at ->
+        at
+    end
+  end
+
+  # Whether a drop says anything about the order of the steps. Within its column
+  # always. Into another one not where the strict order acts: there it is the
+  # plan, and a column mostly empty says nothing about it.
+  defp drop_orders?(row, from, to), do: from == to or not Order.enabled?(row.project_uuid)
 
   # The rows of a project on the page: its own, or a block's.
   defp rows_beside(assigns, project_uuid) do
@@ -6173,13 +6189,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # Every value is whitelisted in the guard rather than trusted: these
   # reach a comparison and an atom, and `String.to_existing_atom/1` on
   # unfiltered input is how a client picks the atom table apart.
-  # A card dropped into another column. Only the STATUS is written.
-  #
-  # `ordered_ids` arrives with it and is ignored: a column holds a partial
-  # view of the project, and renumbering `position` from it would shove
-  # every card the client could not see to the end of the plan. Ignoring it
-  # makes that corruption structurally impossible here rather than
-  # something a future filter could re-enable.
+  # A card dropped into another column, or elsewhere in its own: the status,
+  # then the place (`reposition_from_drop/3`).
   #
   # `fromStatus` is the column the card was picked up in. Where it stands
   # now is the server's to say (`card_status/2`); the two differ when the row
@@ -6222,17 +6233,25 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             # gate is only `:update_status`: who may move a card but not
             # edit the plan (reorder_assignments' `:edit_tasks`) changes
             # its status and nothing else.
-            if Authz.can?(
-                 socket.assigns[:phoenix_kit_current_scope],
-                 record_project(socket, assignment),
-                 :edit_tasks
-               ),
-               do: reposition_from_drop(socket, assignment, params["ordered_ids"])
+            order =
+              if drop_orders?(assignment, params["fromStatus"], status) and
+                   Authz.can?(
+                     socket.assigns[:phoenix_kit_current_scope],
+                     record_project(socket, assignment),
+                     :edit_tasks
+                   ),
+                 do: reposition_from_drop(socket, assignment, params["ordered_ids"]),
+                 else: :kept
 
-            {:noreply,
-             socket
-             |> push_event("sortable:flash", %{uuid: uuid, status: "ok"})
-             |> load_assignments()}
+            # Nothing was written: the page has no change that would take the
+            # card back.
+            if order == :kept and params["fromStatus"] == status,
+              do: {:noreply, put_card_back(socket, uuid)},
+              else:
+                {:noreply,
+                 socket
+                 |> push_event("sortable:flash", %{uuid: uuid, status: "ok"})
+                 |> load_assignments()}
 
           # A dialog asks first; the card waits in its old column, marked.
           :pending ->
