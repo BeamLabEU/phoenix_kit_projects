@@ -7,8 +7,10 @@ defmodule PhoenixKitProjects.Web.DoneTaskStepBackTest do
 
   use PhoenixKitProjects.LiveCase, async: false
 
+  alias PhoenixKit.Activity.Entry
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.Projects
+  alias PhoenixKitProjects.Test.Repo, as: TestRepo
   alias PhoenixKitProjects.Web.AssignmentViewLive
 
   setup %{conn: conn} do
@@ -42,8 +44,8 @@ defmodule PhoenixKitProjects.Web.DoneTaskStepBackTest do
   defp logged(a) do
     import Ecto.Query, only: [from: 2]
 
-    PhoenixKitProjects.Test.Repo.one(
-      from(e in PhoenixKit.Activity.Entry,
+    TestRepo.one(
+      from(e in Entry,
         where: e.resource_uuid == ^a.uuid and e.action == "projects.assignment_reopened",
         where: is_nil(e.target_uuid),
         select: e.metadata

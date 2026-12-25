@@ -58,7 +58,7 @@ defmodule PhoenixKitProjects.Web.SamePersonTwoTabsTest do
     render_click(view, "open_embed", %{
       "lv" => to_string(AssignmentViewLive),
       "session" =>
-        Jason.encode!(%{
+        JSON.encode!(%{
           "project_id" => ctx.root.uuid,
           "id" => ctx.row.uuid,
           "step_intents" => ctx.root.uuid
@@ -139,7 +139,7 @@ defmodule PhoenixKitProjects.Web.SamePersonTwoTabsTest do
 
     render_click(page, "open_embed", %{
       "lv" => to_string(TaskFormLive),
-      "session" => Jason.encode!(%{"live_action" => "new", "host_ref" => "forged"})
+      "session" => JSON.encode!(%{"live_action" => "new", "host_ref" => "forged"})
     })
 
     windows(mine)

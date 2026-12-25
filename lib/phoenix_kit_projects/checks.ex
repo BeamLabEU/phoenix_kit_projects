@@ -312,9 +312,10 @@ defmodule PhoenixKitProjects.Checks do
   defp json_object(nil), do: {:ok, %{}}
 
   defp json_object(%{} = value) when not is_struct(value) do
-    with {:ok, json} <- Jason.encode(value),
-         true <- byte_size(json) <= @params_max,
-         {:ok, %{} = object} <- Jason.decode(json) do
+    json = JSON.encode!(value)
+
+    with true <- byte_size(json) <= @params_max,
+         {:ok, %{} = object} <- JSON.decode(json) do
       {:ok, object}
     else
       _ -> :error

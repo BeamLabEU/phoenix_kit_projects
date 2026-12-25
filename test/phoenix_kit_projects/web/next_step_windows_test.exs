@@ -10,7 +10,9 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
   import Ecto.Query, only: [from: 2]
   import PhoenixKitProjects.AssigneeFixtures
 
+  alias PhoenixKit.Users.Auth.User
   alias PhoenixKitProjects.{Features, Outline, Projects}
+  alias PhoenixKitProjects.Test.Repo, as: TestRepo
   alias PhoenixKitProjects.Web.{AssignmentViewLive, ProjectShowLive}
 
   @nobody "Nobody is told — nobody is on it."
@@ -93,8 +95,8 @@ defmodule PhoenixKitProjects.Web.NextStepWindowsTest do
       gone = user!("gone")
       ghost = person!(gone, %{name: "Gus Ghost"})
 
-      PhoenixKitProjects.Test.Repo.update_all(
-        from(u in PhoenixKit.Users.Auth.User, where: u.uuid == ^gone.uuid),
+      TestRepo.update_all(
+        from(u in User, where: u.uuid == ^gone.uuid),
         set: [is_active: false]
       )
 

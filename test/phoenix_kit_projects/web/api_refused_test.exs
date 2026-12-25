@@ -191,7 +191,7 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
     conn
     |> put_req_header("authorization", "Bearer #{token}")
     |> put_req_header("content-type", "application/json")
-    |> post("#{@base}/tasks/#{a.uuid}/transition", Jason.encode!(%{"status" => "todo"}))
+    |> post("#{@base}/tasks/#{a.uuid}/transition", JSON.encode!(%{"status" => "todo"}))
   end
 
   test "a reopen is never refused", ctx do
@@ -212,7 +212,7 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
       conn
       |> put_req_header("authorization", "Bearer #{token}")
       |> put_req_header("content-type", "application/json")
-      |> post("#{@base}/tasks/batch", Jason.encode!(%{"lines" => lines}))
+      |> post("#{@base}/tasks/batch", JSON.encode!(%{"lines" => lines}))
       |> json_response(201)
     end
 

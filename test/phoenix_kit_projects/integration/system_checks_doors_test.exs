@@ -369,7 +369,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDoorsTest do
                conn
                |> post(
                  "#{@base}/tasks/#{a.uuid}/transition",
-                 Jason.encode!(%{status: "in_progress"})
+                 JSON.encode!(%{status: "in_progress"})
                )
                |> json_response(200)
 
@@ -387,7 +387,7 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDoorsTest do
         |> put_req_header("authorization", "Bearer #{token}")
         |> put_req_header("accept", "application/json")
         |> put_req_header("content-type", "application/json")
-        |> post("#{@base}/tasks/#{a.uuid}/transition", Jason.encode!(%{status: "in_progress"}))
+        |> post("#{@base}/tasks/#{a.uuid}/transition", JSON.encode!(%{status: "in_progress"}))
         |> json_response(409)
 
       assert [%{"hint_code" => "awaiting"}] = body["error"]["details"]["reasons"]
