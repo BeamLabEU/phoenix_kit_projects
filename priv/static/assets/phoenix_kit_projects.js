@@ -2618,10 +2618,48 @@
     return last;
   }
 
+  // The popup host is a nested LiveView, and LiveView destroys those when the
+  // connection drops: the hook gets `destroyed`, never `disconnected`, and
+  // after the rejoin a new one is mounted on a new element. What was open goes
+  // from the one to the other here, under the page's own element, which a
+  // rejoin keeps and a navigation replaces.
+  var KEPT_MS = 60000;
+  var keptByPage = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  // The outermost LiveView an element is in.
+  function pageOf(el) {
+    var page = null;
+    var view = el.closest("[data-phx-session]");
+    while (view) {
+      page = view;
+      view = view.parentElement && view.parentElement.closest("[data-phx-session]");
+    }
+    return page;
+  }
+
+  function leaveKept(el, kept) {
+    // Out of the document: the page took the host away itself.
+    var page = keptByPage && kept && el.isConnected ? pageOf(el) : null;
+    if (!page) return;
+    var hosts = keptByPage.get(page) || {};
+    hosts[el.id] = { kept: kept, at: Date.now(), href: window.location.href };
+    keptByPage.set(page, hosts);
+  }
+
+  function takeKept(el) {
+    var page = keptByPage && pageOf(el);
+    var hosts = page && keptByPage.get(page);
+    var left = hosts && hosts[el.id];
+    if (!left) return null;
+    delete hosts[el.id];
+    return left.href === window.location.href && Date.now() - left.at <= KEPT_MS ? left.kept : null;
+  }
+
   var KeepStack = {
     mounted: function () {
       watchSyncInputs();
       this.read();
+      this.giveBack(takeKept(this.el));
     },
     updated: function () {
       this.read();
@@ -2629,6 +2667,14 @@
     destroyed: function () {
       this.gone = true;
       if (this.timer) clearTimeout(this.timer);
+      this.disconnected();
+      leaveKept(this.el, this.kept);
+      // LiveView recovers a form of the same id by itself on the rejoin,
+      // whatever its record has become; these go back by `replayFrame`.
+      this.dialogs().forEach(function (dialog) {
+        var form = dialog.querySelector("form[phx-change]");
+        if (versionOf(form)) form.setAttribute("phx-auto-recover", "ignore");
+      });
     },
     read: function () {
       try {
@@ -2644,7 +2690,16 @@
         return dialog.closest("[data-phx-session]") === host;
       });
     },
+    shows: function (kept) {
+      return JSON.stringify(this.frames) === JSON.stringify(kept.frames);
+    },
     disconnected: function () {
+      // Dropped again before all was back: still the same windows, unless the
+      // person has closed or opened one since.
+      if (this.giving && (!this.shown || this.shows(this.giving))) {
+        this.kept = this.giving;
+        return;
+      }
       if (!this.frames || this.frames.length === 0) {
         this.kept = null;
         return;
@@ -2681,8 +2736,13 @@
     reconnected: function () {
       var kept = this.kept;
       this.kept = null;
+      this.giveBack(kept);
+    },
+    giveBack: function (kept) {
       if (!kept) return;
       var self = this;
+      this.giving = kept;
+      this.shown = false;
       // The rejoin's own render first: the host may have reopened a task
       // from the address, and then nothing is handed back.
       // The address's task (one view frame) may be back already: the host
@@ -2691,8 +2751,10 @@
       this.timer = setTimeout(function () {
         if (self.gone) return;
         self.read();
-        if (self.frames.length > 1) return;
-        if (JSON.stringify(self.frames) === JSON.stringify(kept.frames)) return;
+        if (self.frames.length > 1 || self.shows(kept)) {
+          self.giving = null;
+          return;
+        }
         self.pushEvent("pkp_restore_stack", { frames: kept.frames });
         self.replay(kept, 0);
       }, 50);
@@ -2712,7 +2774,9 @@
       done = done || [];
       var dialogs = this.dialogs();
       var last = tries >= 50;
-      if (JSON.stringify(this.frames) !== JSON.stringify(kept.frames) || dialogs.length !== values.length) {
+      if (last) this.giving = null;
+      if (this.shows(kept)) this.shown = true;
+      if (!this.shows(kept) || dialogs.length !== values.length) {
         if (!last) self.timer = setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
         return;
       }
@@ -2731,6 +2795,8 @@
       }
       if (pending && !last) {
         self.timer = setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
+      } else {
+        this.giving = null;
       }
     }
   };
