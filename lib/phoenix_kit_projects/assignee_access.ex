@@ -15,10 +15,16 @@ defmodule PhoenixKitProjects.AssigneeAccess do
 
   Nothing else, and it is **not a role**: `Authz.effective_role/2`, member
   lists and every other action are as without it. Asked only by
-  `PhoenixKitProjects.Authz` (and never for the `:public` context). Every
-  answer is read from the database as stored now, so taking someone off a
-  task takes their access with it. An account that is not active, and a
-  staff record that is not, get nothing; any failed read answers no.
+  `PhoenixKitProjects.Authz` (and never for the `:public` context).
+
+  `:view` is a viewer's: somebody with one task in the tree reads all its
+  tasks, comments, files, hours and history.
+
+  The access does not end with the work: somebody whose task is done keeps
+  it, to reopen the task or to hear that it is on hold again. It ends when
+  they are taken off the task, when their account or staff record is no
+  longer active, and when the flag is switched off. Every answer is read
+  from the database as stored now; any failed read answers no.
 
   The API does not read this flag, on purpose: a personal key reaches what
   its owner's **role** reaches, and this is not a role. Such a key is refused

@@ -756,6 +756,10 @@ defmodule PhoenixKitProjects do
           %{
             key: "assignee_access",
             label: gettext_noop("Assignees can open and work their tasks"),
+            note:
+              gettext_noop(
+                "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments, files, hours and history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
+              ),
             default: false,
             requires: []
           },
