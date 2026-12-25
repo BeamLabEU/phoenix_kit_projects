@@ -134,6 +134,9 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
     * `"check_titles"` — `%{"titles" => %{key => text}}`: what the boxes hold.
     * `"check_remove"` — `%{"key"}`.
     * `"check_move"` — `%{"key", "to"}`: `"up"` / `"down"` in its phase.
+
+  An event that says what the list has already answers the very same entries,
+  so a form can tell that nothing changed.
   """
   @spec handle(String.t(), map(), [entry()]) :: {:ok, [entry()]} | {:error, String.t()}
   def handle(event, params, entries)
@@ -197,11 +200,14 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
 
   def handle("check_pick", %{"key" => key, "check_key" => check_key}, entries)
       when is_binary(check_key) do
+    check_key = String.trim(check_key)
+
     {:ok,
      update(entries, key, fn e ->
-       if e.mode == "manual",
+       # The check it has already: its params stay as they are.
+       if e.mode == "manual" or e.check_key == check_key,
          do: e,
-         else: with_defaults(%{e | check_key: String.trim(check_key), params: %{}})
+         else: with_defaults(%{e | check_key: check_key, params: %{}})
      end)}
   end
 
@@ -209,7 +215,7 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
       when is_binary(param) do
     {:ok,
      update(entries, key, fn e ->
-       if e.mode == "manual",
+       if e.mode == "manual" or same_value?(e.params[param], value),
          do: e,
          else: retitle(%{e | params: Map.put(e.params, param, value)})
      end)}
@@ -238,6 +244,10 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
   end
 
   def handle(event, params, entries, _rights?), do: handle(event, params, entries)
+
+  # A stored number and the text its box sends.
+  defp same_value?(held, value) when is_integer(held), do: Integer.to_string(held) == value
+  defp same_value?(held, value), do: held == value
 
   defp update(entries, key, fun),
     do: Enum.map(entries, fn e -> if e.key == key, do: fun.(e), else: e end)

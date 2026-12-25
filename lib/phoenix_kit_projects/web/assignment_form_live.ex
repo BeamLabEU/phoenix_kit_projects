@@ -480,15 +480,21 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
   defp check_event(event, params, socket) do
     if editable_checks?(socket) do
-      case CheckDraft.handle(event, params, socket.assigns.check_draft, system_rights?(socket)) do
+      held = socket.assigns.check_draft
+
+      case CheckDraft.handle(event, params, held, system_rights?(socket)) do
+        # Nothing changed (LiveView sends the small forms again after a
+        # dropped connection): nothing to save, no question at Close.
+        {:ok, ^held} ->
+          {:noreply, socket}
+
         {:ok, draft} ->
           {:noreply,
            socket
            |> assign(check_draft: draft)
            |> assign(
              :check_seq,
-             socket.assigns.check_seq +
-               if(length(draft) > length(socket.assigns.check_draft), do: 1, else: 0)
+             socket.assigns.check_seq + if(length(draft) > length(held), do: 1, else: 0)
            )
            |> WebHelpers.mark_dirty()}
 

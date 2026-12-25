@@ -132,9 +132,15 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   defp system_rights?(socket), do: Authz.settings?(socket.assigns[:phoenix_kit_current_scope])
 
   defp check_event(event, params, socket) do
-    case CheckDraft.handle(event, params, socket.assigns.check_draft, system_rights?(socket)) do
+    held = socket.assigns.check_draft
+
+    case CheckDraft.handle(event, params, held, system_rights?(socket)) do
+      # Nothing changed: nothing to save, no question at Close.
+      {:ok, ^held} ->
+        {:noreply, socket}
+
       {:ok, draft} ->
-        added? = length(draft) > length(socket.assigns.check_draft)
+        added? = length(draft) > length(held)
 
         {:noreply,
          socket

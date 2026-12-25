@@ -68,6 +68,61 @@ defmodule PhoenixKitProjects.Web.SystemChecksFormTest do
 
   @system_row {"Paid at least 50 %", "system", "host.paid", %{"percent" => 50}}
 
+  # What LiveView sends by itself after a dropped connection: every small form
+  # as it was. The window asked "Close without saving?" though nobody typed.
+  describe "events that change nothing" do
+    defp dirty?(view), do: :sys.get_state(view.pid).socket.assigns.dirty?
+
+    defp same_again(view, paid, keys) do
+      render_click(view, "check_titles", %{"titles" => %{keys => "Keys"}})
+      render_click(view, "check_mode", %{"key" => keys, "mode" => "manual"})
+      render_click(view, "check_mode", %{"key" => paid, "mode" => "system"})
+      render_click(view, "check_pick", %{"key" => paid, "check_key" => "host.paid"})
+
+      render_click(view, "check_param", %{"key" => paid, "param" => "percent", "value" => "50"})
+    end
+
+    test "do not mark the task's form as changed; a real change does", ctx do
+      {:ok, view, _} = edit(admin(ctx), ctx)
+      same_again(view, ctx.paid.uuid, ctx.keys.uuid)
+      refute dirty?(view)
+
+      render_click(view, "check_param", %{
+        "key" => ctx.paid.uuid,
+        "param" => "percent",
+        "value" => "60"
+      })
+
+      assert dirty?(view)
+    end
+
+    test "nor the library task's", ctx do
+      {:ok, task} =
+        Projects.create_task(
+          %{
+            "title" => "Lib",
+            "checks" => [
+              %{"phase" => "start", "title" => "Keys"},
+              %{
+                "phase" => "finish",
+                "title" => "Paid",
+                "mode" => "system",
+                "check_key" => "host.paid",
+                "params" => %{"percent" => 50}
+              }
+            ]
+          },
+          system_rights?: true
+        )
+
+      {:ok, view, _} = live(admin(ctx), "/en/admin/projects/tasks/#{task.uuid}/edit")
+      same_again(view, "d1", "d0")
+      refute dirty?(view)
+      render_click(view, "check_titles", %{"titles" => %{"d0" => "Other keys"}})
+      assert dirty?(view)
+    end
+  end
+
   describe "the task's form, without the settings right" do
     test "a forged event changes nothing, says why, and Save writes the list as it was", ctx do
       {:ok, view, _} = edit(as(ctx, @plain_rights), ctx)

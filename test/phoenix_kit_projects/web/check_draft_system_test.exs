@@ -77,6 +77,33 @@ defmodule PhoenixKitProjects.Web.CheckDraftSystemTest do
     end
   end
 
+  # LiveView sends the small forms of a condition again after a dropped
+  # connection, as they were.
+  describe "an event with what the condition has already" do
+    test "leaves the list exactly as it was" do
+      {:ok, [e]} =
+        CheckDraft.handle(
+          "check_add_system",
+          %{"phase" => "start", "check_key" => "host.paid"},
+          []
+        )
+
+      stored = %{e | params: %{"percent" => 50}, title: "Paid at least 50 %"}
+      manual = %{stored | key: "m", mode: "manual", check_key: nil, params: %{}, title: "Keys"}
+      list = [stored, manual]
+
+      for {event, params} <- [
+            {"check_mode", %{"key" => e.key, "mode" => "system"}},
+            {"check_mode", %{"key" => "m", "mode" => "manual"}},
+            {"check_pick", %{"key" => e.key, "check_key" => "host.paid"}},
+            {"check_param", %{"key" => e.key, "param" => "percent", "value" => "50"}},
+            {"check_titles", %{"titles" => %{"m" => "Keys"}}}
+          ] do
+        assert {event, CheckDraft.handle(event, params, list)} == {event, {:ok, list}}
+      end
+    end
+  end
+
   describe "check_param, check_pick, check_mode" do
     test "a param makes the text again" do
       [e] = add!([])
