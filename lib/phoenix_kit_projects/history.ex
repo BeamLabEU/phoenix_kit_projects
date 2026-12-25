@@ -481,7 +481,8 @@ defmodule PhoenixKitProjects.History do
     folded =
       notices
       |> Enum.group_by(
-        &{&1.action, &1.task && &1.task.uuid, &1.actor_uuid, DateTime.to_unix(&1.at)}
+        &{&1.action, &1.task && &1.task.uuid, &1.actor_uuid, DateTime.to_unix(&1.at),
+         &1.meta["met"]}
       )
       |> Enum.flat_map(fn {_key, group} -> by_cause(group) end)
       |> Enum.map(fn [first | _] = group ->

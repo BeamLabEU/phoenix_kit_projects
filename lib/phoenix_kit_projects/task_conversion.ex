@@ -22,13 +22,14 @@ defmodule PhoenixKitProjects.TaskConversion do
   (`Outline.with_project_lock/2`). A moved task gets the next free number
   of the project it moves to (`KEY-n` is per project), and the time logged
   on it moves with it. Dependencies move with their endpoints. A dependency that would span
-  two projects is removed.
+  two projects is removed; where the order is strict or the turn passes, what
+  waited on a subtask of the task waits on the sub-project instead.
   """
 
   import Ecto.Query
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.{AssigneeSet, Checks, Handoffs, Outline, Projects}
+  alias PhoenixKitProjects.{AssigneeSet, Checks, Handoffs, Order, Outline, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Dependency, Project, Task, WorkEntry}
 
@@ -69,7 +70,7 @@ defmodule PhoenixKitProjects.TaskConversion do
     # put the child past the depth the tree reads walk).
     result =
       Projects.with_subproject_links_lock(fn ->
-        case convert_in_lock(row, opts) do
+        case convert_in_lock(row, Keyword.put(opts, :held, held)) do
           {:ok, done} -> done
           {:error, reason} -> RepoHelper.repo().rollback(reason)
         end
@@ -80,7 +81,7 @@ defmodule PhoenixKitProjects.TaskConversion do
       # from its new project from now on (`Projects`' rollup).
       {:ok, child} = Projects.start_ongoing({:ok, child})
       Projects.recompute_project_completion(child.uuid)
-      # A dependency between a task that went down and one that stayed is gone.
+      # What waited on a task that went down and could not wait on the block.
       Handoffs.let_go(row.project_uuid, held)
       announce(row.project_uuid, child.uuid, row.uuid)
       Projects.broadcast_project_updated(child)
@@ -95,6 +96,8 @@ defmodule PhoenixKitProjects.TaskConversion do
            :ok <- no_conditions(row) do
         rows = project_rows(parent.uuid)
         moving = Outline.descendants(rows, row.uuid)
+
+        waited = waited_on(moving, opts[:held])
 
         child = insert_child!(parent, row, opts)
         move_rows!(moving, child.uuid, under: {row.uuid, nil}, after_position: 0)
@@ -116,6 +119,8 @@ defmodule PhoenixKitProjects.TaskConversion do
           )
           |> repo().update!()
 
+        Projects.wait_on_block(parent.uuid, waited, row.uuid)
+
         # A one-off task existed only for this row; the row now links the
         # sub-project, so the task goes, as the delete paths remove one
         # (vibe). A library task stays.
@@ -130,6 +135,27 @@ defmodule PhoenixKitProjects.TaskConversion do
       end
     end)
   end
+
+  # The rows that stay and wait on an open one that goes down: that work is
+  # there still, one level lower, so they wait on the block instead. All of them
+  # where the strict order acts, the ones the turn would reach (`held`) where it
+  # passes; elsewhere the dependency goes, as ever.
+  defp waited_on([%Assignment{project_uuid: project_uuid} | _] = moving, held) do
+    uuids = Enum.map(moving, & &1.uuid)
+    open = for %{status: status, uuid: uuid} <- moving, status != "done", do: uuid
+
+    waiting =
+      from(d in Dependency,
+        where: d.depends_on_uuid in ^open and d.assignment_uuid not in ^uuids,
+        distinct: true,
+        select: d.assignment_uuid
+      )
+      |> repo().all()
+
+    if Order.enabled?(project_uuid), do: waiting, else: Enum.filter(waiting, &(&1 in held))
+  end
+
+  defp waited_on([], _held), do: []
 
   # A sub-project's row has no conditions (V31); the ones the task holds
   # are the person's to remove first. The rows moved down keep theirs.

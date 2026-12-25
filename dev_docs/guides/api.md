@@ -249,9 +249,9 @@ sha256 of `project_uuid:header`, V24), so the same header sent to two projects
 is two requests; a replay answers the stored response with an
 `Idempotent-Replayed: true` header. **Required** on the ledger POSTs (appends
 nobody can undo), honoured on task create and transitions. Panel: the one
-thing to block v1 on. A 409 `refused` is not stored: it wrote nothing and asks to
-be sent again once the conditions are ticked and the open tasks closed, so the
-same key runs the work then. A retry that arrives while the first request with that key
+thing to block v1 on. A 409 `refused` or `cycle` is not stored: it wrote nothing and
+may be sent again once the conditions are ticked and the open tasks closed, or
+the dependency in the way is taken off, so the same key runs the work then. A retry that arrives while the first request with that key
 is still running answers 409 `in_progress` and runs nothing. "Still running" is
 a database fact, not a timer: the request pins a connection and holds a Postgres
 session advisory lock on (key, header) while it works, so a slow call is never

@@ -968,7 +968,7 @@ defmodule PhoenixKitProjects.ApiKeys do
   # Holding the lock, no other live request has this pair. The key is
   # RESERVED before the work runs (a pending row, status 0); a pending row
   # found here belongs to a request that died (it would hold the lock
-  # otherwise), so it is taken over. A 5xx and a `refused` free the key
+  # otherwise), so it is taken over. A 5xx, a `refused` and a `cycle` free the key
   # again so a retry may run the work.
   defp locked(key_uuid, idempotency_key, fun) do
     case reserve(key_uuid, idempotency_key) do

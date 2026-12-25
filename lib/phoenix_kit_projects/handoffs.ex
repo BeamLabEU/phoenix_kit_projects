@@ -995,7 +995,7 @@ defmodule PhoenixKitProjects.Handoffs do
   # Work already under way that was waiting on this — on hold since it was
   # reopened, or started early: it can go on now.
   defp woken(row, done) do
-    resumed = if done == %{}, do: done, else: Map.put(done, "resume", true)
+    resumed = Map.put(done, "resume", true)
 
     own =
       case row.status do

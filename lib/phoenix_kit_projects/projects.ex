@@ -6563,6 +6563,21 @@ defmodule PhoenixKitProjects.Projects do
     :ok
   end
 
+  @doc false
+  # A task made a sub-project, inside its transaction: each of `uuids`, which
+  # waited on a task that went down with it, waits on its row `block`. Not the
+  # block's own row, and not where that would close a circle.
+  @spec wait_on_block(uuid(), [uuid()], uuid()) :: :ok
+  def wait_on_block(project_uuid, uuids, block) do
+    for uuid <- uuids -- [block], not closes_circle?(project_uuid, uuid, block, []) do
+      %Dependency{}
+      |> Dependency.changeset(%{assignment_uuid: uuid, depends_on_uuid: block})
+      |> repo().insert!(on_conflict: :nothing)
+    end
+
+    :ok
+  end
+
   # What the deleted rows among `uuids` waited on that stays, through them.
   defp predecessors_outside(uuids, deps, {gone, done} = sets, seen) do
     uuids

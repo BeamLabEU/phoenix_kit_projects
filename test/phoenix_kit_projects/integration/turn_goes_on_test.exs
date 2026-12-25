@@ -81,6 +81,19 @@ defmodule PhoenixKitProjects.Integration.TurnGoesOnTest do
   defp line(row, depth),
     do: %{"id" => row.uuid, "text" => Assignment.label(fresh(row)), "depth" => depth}
 
+  test "a step under way is told to go on when what it waited on is not needed", ctx do
+    a = task!(ctx.project, "a", [], %{"optional" => true})
+    b = ctx.project |> task!("b", on(ctx.person)) |> after!(a) |> start!()
+
+    {:ok, _} = Projects.update_assignment_status(fresh(a), %{status: "done", skipped: true})
+    Projects.recompute_project_completion(ctx.project.uuid)
+
+    assert [%{row: row, meta: meta}] = told(ctx.person)
+    assert row == b.uuid
+    assert meta["notification_text"] =~ "Go on with “b”"
+    refute meta["notification_text"] =~ "“a”"
+  end
+
   describe "a dependency removed" do
     test "passes the turn when it was the last open one", %{project: p, person: person} do
       [a, b] = for title <- ~w(a b), do: task!(p, title)
@@ -239,16 +252,70 @@ defmodule PhoenixKitProjects.Integration.TurnGoesOnTest do
     end
   end
 
-  test "a wait that goes with a task made a sub-project passes the turn", ctx do
-    row = task!(ctx.project, "row")
-    under = task!(ctx.project, "under")
-    {:ok, _} = Outline.move(fresh(under), row.uuid)
-    c = ctx.project |> waiting!("c") |> after!(under)
+  describe "a task made a sub-project" do
+    setup ctx do
+      row = task!(ctx.project, "row")
+      under = task!(ctx.project, "under")
+      {:ok, _} = Outline.move(fresh(under), row.uuid)
+      {:ok, row: row, under: under}
+    end
 
-    {:ok, _} = TaskConversion.to_subproject(fresh(row))
-    assert Projects.list_dependencies(c.uuid) == []
-    assert status(c) == "todo"
+    test "holds what waited on a task under it: that work is still open", ctx do
+      c = ctx.project |> waiting!("c", on(ctx.person)) |> after!(ctx.under)
+
+      {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))
+      assert waits_on(c) == [ctx.row.uuid]
+      assert status(c) == "waiting"
+      assert told(ctx.person) == []
+
+      done!(fresh(ctx.under))
+      assert status(c) == "todo"
+    end
+
+    test "is not waited on for a task under it that is done", ctx do
+      other = task!(ctx.project, "other")
+      still = task!(ctx.project, "still open")
+      {:ok, _} = Outline.move(fresh(still), ctx.row.uuid)
+      c = ctx.project |> waiting!("c") |> after!(ctx.under) |> after!(other)
+      done!(ctx.under)
+
+      {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))
+      assert waits_on(c) == [other.uuid]
+    end
+
+    test "is waited on once by a step that waited on both", ctx do
+      c = ctx.project |> waiting!("c") |> after!(ctx.under) |> after!(ctx.row)
+      {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))
+      assert waits_on(c) == [ctx.row.uuid]
+    end
+
+    test "does not wait on itself through that step, which goes on", ctx do
+      c = ctx.project |> waiting!("c") |> after!(ctx.under)
+      after!(ctx.row, c)
+
+      {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))
+      assert waits_on(c) == []
+      assert status(c) == "todo"
+    end
+
+    @tag strict: true, passing: false
+    test "keeps the strict order too", ctx do
+      c = ctx.project |> task!("c") |> after!(ctx.under)
+      {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))
+      assert waits_on(c) == [ctx.row.uuid]
+    end
+
+    test "leaves the dependencies as before where nothing keeps the order", ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"turn_passing" => false})
+      c = ctx.project |> waiting!("c") |> after!(ctx.under)
+      {:ok, _} = TaskConversion.to_subproject(fresh(ctx.row))
+      assert waits_on(c) == []
+      assert status(c) == "waiting"
+    end
   end
+
+  defp waits_on(row),
+    do: row.uuid |> Projects.list_dependencies() |> Enum.map(& &1.depends_on_uuid)
 
   describe "a project that has not started" do
     @describetag started: false

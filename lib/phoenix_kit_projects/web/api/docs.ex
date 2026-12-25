@@ -1760,7 +1760,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
       with the same status as the first answer). Derive the key from the CONTENT — task, kind,
       what you are reporting, the turn it belongs to — not from a random draw, so a turn replayed
       after a restart or a context reset posts once. `POST /tasks`, `POST /subprojects` and the
-      transitions honour the header too; a transition answered 409 `refused` changed nothing and is
+      transitions honour the header too; a 409 `refused` or `cycle` changed nothing and is
       not kept, so the same key may be sent again once what held the task is dealt with.
     - **Completing the last open task completes the project** (its `completed_at` is set) — and
       when that project is a sub-project whose row was the parent's last open one, the parent
