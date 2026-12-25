@@ -38,6 +38,7 @@ defmodule PhoenixKitProjects.Errors do
           | :too_deep
           | :subprojects_off
           | :missing_child_project
+          | :stale
 
   @doc """
   Translates a Projects error atom into a user-facing message.
@@ -75,6 +76,10 @@ defmodule PhoenixKitProjects.Errors do
 
   def message(:missing_child_project),
     do: gettext("The template changed while it was being copied. Try again.")
+
+  # A task that is not where, or not what, the caller's copy says.
+  def message(:stale),
+    do: gettext("The task has changed since this page was opened. Reload it and try again.")
 
   def message(_other), do: gettext("Something went wrong. Please try again.")
 end

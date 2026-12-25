@@ -5311,6 +5311,9 @@ defmodule PhoenixKitProjects.Projects do
   refused whole), `:not_a_task` — writes nothing at all. The history line of
   the change is written once the transaction has committed.
 
+  A save that changes the status or the conditions of a task that has gone to
+  another project since `a` was read is `{:error, :stale}`, nothing written.
+
   A status the form moves forward (to `in_progress`, or to `done`) is
   refused while the task's conditions are not ticked or, where the strict
   order acts, something it waits on is open: `{:error, {:refused, reasons}}`
@@ -5342,6 +5345,7 @@ defmodule PhoenixKitProjects.Projects do
              | :closed
              | :not_a_task
              | :not_found
+             | :stale
              | {:refused, [Gate.reason()]}}
   def update_assignment_form(%Assignment{} = a, attrs, opts \\ []) do
     ask_system(a, Assignment.changeset(a, attrs))
@@ -5431,6 +5435,9 @@ defmodule PhoenixKitProjects.Projects do
       repo().transaction(fn ->
         # Project, then row, as a status change takes them; the list last.
         case locked_update(cs, a, nil, nil) do
+          :stale ->
+            repo().rollback(:stale)
+
           {:refused, reasons} ->
             repo().rollback({:refused, reasons})
 
@@ -5465,7 +5472,8 @@ defmodule PhoenixKitProjects.Projects do
   # transaction, so the event never claims a transition that did not happen.
   #
   # With `expect` (the status the caller saw) the locked status must still
-  # be that one, or nothing is written: `{:error, :stale}`. Answered without
+  # be that one, or nothing is written: `{:error, :stale}`. The same answer when
+  # the row has gone to another project since it was read. Answered without
   # a rollback — nothing was written — so a caller's own transaction around
   # it (the next-up confirm) is not poisoned and may go on. A move the
   # conditions or the strict order stop (`Gate`) is answered the same way:
@@ -5504,18 +5512,23 @@ defmodule PhoenixKitProjects.Projects do
       )
     )
 
-    {was, child_project_uuid, optional?} =
+    {was, child_project_uuid, optional?, project_uuid} =
       repo().one(
         from(x in Assignment,
           where: x.uuid == ^a.uuid,
-          select: {x.status, x.child_project_uuid, x.optional},
+          select: {x.status, x.child_project_uuid, x.optional, x.project_uuid},
           lock: "FOR NO KEY UPDATE"
         )
-      ) || {a.status, a.child_project_uuid, a.optional}
+      ) || {a.status, a.child_project_uuid, a.optional, a.project_uuid}
 
     row = %{uuid: a.uuid, status: was, child_project_uuid: child_project_uuid}
 
     cond do
+      # The project locked and about to be judged is the one the row has left:
+      # its conditions and its place in the order are in another.
+      project_uuid != a.project_uuid ->
+        :stale
+
       is_binary(expect) and was != expect ->
         :stale
 
@@ -5965,6 +5978,10 @@ defmodule PhoenixKitProjects.Projects do
       is no longer that one — somebody started it meanwhile — nothing is
       written and the answer is `{:error, :stale}`, so a stale screen
       never overwrites a newer status.
+
+  With or without it a task that has gone to another project since `a` was
+  read (its parent made a sub-project, or a task again) is `{:error, :stale}`:
+  it is judged by the project it lies in, never by the one it left.
 
   A move forward — to `in_progress` from `waiting` / `todo`, or to `done` —
   is refused while the task's conditions are not ticked (those "before it
@@ -6621,14 +6638,15 @@ defmodule PhoenixKitProjects.Projects do
 
   @doc """
   Marks an assignment done, stamping `completed_by_uuid` and `completed_at`.
-  Refused (`{:error, {:refused, reasons}}`) as `update_assignment_status/3`
+  Refused (`{:error, {:refused, reasons}}`, or `{:error, :stale}` for a task that
+  has gone to another project) as `update_assignment_status/3`
   refuses a move to `done`. One that is done already is returned as it is:
   the first person and time stay. A caller that writes the act into the history
   asks `close_assignment/2`, which tells the two apart.
   """
   @spec complete_assignment(Assignment.t(), uuid() | nil) ::
           {:ok, Assignment.t()}
-          | {:error, Ecto.Changeset.t() | :not_found | {:refused, [Gate.reason()]}}
+          | {:error, Ecto.Changeset.t() | :not_found | :stale | {:refused, [Gate.reason()]}}
   def complete_assignment(%Assignment{} = a, completed_by_uuid) do
     with {:already, done} <- close_assignment(a, completed_by_uuid), do: {:ok, done}
   end
@@ -6640,19 +6658,24 @@ defmodule PhoenixKitProjects.Projects do
   @spec close_assignment(Assignment.t(), uuid() | nil) ::
           {:ok, Assignment.t()}
           | {:already, Assignment.t()}
-          | {:error, Ecto.Changeset.t() | :not_found | {:refused, [Gate.reason()]}}
+          | {:error, Ecto.Changeset.t() | :not_found | :stale | {:refused, [Gate.reason()]}}
   def close_assignment(%Assignment{} = a, completed_by_uuid) do
-    case repo().one(from(x in Assignment, where: x.uuid == ^a.uuid, select: x.status)) do
+    case repo().one(
+           from(x in Assignment, where: x.uuid == ^a.uuid, select: {x.status, x.project_uuid})
+         ) do
       nil ->
         {:error, :not_found}
 
-      "done" ->
+      {"done", _project_uuid} ->
         case get_assignment(a.uuid) do
           nil -> {:error, :not_found}
           done -> {:already, done}
         end
 
-      was ->
+      {_was, project_uuid} when project_uuid != a.project_uuid ->
+        {:error, :stale}
+
+      {was, _project_uuid} ->
         attrs = %{
           status: "done",
           completed_by_uuid: completed_by_uuid,
@@ -6669,7 +6692,8 @@ defmodule PhoenixKitProjects.Projects do
   end
 
   @doc "Reverts an assignment to `todo` and clears its completion fields."
-  @spec reopen_assignment(Assignment.t()) :: {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
+  @spec reopen_assignment(Assignment.t()) ::
+          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | :stale}
   def reopen_assignment(%Assignment{} = a) do
     update_assignment_status(a, %{
       status: "todo",

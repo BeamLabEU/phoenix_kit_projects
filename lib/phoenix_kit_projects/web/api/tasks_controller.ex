@@ -1176,6 +1176,15 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
       {:error, :not_found} ->
         Json.error_body(404, "not_found", "The task is gone.")
 
+      # It went to another project after this request read it, where the key
+      # may have other rights.
+      {:error, :stale} ->
+        Json.error_body(
+          409,
+          "conflict",
+          "The task has moved to another project. Reload it, then decide again."
+        )
+
       # The conditions or the strict order keep it where it is: said, with
       # what to do first; nothing was written, so nothing is logged.
       {:error, {:refused, reasons}} ->
