@@ -264,15 +264,13 @@ into every emit — the popup host relies on this for race-safe pops.
 
 - **Multi-tenant topic namespacing** — out of scope until core
   grows tenants. Document that the host owns the topic name.
-- **Embed-path authorization** — there is **none** in this module, by
-  design. The `permission: "projects"` gate is enforced only by core's
-  `:phoenix_kit_ensure_admin` `on_mount`, which runs for **router-mounted**
-  admin pages — it does **not** run for an off-router (`live_render`)
-  mount. So embedded mutation handlers are NOT role-gated, and
-  `assign_embed_user/2` reconstructs the viewer for **audit + the comments
-  composer, not authorization**. The **host MUST gate the embedding page**
-  to projects-authorized users (the same way it owns which page hosts the
-  embed). PopupHost is a UI shell, not an auth boundary.
+- **Embed-path authorization** — the `permission: "projects"` gate is
+  enforced only by core's `:phoenix_kit_ensure_admin` `on_mount`, which runs
+  for **router-mounted** admin pages, not for an off-router (`live_render`)
+  mount. So every embeddable page asks its own rights (`Authz`) of the viewer
+  `assign_embed_user/2` rebuilds, at mount and at its events. Those checks
+  trust `session["current_user_uuid"]`: the **host** must take it from its own
+  trusted scope. PopupHost is a UI shell, not an auth boundary.
 - **`previous_record` in `:saved` payload** — overkill for v1; add
   if a host genuinely needs diff display.
 - **Cross-module promotion** to `PhoenixKitWeb.Components.PopupHost`

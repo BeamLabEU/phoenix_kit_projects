@@ -507,21 +507,9 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
   end
 
   defp apply_action(socket, :new, params) do
-    template_uuid = Map.get(params, "template")
-    templates = Projects.list_templates()
-    project = %Project{}
-
-    socket
-    |> assign(Crumbs.section())
-    |> assign(
-      # Trail: Admin Panel / Projects / New project (see `Web.Crumbs`).
-      page_title: gettext("New project"),
-      project: project,
-      live_action: :new,
-      templates: templates,
-      selected_template: template_uuid
-    )
-    |> assign_form(Projects.change_project(project))
+    if Authz.can_use_templates?(socket.assigns[:phoenix_kit_current_scope]),
+      do: apply_new(socket, params),
+      else: refuse_new(socket)
   end
 
   defp apply_action(socket, :edit, %{"id" => id}) do
@@ -532,7 +520,7 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
     project =
       case Projects.get_project(id) do
         %Project{is_template: true} = template ->
-          template
+          if Authz.can_use_templates?(socket.assigns[:phoenix_kit_current_scope]), do: template
 
         %Project{} = project ->
           if Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :edit_settings),
@@ -555,8 +543,7 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
           selected_template: nil
         )
         |> assign_form(Projects.change_project(%Project{}))
-        |> put_flash(:error, gettext("Project not found."))
-        |> WebHelpers.close_or_navigate(Paths.projects())
+        |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())
 
       project ->
         # The record the form edits holds short refs (`#ACME-42`) where the
@@ -610,8 +597,45 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
       selected_template: nil
     )
     |> assign_form(Projects.change_project(%Project{}))
-    |> put_flash(:error, gettext("Project not found."))
-    |> WebHelpers.close_or_navigate(Paths.projects())
+    |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())
+  end
+
+  # `:new` as the router's permission would have it: without it, no template
+  # is listed or previewed.
+  defp refuse_new(socket) do
+    project = %Project{}
+
+    socket
+    |> assign(
+      page_title: "",
+      project: project,
+      live_action: :new,
+      templates: [],
+      selected_template: nil
+    )
+    |> assign_form(Projects.change_project(project))
+    |> WebHelpers.close_refused(
+      gettext("You don't have permission to do that here."),
+      Paths.projects()
+    )
+  end
+
+  defp apply_new(socket, params) do
+    template_uuid = Map.get(params, "template")
+    templates = Projects.list_templates()
+    project = %Project{}
+
+    socket
+    |> assign(Crumbs.section())
+    |> assign(
+      # Trail: Admin Panel / Projects / New project (see `Web.Crumbs`).
+      page_title: gettext("New project"),
+      project: project,
+      live_action: :new,
+      templates: templates,
+      selected_template: template_uuid
+    )
+    |> assign_form(Projects.change_project(project))
   end
 
   defp assign_form(socket, cs) do
@@ -2773,6 +2797,8 @@ defmodule PhoenixKitProjects.Web.ProjectFormLive do
   end
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     assigns = prepare_render(assigns)
 

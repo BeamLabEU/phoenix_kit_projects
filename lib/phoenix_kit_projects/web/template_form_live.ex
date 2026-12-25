@@ -111,8 +111,10 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
       socket
       |> assign(page_title: "", project: %Project{is_template: true}, live_action: live_action)
       |> assign_form(Projects.change_project(%Project{is_template: true}))
-      |> WriteGate.refuse()
-      |> WebHelpers.close_or_navigate(Paths.templates())
+      |> WebHelpers.close_refused(
+        gettext("You don't have permission to do that here."),
+        Paths.templates()
+      )
     end
   end
 
@@ -140,8 +142,7 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
           live_action: :edit
         )
         |> assign_form(Projects.change_project(%Project{is_template: true}))
-        |> put_flash(:error, gettext("Template not found."))
-        |> WebHelpers.close_or_navigate(Paths.templates())
+        |> WebHelpers.close_refused(gettext("Template not found."), Paths.templates())
 
       project ->
         socket
@@ -173,8 +174,7 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
       live_action: :edit
     )
     |> assign_form(Projects.change_project(%Project{is_template: true}))
-    |> put_flash(:error, gettext("Template not found."))
-    |> WebHelpers.close_or_navigate(Paths.templates())
+    |> WebHelpers.close_refused(gettext("Template not found."), Paths.templates())
   end
 
   defp assign_form(socket, cs), do: assign(socket, form: to_form(cs))
@@ -470,6 +470,8 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
   end
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>

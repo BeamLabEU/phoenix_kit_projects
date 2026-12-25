@@ -38,7 +38,10 @@ defmodule PhoenixKitProjects.Web.Helpers do
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKit.Utils.RecipientLocale
   alias PhoenixKitProjects.{Authz, Extensions, Projects}
+  import Phoenix.Component, only: [sigil_H: 2]
+
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
+  alias PhoenixKitProjects.Web.WriteGate
   alias PhoenixKitWeb.Components.Core.Input
 
   require Logger
@@ -789,10 +792,11 @@ defmodule PhoenixKitProjects.Web.Helpers do
   > **This helper reconstructs identity, NOT authorization.** Core's
   > `:phoenix_kit_ensure_admin` `on_mount` (the `permission: "projects"`
   > gate) runs only for router-mounted admin pages — never for an
-  > off-router `live_render` mount. Embedded mutation handlers are therefore
-  > NOT role-gated, so the **host MUST gate the embedding page** to
-  > projects-authorized users. The reconstructed user only drives audit
-  > attribution (`Activity.actor_uuid/1`) and the comments composer.
+  > off-router `live_render` mount. So every embeddable page asks its own
+  > rights of this user's scope (`Authz`), at mount and at its events, and
+  > an embed without the uuid is refused what needs one. The user it names
+  > is what those checks trust, besides audit attribution
+  > (`Activity.actor_uuid/1`) and the comments composer.
   >
   > The reconstructed scope is a **snapshot** taken at mount. Unlike the
   > standalone admin page it carries no live scope-refresh hook, so a
@@ -906,6 +910,34 @@ defmodule PhoenixKitProjects.Web.Helpers do
 
         Phoenix.LiveView.push_navigate(socket, to: target)
     end
+  end
+
+  @doc """
+  Refuses a page of the module, at mount or later: says why, takes no
+  further event (`Web.WriteGate.seal/1`) and closes it. Every refusal of an
+  embeddable page goes through here.
+
+  The seal halts the page's own events only. A component's events and the
+  messages it sends the page run past it, so a page whose markup holds
+  components renders `refused_frame/1` instead when `refused?` is set.
+  Hooks attached before the refusal still run first (`open_embed`, the AI
+  translate gate).
+  """
+  @spec close_refused(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def close_refused(socket, message, fallback_path) do
+    socket
+    |> Phoenix.LiveView.put_flash(:error, message)
+    |> Phoenix.Component.assign(:refused?, true)
+    |> WriteGate.seal()
+    |> close_or_navigate(fallback_path)
+  end
+
+  @doc "What a refused page renders: the reason, and nothing to send events to."
+  def refused_frame(assigns) do
+    ~H"""
+    <p class="p-4 text-sm text-base-content/70">{Phoenix.Flash.get(@flash, :error)}</p>
+    """
   end
 
   @doc """
