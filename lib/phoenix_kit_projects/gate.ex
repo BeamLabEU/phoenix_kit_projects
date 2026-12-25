@@ -171,6 +171,21 @@ defmodule PhoenixKitProjects.Gate do
         do: {row.uuid, reasons}
   end
 
+  @doc """
+  What the strict order alone holds each of `rows` back for, answered as
+  `refusals/4` does (`closing_together:` too); empty where it does not act.
+
+  This is what a release (waiting → can be started) is judged on, when a person
+  or a key asks for it: the conditions are the start's. The writes do not judge
+  one; the hand-off's own is judged where it is made (`Handoffs.due?/2`).
+  """
+  @spec order_refusals(binary(), [row()], keyword()) :: %{binary() => [reason()]}
+  def order_refusals(project_uuid, rows, opts \\ []) do
+    closing = MapSet.new(Keyword.get(opts, :closing_together, []))
+    blockers = Order.blockers(rows, %{context(project_uuid) | closing: closing})
+    Map.new(rows, &{&1.uuid, order_reasons(blockers, &1)}) |> Map.reject(&(elem(&1, 1) == []))
+  end
+
   @doc false
   # Whether `to` is a move forward for the row — the only moves judged.
   @spec forward?(map(), String.t()) :: boolean()

@@ -2874,6 +2874,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
     rows = next_up_rows_from(socket, next_up)
 
+    next_up = keep_held(next_up, project, a, rows)
+
     may? = &may_release_next_up?(scope, project, &1)
 
     # Asked again now: a right seen when the dialog opened is not trusted.
@@ -2907,6 +2909,23 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
       result
     end)
+  end
+
+  # A row the strict order holds again since the dialog opened (another step
+  # before it was reopened) is as one kept idle: neither released nor handed to
+  # the people picked for it. The Done stands.
+  defp keep_held(next_up, project, a, rows) do
+    with [_ | _] = waiting <- Enum.filter(rows, &(&1.status == "waiting")),
+         true <- Order.enabled?(project.uuid) do
+      # A sub-project that finished by itself is done already.
+      closing =
+        if next_up.mode == :complete, do: Handoffs.closed_by(a.project_uuid, a.uuid), else: []
+
+      held = Gate.order_refusals(project.uuid, waiting, closing_together: closing)
+      %{next_up | idle: Enum.uniq(next_up.idle ++ Map.keys(held))}
+    else
+      _ -> next_up
+    end
   end
 
   # What the dialog asked about is as it answered. The rest goes on at once,
@@ -6025,12 +6044,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # What the strict order holds the row back for, as stored now; empty where it
   # does not act.
-  defp order_reasons(%{uuid: uuid, project_uuid: project_uuid} = row) do
-    [row]
-    |> Order.blockers(Gate.context(project_uuid))
-    |> Map.get(uuid, [])
-    |> Enum.map(&order_reason/1)
-  end
+  defp order_reasons(%{uuid: uuid, project_uuid: project_uuid} = row),
+    do: project_uuid |> Gate.order_refusals([row]) |> Map.get(uuid, [])
 
   # A release of a step the order holds is refused with what it waits for, as
   # its start is.
