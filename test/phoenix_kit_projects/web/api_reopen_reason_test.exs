@@ -13,6 +13,7 @@ defmodule PhoenixKitProjects.Web.ApiReopenReasonTest do
   alias PhoenixKit.Settings
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{ApiKeys, Projects}
+  alias PhoenixKitProjects.Schemas.Assignment
   alias PhoenixKitProjects.Test.Repo
 
   @base "/api/projects/v1"
@@ -90,7 +91,7 @@ defmodule PhoenixKitProjects.Web.ApiReopenReasonTest do
 
   test "a task's short ref in the reason is a link in the comment", ctx do
     token = key!(ctx.project, ctx.user, ["tasks:read", "status:write", "comments:write"])
-    ref = PhoenixKitProjects.Schemas.Assignment.ref(Projects.get_assignment(ctx.a.uuid))
+    ref = Assignment.ref(Projects.get_assignment(ctx.a.uuid))
     assert is_binary(ref)
 
     ctx.conn
