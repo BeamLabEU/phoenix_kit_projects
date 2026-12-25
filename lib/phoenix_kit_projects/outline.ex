@@ -1250,7 +1250,7 @@ defmodule PhoenixKitProjects.Outline do
   @doc """
   Among `uuids`: the tasks with logged entries, comments, notes,
   dependencies, files (V27 — deleting the task would take the links to its
-  files with it, leaving the files nowhere) or conditions of their own (V31 —
+  files with it, leaving the files nowhere) or conditions of their own (V32 —
   they go with the task, and who ticked them and when; to remove one the
   system answers is a right of its own, which taking a line out does not ask).
   """

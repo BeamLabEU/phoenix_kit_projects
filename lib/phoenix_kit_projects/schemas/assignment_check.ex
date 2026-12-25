@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.Schemas.AssignmentCheck do
   @moduledoc """
-  One condition of a task (chain V31): a line a person ticks, in one of two
+  One condition of a task (chain V32): a line a person ticks, in one of two
   phases — `"start"` ("before it starts") and `"finish"` ("before it is
   closed"). `checked_at` says when it was ticked, `checked_by_uuid` who (a
   person) or `checked_by_key_uuid` which API key; both are plain uuids with
@@ -10,7 +10,7 @@ defmodule PhoenixKitProjects.Schemas.AssignmentCheck do
   `PhoenixKitProjects.Checks.limit/0` per task. Written only through
   `PhoenixKitProjects.Checks`.
 
-  V32 adds who answers it: `mode` (`"manual"`, `"system"`,
+  Who answers it: `mode` (`"manual"`, `"system"`,
   `"system_or_manual"`), and for the two that the system answers the
   `check_key` of the check the host declares with its `params`.
   `checked_by_system` marks a tick the system put (no person, no key),

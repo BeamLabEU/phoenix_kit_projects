@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.HistoryChecksWordingTest do
   @moduledoc """
-  What the history says about conditions (chain V31): a tick, an untick,
+  What the history says about conditions (chain V32): a tick, an untick,
   an edit of the list (one line per change) and a block inserted from a
   template — in the project's story and in a task's drawer.
   """

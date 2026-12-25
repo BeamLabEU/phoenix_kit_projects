@@ -328,11 +328,15 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
     end
   end
 
-  # V31: the conditions of a task and a library task's default list. As with
-  # V30, the chain's real `up`/`down` run through Ecto.Migrator inside the
-  # test's sandbox transaction and roll back with it.
-  describe "V31 (conditions of a task)" do
-    defmodule UpV31 do
+  # V32: what a step can hold: its conditions, a library task's default list,
+  # who answers a condition, and a step that may not be needed. As with V30,
+  # the chain's real `up`/`down` run through Ecto.Migrator inside the test's
+  # sandbox transaction and roll back with it.
+  describe "V32 (conditions of a task, optional and skipped steps)" do
+    alias PhoenixKitProjects.Schemas.Assignment
+    alias PhoenixKitProjects.Schemas.AssignmentCheck
+
+    defmodule UpV32 do
       @moduledoc false
       use Ecto.Migration
       alias PhoenixKitProjects.Migrations.Schema
@@ -340,21 +344,48 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
       def down, do: :ok
     end
 
-    defmodule DownV31 do
+    defmodule DownV32 do
       @moduledoc false
       use Ecto.Migration
       alias PhoenixKitProjects.Migrations.Schema
-      def up, do: Schema.down(prefix: "public", version: 30)
+      def up, do: Schema.down(prefix: "public", version: 31)
       def down, do: :ok
     end
 
-    defp run31!(module) do
-      version = System.unique_integer([:positive]) + 20_000_000
+    defp run32!(module) do
+      version = System.unique_integer([:positive]) + 32_000_000
       Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
     end
 
     defp exists?(name),
       do: TestRepo.query!("SELECT to_regclass('#{name}')").rows != [[nil]]
+
+    defp column(table, name) do
+      TestRepo.query!("""
+      SELECT data_type, is_nullable, column_default FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = '#{table}' AND column_name = '#{name}'
+      """).rows
+    end
+
+    defp check_column(name), do: column("phoenix_kit_project_assignment_checks", name)
+    defp step_column(name), do: column("phoenix_kit_project_assignments", name)
+    defp default_checks_column, do: column("phoenix_kit_project_tasks", "checks")
+
+    defp assert_v32_shape do
+      assert exists?("phoenix_kit_project_assignment_checks")
+      assert exists?("phoenix_kit_project_assignment_checks_order_index")
+      assert [["jsonb", "NO", "'[]'::jsonb"]] = default_checks_column()
+
+      assert [["text", "NO", "'manual'::text"]] = check_column("mode")
+      assert [["text", "YES", nil]] = check_column("check_key")
+      assert [["jsonb", "NO", "'{}'::jsonb"]] = check_column("params")
+      assert [["boolean", "NO", "false"]] = check_column("checked_by_system")
+      assert [["text", "YES", nil]] = check_column("system_hint")
+      assert [["timestamp with time zone", "YES", nil]] = check_column("system_asked_at")
+
+      assert [["boolean", "NO", "false"]] = step_column("optional")
+      assert [["boolean", "NO", "false"]] = step_column("skipped")
+    end
 
     defp task_row do
       project = fixture_project()
@@ -384,19 +415,23 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
           extra
         )
 
-      TestRepo.insert_all(PhoenixKitProjects.Schemas.AssignmentCheck, [row])
+      TestRepo.insert_all(AssignmentCheck, [row])
       row.uuid
     end
 
-    test "the chain is at V31 and the table and the column are there" do
-      assert Schema.current_version() >= 31
-      assert exists?("phoenix_kit_project_assignment_checks")
+    defp system_row(extra),
+      do: Map.merge(%{mode: "system", check_key: "host.paid"}, extra)
 
-      assert %{rows: [["jsonb", "NO", "'[]'::jsonb"]]} =
-               TestRepo.query!("""
-               SELECT data_type, is_nullable, column_default FROM information_schema.columns
-               WHERE table_name = 'phoenix_kit_project_tasks' AND column_name = 'checks'
-               """)
+    defp set_step!(uuid, column) do
+      TestRepo.query!(
+        "UPDATE phoenix_kit_project_assignments SET #{column} = true WHERE uuid = $1",
+        [Ecto.UUID.dump!(uuid)]
+      )
+    end
+
+    test "the chain is at V32 and everything of it is there with its defaults" do
+      assert Schema.current_version() >= 32
+      assert_v32_shape()
     end
 
     test "the table refuses a phase, a text and a tick that the rules do not know" do
@@ -427,124 +462,7 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
       })
     end
 
-    test "deleting the task takes its conditions" do
-      a = task_row()
-      insert_check(a.uuid)
-
-      TestRepo.delete_all(
-        from(x in PhoenixKitProjects.Schemas.Assignment, where: x.uuid == ^a.uuid)
-      )
-
-      assert TestRepo.aggregate(PhoenixKitProjects.Schemas.AssignmentCheck, :count) == 0
-    end
-
-    test "up again changes nothing, and recreates a missing table" do
-      a = task_row()
-      uuid = insert_check(a.uuid)
-
-      run31!(UpV31)
-      run31!(UpV31)
-
-      assert [^uuid] =
-               TestRepo.all(from(c in PhoenixKitProjects.Schemas.AssignmentCheck, select: c.uuid))
-
-      TestRepo.query!("DROP TABLE phoenix_kit_project_assignment_checks")
-      run31!(UpV31)
-      assert exists?("phoenix_kit_project_assignment_checks")
-    end
-
-    test "down refuses while a condition exists" do
-      insert_check(task_row().uuid)
-
-      assert_raise Postgrex.Error, ~r/V31 down: some tasks have conditions/, fn ->
-        run31!(DownV31)
-      end
-
-      assert exists?("phoenix_kit_project_assignment_checks")
-    end
-
-    test "down refuses while a library task has default conditions" do
-      task = fixture_task()
-
-      TestRepo.query!(
-        ~s|UPDATE phoenix_kit_project_tasks SET checks = '[{"phase":"start","title":"x"}]' WHERE uuid = $1|,
-        [Ecto.UUID.dump!(task.uuid)]
-      )
-
-      assert_raise Postgrex.Error, ~r/V31 down: some library tasks have default conditions/, fn ->
-        run31!(DownV31)
-      end
-    end
-
-    test "down with nothing in them drops the table and the column" do
-      run31!(DownV31)
-
-      refute exists?("phoenix_kit_project_assignment_checks")
-
-      assert %{rows: [[0]]} =
-               TestRepo.query!("""
-               SELECT count(*) FROM information_schema.columns
-               WHERE table_name = 'phoenix_kit_project_tasks' AND column_name = 'checks'
-               """)
-    end
-  end
-
-  # V32: a condition the system answers. As with V30 and V31, the chain's real
-  # `up`/`down` run through Ecto.Migrator inside the test's sandbox
-  # transaction and roll back with it.
-  describe "V32 (conditions the system answers)" do
-    defmodule UpV32 do
-      @moduledoc false
-      use Ecto.Migration
-      alias PhoenixKitProjects.Migrations.Schema
-      def up, do: Schema.up(prefix: "public")
-      def down, do: :ok
-    end
-
-    defmodule DownV32 do
-      @moduledoc false
-      use Ecto.Migration
-      alias PhoenixKitProjects.Migrations.Schema
-      def up, do: Schema.down(prefix: "public", version: 31)
-      def down, do: :ok
-    end
-
-    defmodule DownV30FromV32 do
-      @moduledoc false
-      use Ecto.Migration
-      alias PhoenixKitProjects.Migrations.Schema
-      def up, do: Schema.down(prefix: "public", version: 30)
-      def down, do: :ok
-    end
-
-    alias PhoenixKitProjects.Schemas.AssignmentCheck
-
-    defp run32!(module) do
-      version = System.unique_integer([:positive]) + 30_000_000
-      Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
-    end
-
-    defp column(name) do
-      TestRepo.query!("""
-      SELECT data_type, is_nullable, column_default FROM information_schema.columns
-      WHERE table_name = 'phoenix_kit_project_assignment_checks' AND column_name = '#{name}'
-      """).rows
-    end
-
-    defp system_row(extra \\ %{}),
-      do: Map.merge(%{mode: "system", check_key: "host.paid"}, extra)
-
-    test "the chain is at V32 and the six columns are there with their defaults" do
-      assert Schema.current_version() >= 32
-      assert [["text", "NO", "'manual'::text"]] = column("mode")
-      assert [["text", "YES", nil]] = column("check_key")
-      assert [["jsonb", "NO", "'{}'::jsonb"]] = column("params")
-      assert [["boolean", "NO", "false"]] = column("checked_by_system")
-      assert [["text", "YES", nil]] = column("system_hint")
-      assert [["timestamp with time zone", "YES", nil]] = column("system_asked_at")
-    end
-
-    test "a row made the old way is a manual condition" do
+    test "a condition that names nobody to answer it is a person's" do
       uuid = insert_check(task_row().uuid)
 
       assert %AssignmentCheck{
@@ -629,8 +547,18 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
       insert_check(a.uuid, system_row(%{checked_at: at, checked_by_system: true}))
     end
 
-    test "up again changes nothing, the system's rows and ticks stay" do
+    test "deleting the task takes its conditions" do
       a = task_row()
+      insert_check(a.uuid)
+
+      TestRepo.delete_all(from(x in Assignment, where: x.uuid == ^a.uuid))
+
+      assert TestRepo.aggregate(AssignmentCheck, :count) == 0
+    end
+
+    test "up again changes nothing: the rows, the ticks and the marks stay" do
+      a = task_row()
+      set_step!(a.uuid, "skipped")
 
       uuid =
         insert_check(
@@ -653,170 +581,88 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
                checked_by_system: true,
                system_hint: "awaiting"
              } = TestRepo.get!(AssignmentCheck, uuid)
+
+      assert TestRepo.get!(Assignment, a.uuid).skipped
+      assert_v32_shape()
     end
 
-    test "down to V31 with nothing of the system's drops the columns and the new rules" do
-      a = task_row()
-      uuid = insert_check(a.uuid, %{checked_at: ~U[2026-12-21 10:00:00Z]})
+    # `up` runs every step and does not ask the marker: a database whose
+    # number is ahead of what it holds is made whole, and gets this chain's
+    # number.
+    test "up adds what is missing, whatever number the database bears" do
+      TestRepo.query!("DROP TABLE phoenix_kit_project_assignment_checks")
 
+      TestRepo.query!(
+        "ALTER TABLE phoenix_kit_project_assignments DROP COLUMN optional, DROP COLUMN skipped"
+      )
+
+      ahead = Schema.current_version() + 1
+      TestRepo.query!("COMMENT ON TABLE phoenix_kit_projects IS 'pkp_schema:#{ahead}'")
+
+      run32!(UpV32)
+
+      assert_v32_shape()
+      assert Schema.migrated_version_runtime() == Schema.current_version()
+    end
+
+    test "down with nothing in them drops the table and the columns, up brings them back" do
+      task_row()
       run32!(DownV32)
 
-      for name <- ~w(mode check_key params checked_by_system system_hint system_asked_at),
-          do: assert(column(name) == [])
+      refute exists?("phoenix_kit_project_assignment_checks")
+      assert default_checks_column() == []
+      assert step_column("optional") == []
+      assert step_column("skipped") == []
+      assert Schema.migrated_version_runtime() == 31
 
-      # The V31 rule is back: who without when is no tick, a person's tick is.
-      assert_raise Postgrex.Error, ~r/checked_check/, fn ->
-        TestRepo.query!(
-          "INSERT INTO phoenix_kit_project_assignment_checks (assignment_uuid, phase, title, checked_by_uuid) VALUES ($1, 'start', 'x', $2)",
-          [Ecto.UUID.dump!(a.uuid), Ecto.UUID.dump!(Ecto.UUID.generate())]
-        )
-      end
+      # Again, with nothing left to drop.
+      run32!(DownV32)
 
-      assert exists_check?(uuid)
-
-      # And up again brings the V32 shape back, the row with it.
       run32!(UpV32)
-      assert [["text", "NO", "'manual'::text"]] = column("mode")
-      assert %AssignmentCheck{mode: "manual"} = TestRepo.get!(AssignmentCheck, uuid)
+      assert_v32_shape()
     end
 
-    defp exists_check?(uuid),
-      do: TestRepo.exists?(from(c in AssignmentCheck, where: c.uuid == ^uuid))
+    test "down refuses while a condition exists" do
+      insert_check(task_row().uuid)
 
-    test "down refuses while a condition is the system's" do
-      insert_check(task_row().uuid, system_row())
-
-      assert_raise Postgrex.Error, ~r/V32 down: some conditions are checked by the system/, fn ->
+      assert_raise Postgrex.Error, ~r/V32 down: some tasks have conditions/, fn ->
         run32!(DownV32)
       end
 
-      assert [["text", "NO", "'manual'::text"]] = column("mode")
+      assert_v32_shape()
     end
 
-    test "down refuses for a system_or_manual condition too" do
-      insert_check(
-        task_row().uuid,
-        %{mode: "system_or_manual", check_key: "host.paid"}
-      )
-
-      assert_raise Postgrex.Error, ~r/V32 down/, fn -> run32!(DownV32) end
-    end
-
-    test "down refuses while a library task has a default the system answers" do
-      task = fixture_task()
-
+    test "down refuses while a library task has default conditions" do
       TestRepo.query!(
-        ~s|UPDATE phoenix_kit_project_tasks SET checks = '[{"phase":"start","title":"x","mode":"system","check_key":"k"}]' WHERE uuid = $1|,
-        [Ecto.UUID.dump!(task.uuid)]
+        ~s|UPDATE phoenix_kit_project_tasks SET checks = '[{"phase":"start","title":"x"}]' WHERE uuid = $1|,
+        [Ecto.UUID.dump!(fixture_task().uuid)]
       )
 
       assert_raise Postgrex.Error, ~r/V32 down: some library tasks have default conditions/, fn ->
         run32!(DownV32)
       end
+
+      assert_v32_shape()
     end
 
-    test "a library default of a person's is no reason to refuse" do
-      task = fixture_task()
+    test "down refuses while a step is closed as not needed" do
+      set_step!(task_row().uuid, "skipped")
 
-      TestRepo.query!(
-        ~s|UPDATE phoenix_kit_project_tasks SET checks = '[{"phase":"start","title":"x"},{"phase":"finish","title":"y","mode":"manual"}]' WHERE uuid = $1|,
-        [Ecto.UUID.dump!(task.uuid)]
-      )
-
-      run32!(DownV32)
-      assert column("mode") == []
-    end
-
-    test "down to V30 runs V32's guard and then V31's, with the table there or gone" do
-      run32!(DownV30FromV32)
-
-      refute exists?("phoenix_kit_project_assignment_checks")
-      run32!(UpV32)
-      assert exists?("phoenix_kit_project_assignment_checks")
-      assert [["text", "NO", "'manual'::text"]] = column("mode")
-    end
-  end
-
-  # V33: a step that may not be needed.
-  describe "V33 (optional and skipped steps)" do
-    defmodule UpV33 do
-      @moduledoc false
-      use Ecto.Migration
-      alias PhoenixKitProjects.Migrations.Schema
-      def up, do: Schema.up(prefix: "public")
-      def down, do: :ok
-    end
-
-    defmodule DownV33 do
-      @moduledoc false
-      use Ecto.Migration
-      alias PhoenixKitProjects.Migrations.Schema
-      def up, do: Schema.down(prefix: "public", version: 32)
-      def down, do: :ok
-    end
-
-    defp run33!(module) do
-      version = System.unique_integer([:positive]) + 33_000_000
-      Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
-    end
-
-    defp step_columns do
-      TestRepo.query!("""
-      SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
-      WHERE table_name = 'phoenix_kit_project_assignments' AND column_name IN ('optional', 'skipped')
-      ORDER BY column_name
-      """).rows
-    end
-
-    defp skip_row!(uuid) do
-      TestRepo.query!(
-        "UPDATE phoenix_kit_project_assignments SET skipped = true WHERE uuid = $1",
-        [
-          Ecto.UUID.dump!(uuid)
-        ]
-      )
-    end
-
-    @columns [
-      ["optional", "boolean", "NO", "false"],
-      ["skipped", "boolean", "NO", "false"]
-    ]
-
-    test "the chain is at V33 and both columns default to false" do
-      assert Schema.current_version() >= 33
-      assert step_columns() == @columns
-      run33!(UpV33)
-      assert step_columns() == @columns
-    end
-
-    test "down drops them and up brings them back" do
-      run33!(DownV33)
-      assert step_columns() == []
-      run33!(UpV33)
-      assert step_columns() == @columns
-    end
-
-    test "down refuses while a row is skipped" do
-      skip_row!(task_row().uuid)
-
-      assert_raise Postgrex.Error, ~r/V33 down: some tasks are marked as not needed/, fn ->
-        run33!(DownV33)
+      assert_raise Postgrex.Error, ~r/V32 down: some tasks are marked as not needed/, fn ->
+        run32!(DownV32)
       end
 
-      assert step_columns() == @columns
+      assert_v32_shape()
     end
 
-    test "down refuses while a row is optional, though nothing is skipped" do
-      TestRepo.query!(
-        "UPDATE phoenix_kit_project_assignments SET optional = true WHERE uuid = $1",
-        [Ecto.UUID.dump!(task_row().uuid)]
-      )
+    test "down refuses while a step is optional, though nothing is skipped" do
+      set_step!(task_row().uuid, "optional")
 
-      assert_raise Postgrex.Error, ~r/V33 down: some tasks are optional/, fn ->
-        run33!(DownV33)
+      assert_raise Postgrex.Error, ~r/V32 down: some tasks are optional/, fn ->
+        run32!(DownV32)
       end
 
-      assert step_columns() == @columns
+      assert_v32_shape()
     end
   end
 end

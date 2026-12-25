@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.Web.Components.CheckList do
   @moduledoc """
-  A task's conditions (V31) as the screens show them.
+  A task's conditions (V32) as the screens show them.
 
     * `check_counter/1` — the small "conditions 1/3" chip of a collapsed row;
     * `check_blocks/1` — the two lists, "before it starts" and "before it is

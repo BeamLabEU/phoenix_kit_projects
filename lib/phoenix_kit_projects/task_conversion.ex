@@ -162,7 +162,7 @@ defmodule PhoenixKitProjects.TaskConversion do
 
   defp waited_on([]), do: []
 
-  # A sub-project's row has no conditions (V31); the ones the task holds
+  # A sub-project's row has no conditions (V32); the ones the task holds
   # are the person's to remove first. The rows moved down keep theirs.
   defp no_conditions(%Assignment{uuid: uuid}),
     do: if(Checks.any?(uuid), do: {:error, :has_checks}, else: :ok)

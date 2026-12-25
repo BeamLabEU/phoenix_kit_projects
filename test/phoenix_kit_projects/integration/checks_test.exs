@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.Integration.ChecksTest do
   @moduledoc """
-  The conditions of a task (chain V31, `PhoenixKitProjects.Checks`): the
+  The conditions of a task (chain V32, `PhoenixKitProjects.Checks`): the
   list and its order, ticks with who and when, the states that stop a
   change (template, done, under a done task), the limit, the history lines
   and the locked half of a tick.

@@ -149,7 +149,7 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
     # How the task comes back once done (V28, `PhoenixKitProjects.Repeats`):
     # `%{"every" => n, "unit" => "day" | "week" | "month"}`, nil: it does not.
     field(:repeat_rule, :map)
-    # V33 — `optional`: the step may not be needed; `skipped`: it was closed
+    # V32 — `optional`: the step may not be needed; `skipped`: it was closed
     # as not needed (its status is `done`). Server-set, never cast from a form.
     field(:optional, :boolean, default: false)
     field(:skipped, :boolean, default: false)

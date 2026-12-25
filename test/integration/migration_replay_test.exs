@@ -148,22 +148,6 @@ defmodule PhoenixKitProjects.Integration.MigrationReplayTest do
       assert :ok = replay(s)
       assert rules(s) == rules
     end
-
-    test "the first version's narrow rule is widened, a missing one is added", %{schema: s} do
-      built = definitions(s)
-
-      set_rule(
-        s,
-        @checked,
-        "checked_at IS NOT NULL OR (checked_by_uuid IS NULL AND checked_by_key_uuid IS NULL)"
-      )
-
-      drop_rule(s, @mode)
-      refute definitions(s) == built
-
-      assert :ok = replay(s)
-      assert definitions(s) == built
-    end
   end
 
   # `%{name => {oid, definition}}`: one dropped and added again has another oid.
@@ -176,8 +160,6 @@ defmodule PhoenixKitProjects.Integration.MigrationReplayTest do
 
     Map.new(rows, fn [name, oid, definition] -> {name, {oid, definition}} end)
   end
-
-  defp definitions(s), do: Map.new(rules(s), fn {name, {_oid, text}} -> {name, text} end)
 
   defp set_rule(s, name, definition) do
     drop_rule(s, name)

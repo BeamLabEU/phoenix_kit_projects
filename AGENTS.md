@@ -557,7 +557,7 @@ dashboard); `PortalLive` (public); `ProjectsSettingsLive`; `ListRedirectLive`
 | `Schemas.ProjectKey` | `phoenix_kit_project_keys` (V22 — every key a project has had; trigger-maintained, read-only schema) |
 | `Schemas.AssignmentFile` | `phoenix_kit_project_assignment_files` (V27 — which task holds which Storage file; `inline` for a description picture) |
 | `Schemas.AssignmentAssignee` | `phoenix_kit_project_assignment_assignees` (V29 — a task's assignees, one person/team/department each; written only through `Assignment.changeset/2`, under the task row's lock) |
-| `Schemas.AssignmentCheck` | `phoenix_kit_project_assignment_checks` (V31, V32 — a task's conditions, before it starts / before it is closed: who ticks each and who ticked it; written only through `Checks`) |
+| `Schemas.AssignmentCheck` | `phoenix_kit_project_assignment_checks` (V32 — a task's conditions, before it starts / before it is closed: who ticks each and who ticked it; written only through `Checks`) |
 | `Schemas.ProjectAssignee` | `phoenix_kit_project_assignees` (V30 — a project's assignees, a sub-project's too; same shape as the task's, written only through `Project.changeset/2`, under the project row's lock) |
 | `Schemas.TaskDefaultAssignee` | `phoenix_kit_project_task_assignees` (V30 — a library task's default assignees; written only through `Task.changeset/2`, under the task row's lock) |
 | (no schema module) | `phoenix_kit_project_task_counters` (V22 — the last task number handed out per project) |
@@ -819,7 +819,7 @@ browsing the public portal is a visitor.
 
 Owns a versioned chain: `PhoenixKitProjects.Migrations.Schema` via
 `migration_module/0`, marker `pkp_schema:<N>` as a `COMMENT ON TABLE` on
-`phoenix_kit_projects`, currently **V33** (V27: `phoenix_kit_project_assignment_files`,
+`phoenix_kit_projects`, currently **V32** (V27: `phoenix_kit_project_assignment_files`,
 a task's own files — `assignment_uuid` / `file_uuid` both `ON DELETE CASCADE`,
 `inline` for an image placed in the description; V28: `repeat_rule JSONB` on
 assignments; V29: `phoenix_kit_project_assignment_assignees`, several
@@ -829,13 +829,16 @@ mirror, and `down` refuses while a task has several; V30:
 same for a project — a sub-project is one — and a library task's defaults,
 backfilled from the single columns for a holder with exactly one and none
 otherwise; `down` rebuilds the mirror and refuses while a holder has several;
-V31: `phoenix_kit_project_assignment_checks`, the conditions of a task, and
-`tasks.checks JSONB`, a library task's defaults copied into the tasks made from
-it; V32: `mode` / `check_key` / `params` on a condition and the system's tick
-and hint, for conditions the application answers; V33: `optional` and `skipped`
-on assignments, a step that may not be needed and one closed that way — the
-`down` of each of the three refuses rather than lose what people entered).
-⚠️ `ExpectedSchema` was extended by hand for V27–V33: core's
+V31 is not here: it is #73's, an event called off, if #73 is merged first; if
+not, #73 takes V33, because a database at 32 is not offered a V31 that comes
+later; V32:
+`phoenix_kit_project_assignment_checks`, the conditions of a task, with `mode` /
+`check_key` / `params` and the system's tick and hint for those the application
+answers, `tasks.checks JSONB`, a library task's defaults copied into the tasks
+made from it, and `optional` / `skipped` on assignments, a step that may not be
+needed and one closed that way — `down` refuses rather than lose what people
+entered).
+⚠️ `ExpectedSchema` was extended by hand for V27–V32: core's
 generator cannot build this chain without the staff/entities prerequisites —
 regenerate it with core when that is possible. `mix phoenix_kit.update` applies it
 in hosts by comparing `current_version/0` against

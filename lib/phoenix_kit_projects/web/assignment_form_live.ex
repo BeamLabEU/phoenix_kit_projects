@@ -2401,7 +2401,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
      |> schedule_autosave(params)}
   end
 
-  # ── Conditions (V31) ────────────────────────────────────────────
+  # ── Conditions (V32) ────────────────────────────────────────────
   #
   # The list is held in the form (`CheckDraft`) and goes with Save, whole.
 
@@ -5223,7 +5223,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
                |> library_attrs(project)
                |> strip_gated_attrs(fx)
                |> strip_unassignable(socket),
-             # Each task brings its own library conditions (V31), unticked,
+             # Each task brings its own library conditions (V32), unticked,
              # where the project has conditions.
              {:ok, a} <-
                Projects.create_assignment(attrs,

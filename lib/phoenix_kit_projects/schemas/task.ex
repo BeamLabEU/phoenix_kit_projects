@@ -95,7 +95,7 @@ defmodule PhoenixKitProjects.Schemas.Task do
     # One-off task (V15): created by a project's quick-add composer, hidden
     # from the library list/pickers/counts by default. See `ad_hoc?/1`.
     field(:ad_hoc, :boolean, default: false)
-    # The conditions a task made from this one starts with (V31):
+    # The conditions a task made from this one starts with (V32):
     # `[%{"phase" => "start" | "finish", "title" => text}]`, at most
     # `Checks.limit/0`. Copied onto the new row, never linked to it.
     field(:checks, {:array, :map}, default: [])

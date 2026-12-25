@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.Integration.ChecksCopyTest do
   @moduledoc """
-  Where a task's conditions (V31) come from: the library's defaults, the
+  Where a task's conditions (V32) come from: the library's defaults, the
   list a form sends, a template cloned into a project (the nested blocks
   too), a repeating task coming back, and where they stop (a sub-project's
   row, a task made a library one). A copy is never ticked.
