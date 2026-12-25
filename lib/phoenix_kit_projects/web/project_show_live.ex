@@ -3953,6 +3953,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         do: row
   end
 
+  # Not a task's to give, whatever uuid the event carries: the project's own
+  # workflow status, and whether a task is tracked in percent.
+  defp authz_record(event, _params, _socket)
+       when event in ~w(change_workflow_status toggle_tracking),
+       do: nil
+
   defp authz_record(event, %{"uuid" => uuid}, socket) when is_binary(uuid) do
     if event in @record_param_events do
       Enum.find(socket.assigns[:assignments] || [], &(&1.uuid == uuid))
