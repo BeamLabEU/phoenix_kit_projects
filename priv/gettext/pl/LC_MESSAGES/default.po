@@ -11752,8 +11752,8 @@ msgstr "Czeka na sprawdzenie przez system"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
-msgid "The check is switched off"
-msgstr "Sprawdzenie jest wyłączone"
+msgid "The check is switched off: tick the condition by hand"
+msgstr "Sprawdzenie jest wyłączone: zaznacz warunek ręcznie"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format

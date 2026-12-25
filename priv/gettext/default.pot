@@ -11685,7 +11685,7 @@ msgstr ""
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
-msgid "The check is switched off"
+msgid "The check is switched off: tick the condition by hand"
 msgstr ""
 
 #: lib/phoenix_kit_projects/check_catalog.ex

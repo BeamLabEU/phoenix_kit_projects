@@ -11688,8 +11688,8 @@ msgstr "Esperando la comprobación del sistema"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
-msgid "The check is switched off"
-msgstr "La comprobación está desactivada"
+msgid "The check is switched off: tick the condition by hand"
+msgstr "La comprobación está desactivada: marque la condición a mano"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format

@@ -455,12 +455,23 @@ defmodule PhoenixKitProjects.CheckCatalog do
   @spec reason_text(map()) :: String.t() | nil
   def reason_text(%{mode: mode} = reason) when mode != "manual" do
     case {Map.get(reason, :check_state), Map.get(reason, :hint_code)} do
-      {:enabled, code} when is_binary(code) -> hint_text(Map.get(reason, :check_key), code)
-      {:enabled, nil} -> gettext("Waiting for the system's check")
-      {:disabled, _} -> gettext("The check is switched off")
-      {:undeclared, _} -> gettext("The check is not offered any more")
-      {:unavailable, _} -> gettext("The check is not available just now")
-      _ -> nil
+      {:enabled, code} when is_binary(code) ->
+        hint_text(Map.get(reason, :check_key), code)
+
+      {:enabled, nil} ->
+        gettext("Waiting for the system's check")
+
+      {:disabled, _} ->
+        gettext("The check is switched off: tick the condition by hand")
+
+      {:undeclared, _} ->
+        gettext("The check is not offered any more")
+
+      {:unavailable, _} ->
+        gettext("The check is not available just now")
+
+      _ ->
+        nil
     end
   end
 

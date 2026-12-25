@@ -11688,8 +11688,8 @@ msgstr "In attesa del controllo del sistema"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
-msgid "The check is switched off"
-msgstr "Il controllo è disattivato"
+msgid "The check is switched off: tick the condition by hand"
+msgstr "Il controllo è disattivato: spunta la condizione a mano"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format

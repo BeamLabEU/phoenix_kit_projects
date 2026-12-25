@@ -11688,8 +11688,8 @@ msgstr "Ootab süsteemi kontrolli"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
-msgid "The check is switched off"
-msgstr "Kontroll on välja lülitatud"
+msgid "The check is switched off: tick the condition by hand"
+msgstr "Kontroll on välja lülitatud: märkige tingimus käsitsi"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format

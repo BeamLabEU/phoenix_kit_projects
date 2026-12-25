@@ -11752,8 +11752,8 @@ msgstr "Ждёт проверки системы"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
-msgid "The check is switched off"
-msgstr "Проверка выключена"
+msgid "The check is switched off: tick the condition by hand"
+msgstr "Проверка выключена: отметьте условие вручную"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
