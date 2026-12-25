@@ -191,24 +191,36 @@ defmodule PhoenixKitProjects.Web.ProjectFilesLive do
 
   @impl true
   def handle_info({:media_selected, file_uuids}, socket) when is_list(file_uuids) do
-    if Authz.can?(scope(socket), socket.assigns.project, :upload_files) do
-      Attachments.attach_files(socket.assigns.project, file_uuids, Activity.actor_uuid(socket))
+    socket = assign(socket, show_picker: false)
 
-      Activity.log("projects.file_added",
-        actor_uuid: Activity.actor_uuid(socket),
-        resource_type: "project",
-        resource_uuid: socket.assigns.project.uuid,
-        metadata: %{"count" => length(file_uuids)}
-      )
+    # The same question as every other write here (`with_upload_authz/2`):
+    # the role AND the Files extension, as stored now — the picker may have
+    # been open while Files was switched off.
+    with_upload_authz(socket, fn ->
+      case Attachments.attach_files(
+             socket.assigns.project,
+             file_uuids,
+             Activity.actor_uuid(socket)
+           ) do
+        {:ok, count} when count > 0 ->
+          Activity.log("projects.file_added",
+            actor_uuid: Activity.actor_uuid(socket),
+            resource_type: "project",
+            resource_uuid: socket.assigns.project.uuid,
+            metadata: %{"count" => count}
+          )
 
-      {:noreply,
-       socket
-       |> assign(show_picker: false)
-       |> load_files()
-       |> put_flash(:info, gettext("Files added."))}
-    else
-      {:noreply, assign(socket, show_picker: false)}
-    end
+          {:noreply, socket |> load_files() |> put_flash(:info, gettext("Files added."))}
+
+        # Nothing was picked: nothing to say.
+        {:ok, 0} when file_uuids == [] ->
+          {:noreply, socket}
+
+        _ ->
+          {:noreply,
+           socket |> load_files() |> put_flash(:error, gettext("Could not add the files."))}
+      end
+    end)
   end
 
   def handle_info({:media_selector_closed}, socket),

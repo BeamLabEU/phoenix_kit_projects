@@ -39,6 +39,17 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
     assert html =~ ~r{<span class="badge badge-ghost badge-sm shrink-0">\s*member\s*</span>}
   end
 
+  test "the module switched off closes the page like every other surface",
+       %{conn: conn, mine: mine} do
+    {:ok, _} = PhoenixKit.Settings.update_boolean_setting("projects_enabled", false)
+
+    {:ok, _view, html} = live(conn, "/en/dashboard/projects")
+    refute html =~ mine.name
+
+    {:ok, _view, html} = live(conn, "/en/dashboard/projects?open=#{mine.uuid}")
+    refute html =~ "member-project-host-"
+  end
+
   test "templates never list", %{conn: conn, user: user} do
     template = fixture_project(%{"name" => "Tpl #{System.unique_integer([:positive])}"})
 

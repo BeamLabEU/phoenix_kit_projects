@@ -239,28 +239,31 @@ defmodule PhoenixKitProjects.Attachments do
   @doc """
   Links picked/uploaded files into the project folder by core's rule: a
   homeless file gets this folder as home; a file homed elsewhere gains a
-  `FolderLink` (idempotent per file). Always `:ok`; a failure is logged.
+  `FolderLink` (idempotent per file). `{:ok, count}` with how many are in
+  the folder now (a failed one is logged and not counted), or the folder's
+  own `{:error, reason}` when there is nowhere to put them.
   """
-  @spec attach_files(binary() | Project.t(), [binary()], binary() | nil) :: :ok
+  @spec attach_files(binary() | Project.t(), [binary()], binary() | nil) ::
+          {:ok, non_neg_integer()} | {:error, term()}
   def attach_files(project_or_uuid, file_uuids, actor_uuid \\ nil) when is_list(file_uuids) do
     case ensure_folder(project_or_uuid, actor_uuid) do
-      {:ok, folder_uuid} -> Enum.each(file_uuids, &attach(&1, folder_uuid))
-      {:error, _} -> :ok
+      {:ok, folder_uuid} -> {:ok, Enum.count(file_uuids, &attach(&1, folder_uuid))}
+      {:error, _} = error -> error
     end
-
-    :ok
   end
 
   defp attach(file_uuid, folder_uuid) do
     case ResourceFolders.attach(file_uuid, folder_uuid) do
       {:ok, _outcome} ->
-        :ok
+        true
 
       {:error, reason} ->
         Logger.warning(
           "[Projects.Attachments] attach #{file_uuid} failed: " <>
             ResourceFolders.describe_failure(reason)
         )
+
+        false
     end
   end
 

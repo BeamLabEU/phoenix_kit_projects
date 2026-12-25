@@ -211,7 +211,7 @@ defmodule PhoenixKitProjects.AttachmentsParentFolderTest do
         "password" => "ValidPassword123!"
       })
 
-    assert :ok = Attachments.attach_files(project.uuid, [], user.uuid)
+    assert {:ok, 0} = Attachments.attach_files(project.uuid, [], user.uuid)
 
     folder = Repo.get_by!(Folder, name: "project-#{project.uuid}")
     assert folder.user_uuid == user.uuid
