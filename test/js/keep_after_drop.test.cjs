@@ -20,13 +20,13 @@ function stub() {
 function browser() {
   const b = { now: 1000, href: "http://site/orders/1", timers: [] };
   const heard = [];
-  const document = new Proxy({ addEventListener: (type, f) => { if (type === "input" || type === "change") heard.push([type, f]); } }, {
+  const document = new Proxy({ addEventListener: (type, f) => { if (type === "input" || type === "change" || type === "click") heard.push([type, f]); } }, {
     get: (t, k) => (k in t ? t[k] : stub())
   });
   // An input (or change) event as the document hears it.
   b.fire = (target, as = "input") => heard.forEach(([type, f]) => type === as && f({ type, target }));
   const location = { get href() { return b.href; } };
-  const window = { document, location, addEventListener() {}, removeEventListener() {} };
+  const window = { document, location, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
   window.window = window;
   const ctx = vm.createContext({
     window, document, console, location, CSS: { escape: (s) => s },
@@ -34,6 +34,7 @@ function browser() {
     setTimeout: (f) => b.timers.push(f), clearTimeout: (n) => { b.timers[n - 1] = null; },
     MutationObserver: function () { return stub(); },
     Event: function (type) { this.type = type; },
+    CustomEvent: function (type) { this.type = type; },
     getComputedStyle: () => stub(), navigator: stub(), history: stub()
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8"), ctx);
@@ -462,4 +463,326 @@ test("text put back with the note's button counts at the next drop", () => {
   dialog.button.onclick();
   assert.equal(dialog.field.value, "mine");
   assert.equal(dialog.words.value, "v3");
+});
+
+// ── Kept fields the server has not drawn yet ─────────────────────────
+//
+// The form of `hook`'s window as a page with fields that come and go: `add`
+// draws one (`on`: its language), `lang` is the open language tab.
+function drawn(b, hook, version = "v1", lang = null) {
+  const d = hook.dialogs_[0];
+  const form = d.field.form;
+  const live = { lang, asked: [] };
+  const add = (name, value, on = null) => {
+    const el = { name, type: "text", value, form, fired: 0, getAttribute: () => null };
+    el.closest = (s) => (s === "[data-pkp-lang]" && on ? { getAttribute: () => on } : null);
+    el.dispatchEvent = () => { el.fired += 1; b.fire(el); };
+    form.elements.push(el);
+    return el;
+  };
+  const drop = (el) => form.elements.splice(form.elements.indexOf(el), 1);
+  const query = d.querySelector;
+  d.querySelector = (s) => (s === "[data-pkp-lang]" ? (live.lang ? { getAttribute: () => live.lang } : null) : query(s));
+  hook.pushEventTo = (to, name, payload) => { assert.equal(to, form); live.asked.push([name, payload.lang]); };
+  form.attrs["data-pkp-version"] = version;
+  return Object.assign(live, { d, form, add, drop });
+}
+
+function type(b, el, value) {
+  el.value = value;
+  b.fire(el);
+}
+
+// Drops `hook`'s window and brings it back up to the point where the values
+// go in; `prepare(view)` shapes the new form before that.
+function bringBack(b, root, hook, version, prepare) {
+  hook.destroyed();
+  const back = host(b, root, "k", []);
+  delete back.replay;
+  b.tick();
+  back.answer(back.sent[0][1].frames);
+  back.now(null, [saved("server", version)]);
+  const view = drawn(b, back, version);
+  prepare(view);
+  b.tick();
+  return Object.assign(view, { hook: back });
+}
+
+function repeatTyped(b, root) {
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const view = drawn(b, hook);
+  type(b, view.add("repeat", "none"), "custom");
+  type(b, view.add("every", "1"), "3");
+  type(b, view.add("unit", "week"), "day");
+  return hook;
+}
+
+test("a field the server draws only after another one is put back when it is there", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => { v.repeat = v.add("repeat", "none"); });
+  assert.equal(view.repeat.value, "custom");
+  assert.equal(view.d.note.hidden, true);
+  const every = view.add("every", "1");
+  const unit = view.add("unit", "week");
+  b.tick();
+  assert.deepEqual([every.value, unit.value], ["3", "day"]);
+  assert.equal(every.fired + unit.fired, 1);
+  assert.equal(view.d.note.hidden, true);
+  // Done: nothing more goes in later.
+  every.value = "5";
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.equal(every.value, "5");
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("a field that never gets its place: the note after a few seconds, its button tries again", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => v.add("repeat", "none"));
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.equal(view.d.note.hidden, false);
+  const every = view.add("every", "1");
+  view.add("unit", "week");
+  b.tick();
+  assert.equal(every.value, "1");
+  view.d.button.onclick();
+  assert.equal(every.value, "3");
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("waiting ends when the person touches the form, with the note", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => { v.repeat = v.add("repeat", "none"); });
+  type(b, view.repeat, "week");
+  assert.equal(view.d.note.hidden, false);
+  const every = view.add("every", "1");
+  b.tick();
+  assert.equal(every.value, "1");
+});
+
+test("nothing goes in late over a newer record, nor into a closed window", () => {
+  for (const how of ["newer", "closed", "replaced"]) {
+    const b = browser();
+    const root = page();
+    const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => v.add("repeat", "none"));
+    const every = view.add("every", "1");
+    if (how === "newer") view.form.attrs["data-pkp-version"] = "v2";
+    if (how === "closed") view.d.isConnected = false;
+    if (how === "replaced") view.d.querySelector = () => null;
+    b.tick();
+    assert.equal(every.value, "1", how);
+    if (how === "newer") assert.equal(view.d.note.hidden, false);
+  }
+});
+
+test("dropped again while waiting: what had no place yet is not lost", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => v.add("repeat", "none"));
+  const again = bringBack(b, root, view.hook, "v1", (v) => { v.repeat = v.add("repeat", "none"); });
+  assert.equal(again.repeat.value, "custom");
+  const every = again.add("every", "1");
+  again.add("unit", "week");
+  b.tick();
+  assert.equal(every.value, "3");
+});
+
+// Typed on "en", then on "et" (its fields replace the others), dropped with
+// "et" open.
+function twoLanguages(b, root) {
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const view = drawn(b, hook, "v1", "en");
+  const en = view.add("words[title]", "Hello", "en");
+  type(b, en, "Hello there");
+  view.drop(en);
+  view.lang = "et";
+  type(b, view.add("words[et][title]", "", "et"), "Tere");
+  return hook;
+}
+
+test("text typed on two language tabs: each goes back on its own, the person's tab is open at the end", () => {
+  const b = browser();
+  const root = page();
+  let en;
+  const view = bringBack(b, root, twoLanguages(b, root), "v1", (v) => {
+    v.lang = "en";
+    en = v.add("words[title]", "Hello", "en");
+  });
+  assert.equal(en.value, "Hello there");
+  assert.deepEqual(view.asked, [["switch_language", "et"]]);
+  view.drop(en);
+  view.lang = "et";
+  const et = view.add("words[et][title]", "", "et");
+  b.tick();
+  assert.equal(et.value, "Tere");
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.equal(view.asked.length, 1);
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("another person's save and text on another tab: only the note, its button opens the tab", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  type(b, drawn(b, hook, "v1", "et").add("words[et][title]", "", "et"), "Tere");
+  const view = bringBack(b, root, hook, "v2", (v) => { v.lang = "en"; });
+  assert.equal(view.d.note.hidden, false);
+  assert.deepEqual(view.asked, []);
+  view.d.button.onclick();
+  assert.deepEqual(view.asked, [["switch_language", "et"]]);
+  view.lang = "et";
+  const et = view.add("words[et][title]", "newer", "et");
+  b.tick();
+  assert.equal(et.value, "Tere");
+});
+
+// The rich editors of a drawn form, as the script reads them: `text` is in the
+// editor, `server` what the server had rendered.
+function editors(b, view) {
+  const list = [];
+  const one = (sel) => list.find((e) => sel.includes(`"${e.id}"`));
+  const all = view.d.querySelectorAll;
+  const query = view.d.querySelector;
+  view.d.querySelectorAll = (s) => (s === "[data-editor-id]" ? list.map((e) => e.ed) : all(s));
+  view.d.querySelector = (s) => {
+    if (s.includes("data-leaf-sync-input=")) return (one(s) || {}).sync || null;
+    if (s.includes("data-editor-id=")) return (one(s) || {}).ed || null;
+    return query(s);
+  };
+  return {
+    put(id, lang, server, text = server) {
+      const sync = { type: "hidden", value: text, form: view.form, fired: 0, getAttribute: (k) => (k === "value" ? server : null) };
+      sync.dispatchEvent = () => { sync.fired += 1; b.fire(sync); };
+      const ed = { dataset: { editorId: id }, querySelector: () => null, closest: () => ({ getAttribute: () => lang }) };
+      list.splice(0, list.length, { id, ed, sync });
+      return sync;
+    },
+    // The person presses a language tab.
+    leave() {
+      b.fire({ closest: (s) => (s.includes("switch_language") ? {} : s.startsWith("dialog") ? view.d : null) }, "click");
+    }
+  };
+}
+
+test("a description typed on a language tab that was left comes back too", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = drawn(b, hook, "v1", "en");
+  const typed = editors(b, first);
+  typed.put("text--en", "en", "", "some text");
+  typed.leave();
+  first.lang = "et";
+  typed.put("text--et", "et", "");
+  let back;
+  const view = bringBack(b, root, hook, "v1", (v) => {
+    v.lang = "en";
+    back = editors(b, v);
+    v.sync = back.put("text--en", "en", "");
+  });
+  assert.equal(view.sync.value, "some text");
+  assert.deepEqual(view.asked, [["switch_language", "et"]]);
+  // The next drop, with the person's tab open again: still there.
+  view.lang = "et";
+  back.put("text--et", "et", "");
+  b.tick();
+  const again = bringBack(b, root, view.hook, "v1", (v) => {
+    v.lang = "en";
+    v.sync = editors(b, v).put("text--en", "en", "");
+  });
+  assert.equal(again.sync.value, "some text");
+});
+
+test("a tab left and opened again: its description still counts as changed", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const first = drawn(b, hook, "v1", "en");
+  const typed = editors(b, first);
+  typed.put("text--en", "en", "", "some text");
+  typed.leave();
+  // Drawn by the server from what it had heard, then typed on.
+  typed.put("text--en", "en", "some text", "some text more");
+  const view = bringBack(b, root, hook, "v1", (v) => {
+    v.lang = "en";
+    v.sync = editors(b, v).put("text--en", "en", "");
+  });
+  assert.equal(view.sync.value, "some text more");
+});
+
+test("another choice made while waiting: the note's button brings the kept one with all it draws", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => { v.repeat = v.add("repeat", "none"); });
+  view.repeat.tagName = "SELECT";
+  type(b, view.repeat, "week");
+  view.d.button.onclick();
+  assert.equal(view.repeat.value, "custom");
+  const every = view.add("every", "1");
+  b.tick();
+  assert.equal(every.value, "3");
+});
+
+// Dropped with "et" open and text on three tabs; back on "en".
+function threeLanguages(b, root) {
+  const hook = twoLanguages(b, root);
+  const form = hook.dialogs_[0].field.form;
+  const ru = { name: "words[ru][title]", type: "text", value: "Привет", form, getAttribute: () => null };
+  ru.closest = () => ({ getAttribute: () => "ru" });
+  b.fire(ru);
+  return hook;
+}
+
+test("the person's own tab is opened last, after another drop on the way as well", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, threeLanguages(b, root), "v1", (v) => { v.lang = "en"; v.add("words[title]", "Hello", "en"); });
+  assert.deepEqual(view.asked, [["switch_language", "ru"]]);
+  view.lang = "ru";
+  const again = bringBack(b, root, view.hook, "v1", (v) => { v.lang = "en"; v.add("words[title]", "Hello", "en"); });
+  assert.deepEqual(again.asked, [["switch_language", "ru"]]);
+  again.lang = "ru";
+  const ru = again.add("words[ru][title]", "", "ru");
+  b.tick();
+  assert.equal(ru.value, "Привет");
+  assert.deepEqual(again.asked, [["switch_language", "ru"], ["switch_language", "et"]]);
+});
+
+test("the person presses another tab while the texts go back: no more tabs open, the note", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, twoLanguages(b, root), "v1", (v) => { v.lang = "en"; v.add("words[title]", "Hello", "en"); });
+  view.lang = "ru";
+  b.tick();
+  b.tick();
+  assert.equal(view.asked.length, 1);
+  assert.equal(view.d.note.hidden, false);
+});
+
+test("a debounced field is sent before its tab is left", () => {
+  const b = browser();
+  const root = page();
+  const sent = [];
+  bringBack(b, root, twoLanguages(b, root), "v1", (v) => {
+    v.lang = "en";
+    const en = v.add("words[title]", "Hello", "en");
+    en.getAttribute = (k) => (k === "phx-debounce" ? "300" : null);
+    en.dispatchEvent = (e) => sent.push(e.type);
+  });
+  assert.deepEqual(sent, ["input", "blur"]);
+});
+
+test("a field the person did not change and that is gone: no waiting, no note", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  const view = drawn(b, hook);
+  view.add("extra", "1");
+  type(b, view.add("repeat", "none"), "week");
+  const back = bringBack(b, root, hook, "v1", (v) => { v.repeat = v.add("repeat", "none"); });
+  assert.equal(back.repeat.value, "week");
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.equal(back.d.note.hidden, true);
 });

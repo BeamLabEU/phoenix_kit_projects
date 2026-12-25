@@ -2585,26 +2585,74 @@
   var touched = typeof WeakMap === "function" ? new WeakMap() : null;
   var replaying = false;
 
-  function touch(form, name) {
-    if (!touched.has(form)) touched.set(form, Object.create(null));
-    touched.get(form)[name] = true;
+  // The language tab an element stands on (`FormParts.words_block/1`), and the
+  // one open in a window. Only the open tab's fields are in the form.
+  function langOf(el) {
+    var words = el && typeof el.closest === "function" ? el.closest("[data-pkp-lang]") : null;
+    return words ? words.getAttribute("data-pkp-lang") : null;
   }
+
+  function shownLang(dialog) {
+    var words = dialog.querySelector("[data-pkp-lang]");
+    return (words && typeof words.getAttribute === "function" && words.getAttribute("data-pkp-lang")) || null;
+  }
+
+  // With its value: a tab that is left takes its fields out of the form.
+  function touch(form, name, lang, value) {
+    if (!touched.has(form)) touched.set(form, Object.create(null));
+    touched.get(form)[name] = { name: name, lang: lang || null, value: value };
+  }
+
+  // What is still going back into a form (`applyKept`).
+  var waiting = typeof WeakMap === "function" ? new WeakMap() : null;
 
   function noteTouch(e) {
     var el = e.target;
-    if (!replaying && el && el.form && el.name && !ownChange(el)) touch(el.form, el.name);
+    if (replaying || !el || ownChange(el)) return;
+    var form = el.form || (typeof el.closest === "function" && el.closest("form"));
+    if (!form) return;
+    var later = waiting.get(form);
+    // Another choice than the kept one: the note offers that one again, with
+    // the fields it draws.
+    if (later) later.stop(el.tagName === "SELECT" ? el.name : null);
+    if (el.form && el.name) touch(form, el.name, langOf(el), el.value);
   }
 
   if (touched) {
     document.addEventListener("input", noteTouch, true);
     document.addEventListener("change", noteTouch, true);
+    document.addEventListener("click", function (e) {
+      var tab = e.target && typeof e.target.closest === "function" && e.target.closest('[phx-click*="switch_language"]');
+      var dialog = tab && e.target.closest("dialog[data-frame-ref]");
+      if (dialog) leaveTab(dialog);
+    }, true);
+  }
+
+  // The rich editors of the language tabs that were left, per form: a tab that
+  // is left takes its editor out of the page.
+  var leftRich = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  function leaveTab(dialog) {
+    var form = dialog.querySelector(TYPED_FORM);
+    if (form && leftRich) leftRich.set(form, richOf(dialog, form));
+  }
+
+  // What the person changed in the editors on the page and on the tabs left.
+  // One that is back on the page is held against what the server had rendered
+  // at first, not against its own text drawn again.
+  function richOf(dialog, form) {
+    var left = (form && leftRich && leftRich.get(form)) || [];
+    var here = keepRich(dialog, left);
+    return here.concat(left.filter(function (e) {
+      return !here.some(function (h) { return h.id === e.id; }) && !dialog.querySelector('[data-editor-id="' + e.id + '"]');
+    }));
   }
 
   // The rich (Leaf) editors of one frame: each editor's text as the person
   // left it (its live sync input; Leaf's markdown textarea as a fallback)
   // and what the server had rendered for it, so a newer server value is
   // never overwritten.
-  function keepRich(dialog) {
+  function keepRich(dialog, left) {
     return Array.prototype.slice
       .call(dialog.querySelectorAll("[data-editor-id]"))
       .map(function (ed) {
@@ -2613,11 +2661,13 @@
         var sync = syncOf(dialog, id);
         var visual = ed.querySelector("[data-editor-visual]");
         var markdown = sync ? sync.value : md ? md.value : null;
+        var before = (left || []).filter(function (e) { return e.id === id; })[0];
         return {
           id: id,
+          lang: langOf(ed),
           markdown: markdown,
           html: visual ? visual.innerHTML : null,
-          server: sync ? serverOf(sync) : null
+          server: before ? before.server : sync ? serverOf(sync) : null
         };
       })
       .filter(function (e) {
@@ -2755,15 +2805,32 @@
       var dialogs = this.dialogs();
       this.kept = {
         frames: this.frames,
-        rich: dialogs.map(keepRich),
+        rich: dialogs.map(function (dialog) {
+          var form = dialog.querySelector(TYPED_FORM);
+          var later = form && waiting && waiting.get(form);
+          return later ? richOf(dialog, form).concat(later.rich) : richOf(dialog, form);
+        }),
+        // The language tab open in each, to be open again.
+        langs: dialogs.map(function (dialog) {
+          var form = dialog.querySelector(TYPED_FORM);
+          var later = form && waiting && waiting.get(form);
+          return (later && later.lang) || shownLang(dialog);
+        }),
         // The record's version as the form had it (`data-pkp-version`).
         versions: dialogs.map(function (dialog) {
           return versionOf(dialog.querySelector(TYPED_FORM));
         }),
         values: dialogs.map(function (dialog) {
           var form = dialog.querySelector(TYPED_FORM);
-          var own = form && touched && touched.get(form);
+          var later = form && waiting && waiting.get(form);
+          var own = (form && touched && touched.get(form)) || (later && {});
           if (!own) return [];
+          var lang = shownLang(dialog);
+          var tabs = Object.keys(own).map(function (key) { return own[key]; }).filter(function (field) {
+            return field.lang && field.lang !== lang;
+          }).map(function (field) {
+            return { name: field.name, own: true, lang: field.lang, value: field.value, checked: null };
+          });
           return Array.prototype.slice
             .call(form.elements)
             .filter(function (el) {
@@ -2776,10 +2843,11 @@
               return {
                 name: el.name,
                 own: !!own[el.name],
+                lang: langOf(el),
                 value: el.value,
                 checked: el.type === "checkbox" || el.type === "radio" ? el.checked : null
               };
-            });
+            }).concat(tabs, later ? later.saved : []);
         })
       };
       if (giving && this.shows(giving)) {
@@ -2787,6 +2855,7 @@
           if (this.given[i]) continue;
           this.kept.rich[i] = giving.rich[i];
           this.kept.versions[i] = giving.versions[i];
+          this.kept.langs[i] = giving.langs[i];
           this.kept.values[i] = giving.values[i];
         }
       }
@@ -2850,11 +2919,14 @@
         if (done[i]) continue;
         var d = dialogs[i];
         var formReady = d && (!values[i] || values[i].length === 0 || d.querySelector(".phx-connected " + TYPED_FORM));
-        var richOk = d && richReady(d, rich[i] || []);
+        // The editors of the open language; the others' come with their tab.
+        var lang = d && shownLang(d);
+        var here = (rich[i] || []).filter(function (e) { return !e.lang || e.lang === lang; });
+        var richOk = d && richReady(d, here);
         if (formReady && (richOk || last)) {
           // At the deadline: the editors that are there.
-          var back = (rich[i] || []).filter(function (e) { return richReady(d, [e]); });
-          replayFrame(d, values[i] || [], back, (kept.versions || [])[i]);
+          var back = (rich[i] || []).filter(function (e) { return here.indexOf(e) < 0 || richReady(d, [e]); });
+          replayFrame(this, d, values[i] || [], back, (kept.versions || [])[i], (kept.langs || [])[i]);
           done[i] = true;
         } else {
           pending = true;
@@ -2874,14 +2946,14 @@
   // on its own: the form says so and offers the edits back (the panel,
   // 2026-11-26: codex, zai, grok — a reconnect must never write a stale
   // draft over a newer save by itself; a per-field guard could not tell).
-  function replayFrame(dialog, saved, kept, version) {
+  function replayFrame(hook, dialog, saved, kept, version, lang) {
     var form = dialog.querySelector(TYPED_FORM);
     var now = versionOf(form);
     if (version && now && version !== now) {
-      offerKept(dialog, form, saved, kept);
+      offerKept(hook, dialog, form, saved, kept, lang);
       return;
     }
-    applyKept(dialog, saved, kept, false);
+    applyKept(hook, dialog, saved, kept, false, lang);
   }
 
   function ownChange(el) {
@@ -2892,19 +2964,26 @@
     return form && typeof form.getAttribute === "function" ? form.getAttribute("data-pkp-version") : null;
   }
 
+  function placesOf(form, field) {
+    var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
+    return Array.prototype.filter.call(els, function (el) {
+      return el.type !== "hidden" && !ownChange(el);
+    });
+  }
+
   function keptDiffers(form, saved, kept) {
     if (kept.length > 0) return true;
     return saved.some(function (field) {
-      var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
-      return Array.prototype.some.call(els, function (el) {
-        if (el.type === "hidden") return false;
+      var els = placesOf(form, field);
+      if (els.length === 0) return field.own === true;
+      return els.some(function (el) {
         if (field.checked !== null) return el.value === field.value && el.checked !== field.checked;
         return el.value !== field.value;
       });
     });
   }
 
-  function offerKept(dialog, form, saved, kept) {
+  function offerKept(hook, dialog, form, saved, kept, lang) {
     saved = saved.filter(function (field) { return field.own !== false; });
     if (!form || !keptDiffers(form, saved, kept)) return;
     var note = dialog.querySelector("[data-pkp-kept-note]");
@@ -2914,34 +2993,89 @@
     if (button) {
       button.onclick = function () {
         note.hidden = true;
-        applyKept(dialog, saved, kept, true);
+        applyKept(hook, dialog, saved, kept, true, lang);
       };
     }
   }
 
-  function applyKept(dialog, saved, kept, force) {
-    replaying = true;
-    try {
-      putBack(dialog, saved, kept, force);
-    } finally {
-      replaying = false;
+  // Puts the kept values back, in steps: what has a place now; then what the
+  // server draws in answer (the number and unit of a repeat of one's own) and
+  // what stands on another language tab, which is opened for it, the person's
+  // own tab last. For five seconds without progress, or until the person
+  // touches the form or the record is a newer one: the rest goes to the note.
+  // A window closed or replaced meanwhile gets nothing.
+  function applyKept(hook, dialog, saved, kept, force, lang) {
+    if (saved.length === 0 && kept.length === 0) return;
+    var form = dialog.querySelector(TYPED_FORM);
+    var version = versionOf(form);
+    var shown = shownLang(dialog);
+    var asked = null;
+    var tries = 0;
+    var later = { saved: saved, rich: kept, lang: lang };
+    var ended = false;
+    function end() {
+      ended = true;
+      if (form && waiting) waiting.delete(form);
     }
+    later.stop = function (chosen) {
+      if (ended) return;
+      end();
+      var offer = saved.filter(function (field) {
+        return later.saved.indexOf(field) >= 0 || (field.own && field.name === chosen);
+      });
+      offerKept(hook, dialog, form, offer, later.rich, lang);
+    };
+    function step() {
+      if (ended || hook.gone) return;
+      if (dialog.isConnected === false || dialog.querySelector(TYPED_FORM) !== form) return end();
+      if (versionOf(form) !== version) return later.stop();
+      var now = shownLang(dialog);
+      // Another tab than the one asked for: the person has pressed it.
+      if (now !== shown && now !== asked) return later.stop();
+      var before = later.saved.length + later.rich.length;
+      replaying = true;
+      try {
+        putBack(dialog, form, later, now, force);
+      } finally {
+        replaying = false;
+      }
+      var rest = later.saved.concat(later.rich);
+      if (now !== shown || rest.length < before) tries = 0;
+      shown = now;
+      var langs = rest.map(function (item) { return item.lang; }).filter(Boolean);
+      var want = null;
+      if (langs.indexOf(now) < 0) {
+        want = langs.filter(function (l) { return l !== lang; })[0] || langs[0] || (now && lang && lang !== now ? lang : null);
+      }
+      if (!form || (rest.length === 0 && !want)) return end();
+      if (tries++ >= 25) return later.stop();
+      if (waiting) waiting.set(form, later);
+      if (want && want !== asked) {
+        asked = want;
+        leaveTab(dialog);
+        hook.pushEventTo(form, "switch_language", { lang: want });
+      }
+      setTimeout(step, 200);
+    }
+    step();
   }
 
-  function putBack(dialog, saved, kept, force) {
-    var form = dialog.querySelector(TYPED_FORM);
-    var restoredRich = restoreRich(dialog, kept, force);
-    if (!form || (saved.length === 0 && !restoredRich)) return;
+  // One step of it. What has no place yet stays in `later`: only fields the
+  // person changed, and editors of another language.
+  function putBack(dialog, form, later, lang, force) {
+    var ready = later.rich.filter(function (e) { return (!e.lang || e.lang === lang) && richReady(dialog, [e]); });
+    var last = restoreRich(dialog, ready, force);
+    later.rich = later.rich.filter(function (e) { return e.lang && ready.indexOf(e) < 0; });
+    if (!form) return;
     // The input event goes out from a field the FORM's `phx-change`
     // answers: LiveView sends an element's own `phx-change` in place of the
     // form's, so announcing on the "Add dependency" select sent that event
     // and the server never heard the restored values.
-    var last = restoredRich;
-    saved.forEach(function (field) {
-      if (field.own && touched) touch(form, field.name);
-      var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
-      Array.prototype.forEach.call(els, function (el) {
-        if (el.type === "hidden" || ownChange(el)) return;
+    later.saved = later.saved.filter(function (field) {
+      var els = placesOf(form, field);
+      if (els.length === 0) return field.own === true;
+      if (field.own && touched) touch(form, field.name, field.lang, field.value);
+      els.forEach(function (el) {
         if (field.checked !== null && (el.type === "checkbox" || el.type === "radio")) {
           if (el.value === field.value) el.checked = field.checked;
         } else if (el.type !== "checkbox" && el.type !== "radio") {
@@ -2949,8 +3083,12 @@
         }
         last = el;
       });
+      return false;
     });
-    if (last) last.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!last) return;
+    last.dispatchEvent(new Event("input", { bubbles: true }));
+    // A debounced field sends on blur: before its tab is left.
+    if (last.getAttribute && last.getAttribute("phx-debounce")) last.dispatchEvent(new Event("blur"));
   }
 
   // ── PkpListDrag: the card list's drag, levels included ─────────────

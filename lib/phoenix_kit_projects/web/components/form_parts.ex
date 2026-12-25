@@ -374,7 +374,13 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
     <%!-- Tight under the language row (the boss, 2026-11-02: a large gap
          between the languages and the title field); core's switcher keeps
          a margin of its own, taken off here. --%>
-    <div id={@id} class={["flex flex-col gap-2", @translated? && "rounded-box border border-base-300 p-3"]}>
+    <%!-- `data-pkp-lang`: the open tab, for what is put back after a dropped
+         connection (`PkpKeepStack`). --%>
+    <div
+      id={@id}
+      data-pkp-lang={@translated? && @current_lang}
+      class={["flex flex-col gap-2", @translated? && "rounded-box border border-base-300 p-3"]}
+    >
       <%!-- Keep naming inside the tracked expression. Typing in the fields
            below must not reread language settings on each validation. --%>
       <.ai_multilang_tabs
