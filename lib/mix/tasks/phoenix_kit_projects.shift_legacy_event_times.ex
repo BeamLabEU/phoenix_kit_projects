@@ -112,9 +112,25 @@ defmodule Mix.Tasks.PhoenixKitProjects.ShiftLegacyEventTimes do
     print_rest(plan)
   end
 
-  defp print_rest(%{unresolved: []}), do: :ok
+  defp print_rest(plan) do
+    print_unknown(plan)
+    print_unresolved(plan)
+  end
 
-  defp print_rest(%{unresolved: events}) do
+  defp print_unknown(%{except_unknown: [_ | _] = uuids}) do
+    Mix.shell().info(
+      "\nWarning: --except names no timed event created before the cutoff (#{length(uuids)}); " <>
+        "check for a typo, the event meant is NOT spared:"
+    )
+
+    Enum.each(uuids, &Mix.shell().info("  #{&1}"))
+  end
+
+  defp print_unknown(_plan), do: :ok
+
+  defp print_unresolved(%{unresolved: []}), do: :ok
+
+  defp print_unresolved(%{unresolved: events}) do
     Mix.shell().info("\nThe zone cannot read their clock, left alone (#{length(events)}):")
 
     Enum.each(events, fn e ->

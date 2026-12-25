@@ -109,6 +109,94 @@ defmodule PhoenixKitProjects.Integration.LegacyEventTimesTest do
     assert Repo.get!(ProjectEvent, e.uuid).starts_at == ~U[2026-08-10 11:00:00Z]
   end
 
+  test "a forced run leaves a moved row alone even when it reads as untouched",
+       %{project: project} do
+    e =
+      event!(
+        project,
+        %{all_day: false, starts_at: ~U[2026-08-10 14:00:00Z]},
+        ~U[2026-08-01 10:00:00Z]
+      )
+
+    assert {:ok, %{moved: 1}} =
+             LegacyEventTimes.apply_shift(tz: "Europe/Tallinn", before: @before)
+
+    # As after a run whose cutoff was the moment it ran: the row's
+    # `updated_at` is not past the cutoff, so only the record spares it.
+    e |> Ecto.Changeset.change(updated_at: ~U[2026-08-01 10:00:00Z]) |> Repo.update!()
+
+    assert {:ok, %{move: []}} =
+             LegacyEventTimes.plan(tz: "Europe/Tallinn", before: @before, force: true)
+
+    assert {:ok, %{moved: 0}} =
+             LegacyEventTimes.apply_shift(tz: "Europe/Tallinn", before: @before, force: true)
+
+    assert Repo.get!(ProjectEvent, e.uuid).starts_at == ~U[2026-08-10 11:00:00Z]
+  end
+
+  test "a forced run keeps the earlier run's record, moved rows apart from spared ones",
+       %{project: project} do
+    at = ~U[2026-08-01 10:00:00Z]
+    moved = event!(project, %{all_day: false, starts_at: ~U[2026-08-10 14:00:00Z]}, at)
+    spared = event!(project, %{all_day: false, starts_at: ~U[2026-08-11 14:00:00Z]}, at)
+
+    assert {:ok, %{moved: 1}} =
+             LegacyEventTimes.apply_shift(
+               tz: "Europe/Tallinn",
+               before: @before,
+               except: [spared.uuid]
+             )
+
+    later = event!(project, %{all_day: false, starts_at: ~U[2026-08-12 14:00:00Z]}, at)
+
+    assert {:ok, %{moved: 1}} =
+             LegacyEventTimes.apply_shift(tz: "Europe/Tallinn", before: @before, force: true)
+
+    record = LegacyEventTimes.last_run()
+    assert record["uuids"] == [later.uuid]
+    assert record["count"] == 1
+    # Spared stays spared; what the first run moved is not listed as spared.
+    assert record["except"] == [spared.uuid]
+
+    assert [%{"uuids" => [first], "count" => 1, "except" => [_], "at" => _} = earlier] =
+             record["earlier_runs"]
+
+    assert first == moved.uuid
+    refute Map.has_key?(earlier, "earlier_runs")
+
+    # A third run still knows every row moved before it.
+    assert {:ok, %{moved: 0}} =
+             LegacyEventTimes.apply_shift(tz: "Europe/Tallinn", before: @before, force: true)
+
+    assert [%{"uuids" => [^first]}, %{"uuids" => [second]}] =
+             LegacyEventTimes.last_run()["earlier_runs"]
+
+    assert second == later.uuid
+    assert Repo.get!(ProjectEvent, moved.uuid).starts_at == ~U[2026-08-10 11:00:00Z]
+    assert Repo.get!(ProjectEvent, later.uuid).starts_at == ~U[2026-08-12 11:00:00Z]
+    assert Repo.get!(ProjectEvent, spared.uuid).starts_at == ~U[2026-08-11 14:00:00Z]
+  end
+
+  test "the plan names uuids to spare that match no candidate", %{project: project} do
+    at = ~U[2026-08-01 10:00:00Z]
+    e = event!(project, %{all_day: false, starts_at: ~U[2026-08-10 14:00:00Z]}, at)
+    all_day = event!(project, %{all_day: true, starts_at: ~U[2026-08-10 00:00:00Z]}, at)
+    stranger = Ecto.UUID.generate()
+
+    assert {:ok, plan} =
+             LegacyEventTimes.plan(
+               tz: "Europe/Tallinn",
+               before: @before,
+               except: [e.uuid, all_day.uuid, stranger]
+             )
+
+    assert Enum.sort(plan.except_unknown) == Enum.sort([all_day.uuid, stranger])
+    assert plan.move == []
+
+    assert {:ok, %{except_unknown: []}} =
+             LegacyEventTimes.plan(tz: "Europe/Tallinn", before: @before, except: [e.uuid])
+  end
+
   test "an excepted event is left alone", %{project: project} do
     e =
       event!(
@@ -147,7 +235,7 @@ defmodule PhoenixKitProjects.Integration.LegacyEventTimesTest do
     assert {:ok, %{moved: 1}} =
              LegacyEventTimes.apply_shift(tz: "Europe/Tallinn", before: @before)
 
-    assert {:error, _} =
+    assert {:error, "--before is later" <> _} =
              LegacyEventTimes.apply_shift(
                tz: "Europe/Tallinn",
                before: DateTime.add(@before, 86_400),
@@ -171,6 +259,13 @@ defmodule PhoenixKitProjects.Integration.LegacyEventTimesTest do
 
     assert {:error, "--except takes event uuids" <> _} =
              LegacyEventTimes.plan(tz: "Europe/Tallinn", before: @before, except: [two])
+
+    # A uuid cut to 16 characters is 16 bytes, which `Ecto.UUID.cast/1` takes
+    # for a raw uuid; so is one without its hyphens no event is stored as.
+    for cut <- ["0190abcd0190abcd", String.replace(Ecto.UUID.generate(), "-", "")] do
+      assert {:error, "--except takes event uuids" <> _} =
+               LegacyEventTimes.plan(tz: "Europe/Tallinn", before: @before, except: [cut])
+    end
 
     assert {:error, _} = LegacyEventTimes.plan(tz: "Europe/Tallinn", before: nil)
 

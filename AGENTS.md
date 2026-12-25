@@ -1870,7 +1870,8 @@ The panel's next slice from 2026-10-05, built:
   --before <when the fix went live there>` (dry run; `--apply` to move;
   `--except` for rows made right). `LegacyEventTimes` holds the rules; the
   run is recorded in the setting `projects_legacy_event_times_shifted`, and
-  a `--force`d run leaves alone every row a recorded run moved or spared.
+  a `--force`d run leaves alone every row a recorded run moved or spared
+  (the record keeps the runs before it under `earlier_runs`).
 
 ## Hours (2026-10-10)
 

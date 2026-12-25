@@ -31,6 +31,14 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
   `updated_at` (so a second run finds nothing), and records the run in the
   setting `projects_legacy_event_times_shifted`; a second `apply_shift/1`
   refuses while that record exists, unless `force: true`.
+
+  ## The record
+
+  `"at"`, `"tz"`, `"before"`, `"count"`, `"uuids"` (the rows this run moved)
+  and `"except"` (the rows it was told to spare, an earlier run's included).
+  A forced run replaces the record and keeps the ones before it, oldest
+  first, under `"earlier_runs"`, so every row ever moved stays told apart
+  from the rows that were spared.
   """
 
   import Ecto.Query
@@ -63,7 +71,9 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
 
   @doc """
   What a run would do, changing nothing: `{:ok, %{move: [row], changed_since:
-  [event], tz:, before:}}`, or `{:error, reason}` for options it cannot use.
+  [event], except_unknown: [uuid], tz:, before:}}`, or `{:error, reason}` for
+  options it cannot use. `except_unknown` lists the uuids to spare that name
+  no timed event created before `before`: the event meant is not spared.
 
   Options: `:tz` (an IANA zone, required), `:before` (a `DateTime`, required:
   when the fix went live on this site), `:except` (event uuids to leave).
@@ -72,8 +82,9 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
   def plan(opts) do
     with {:ok, tz, before, except} <- options(opts),
          # A forced run's preview spares, and refuses, what the forced apply would.
-         {:ok, except} <- preview_except(Keyword.get(opts, :force, false), before, except) do
-      candidates = candidates(before, except)
+         {:ok, except, moved, _earlier} <-
+           preview_except(Keyword.get(opts, :force, false), before, except) do
+      candidates = candidates(before, except ++ moved)
       {:ok, plan_for(candidates, tz, before, except)}
     end
   end
@@ -93,13 +104,15 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
         # Two runs at once: the second waits here, then finds the record.
         repo.query!("SELECT pg_advisory_xact_lock(hashtext('pkp_legacy_event_times'))")
 
-        except =
+        {except, moved, earlier} =
           case run_except(force, before, except) do
-            {:ok, except} -> except
+            {:ok, except, moved, earlier} -> {except, moved, earlier}
             {:error, reason} -> repo.rollback(reason)
           end
 
-        plan = before |> candidates(except, lock: true) |> plan_for(tz, before, except)
+        plan =
+          before |> candidates(except ++ moved, lock: true) |> plan_for(tz, before, except)
+
         now = DateTime.utc_now() |> DateTime.truncate(:second)
 
         Enum.each(plan.move, fn row ->
@@ -118,7 +131,8 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
           "before" => DateTime.to_iso8601(before),
           "count" => length(plan.move),
           "uuids" => Enum.map(plan.move, & &1.event.uuid),
-          "except" => except
+          "except" => except,
+          "earlier_runs" => earlier
         }
 
         case Settings.update_json_setting(@setting, record) do
@@ -135,6 +149,8 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
 
   # A forced run leaves what an earlier run moved or spared alone, and
   # refuses a later cutoff, which would reach rows that run left on purpose.
+  # `{:ok, spared, moved_before, earlier_records}`: the rows moved before are
+  # skipped like the spared ones, but never recorded as spared.
   defp run_except(force, before, except) do
     case {not_ran(force), last_run()} do
       {{:error, :already_ran, record}, _} ->
@@ -143,12 +159,21 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
       {:ok, %{} = record} ->
         if later_than_recorded?(before, record),
           do: {:error, "--before is later than the recorded run's; use the same one"},
-          else: {:ok, except ++ recorded(record, "uuids") ++ recorded(record, "except")}
+          else:
+            {:ok, Enum.uniq(except ++ recorded(record, "except")), moved(record), runs(record)}
 
       {:ok, _} ->
-        {:ok, except}
+        {:ok, except, [], []}
     end
   end
+
+  # Every recorded run, oldest first, each without its own history.
+  defp runs(record) do
+    earlier = if is_list(record["earlier_runs"]), do: record["earlier_runs"], else: []
+    earlier ++ [Map.delete(record, "earlier_runs")]
+  end
+
+  defp moved(record), do: record |> runs() |> Enum.flat_map(&recorded(&1, "uuids"))
 
   defp later_than_recorded?(before, %{"before" => recorded}) when is_binary(recorded) do
     case DateTime.from_iso8601(recorded) do
@@ -161,13 +186,13 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
 
   defp recorded(record, key) do
     case record[key] do
-      list when is_list(list) -> Enum.map(list, &String.downcase/1)
+      list when is_list(list) -> list |> Enum.filter(&is_binary/1) |> Enum.map(&String.downcase/1)
       _ -> []
     end
   end
 
   defp preview_except(true, before, except), do: run_except(true, before, except)
-  defp preview_except(_force, _before, except), do: {:ok, except}
+  defp preview_except(_force, _before, except), do: {:ok, except, [], []}
 
   defp not_ran(true), do: :ok
 
@@ -194,7 +219,9 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
         {:error, "--before is in the future; it is the moment the fix went live on this site"}
 
       # A typo, or two uuids glued into one, would spare nothing and move both.
-      (bad = Enum.find(except, &(Ecto.UUID.cast(&1) == :error))) != nil ->
+      # Only the written form counts: `Ecto.UUID.cast/1` also takes any 16
+      # bytes as a raw uuid, which a uuid cut to 16 characters is.
+      (bad = Enum.find(except, &(not match?({:ok, ^&1}, Ecto.UUID.cast(&1))))) != nil ->
         {:error, "--except takes event uuids, separated by commas: #{inspect(bad)} is not one"}
 
       true ->
@@ -229,10 +256,28 @@ defmodule PhoenixKitProjects.LegacyEventTimes do
       tz: tz,
       before: before,
       except: except,
+      except_unknown: unknown_except(before, except),
       move: move,
       changed_since: changed,
       unresolved: Enum.map(unresolved, fn {:unresolved, e} -> e end)
     }
+  end
+
+  # Uuids to spare that name no candidate (a mistyped digit, another table's
+  # row, an all-day or later event): the event meant is not spared, so the
+  # plan says so.
+  defp unknown_except(_before, []), do: []
+
+  defp unknown_except(before, except) do
+    known =
+      from(e in ProjectEvent,
+        where: e.all_day == false and e.inserted_at < ^before and e.uuid in ^except,
+        select: e.uuid
+      )
+      |> RepoHelper.repo().all()
+      |> Enum.map(&String.downcase/1)
+
+    except -- known
   end
 
   # A row whose clock `tz` cannot read is left alone and listed.
