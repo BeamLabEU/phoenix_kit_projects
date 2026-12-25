@@ -502,14 +502,18 @@ defmodule PhoenixKitProjects.Web.EmbeddingTest do
   describe "TemplatesLive embed" do
     test "mounts via live_isolated", %{conn: conn} do
       {:ok, _view, html} =
-        live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive, session: %{})
+        live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive,
+          session: %{"current_user_uuid" => embed_user_uuid!()}
+        )
 
       assert html =~ "No templates yet."
     end
 
     test "wrapper_class defaults to full-width", %{conn: conn} do
       {:ok, _view, html} =
-        live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive, session: %{})
+        live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive,
+          session: %{"current_user_uuid" => embed_user_uuid!()}
+        )
 
       assert html =~ "flex flex-col w-full px-4 pt-2 pb-4 gap-4"
     end
@@ -517,7 +521,10 @@ defmodule PhoenixKitProjects.Web.EmbeddingTest do
     test "wrapper_class override replaces the default", %{conn: conn} do
       {:ok, _view, html} =
         live_isolated(conn, PhoenixKitProjects.Web.TemplatesLive,
-          session: %{"wrapper_class" => "host-specific-class"}
+          session: %{
+            "wrapper_class" => "host-specific-class",
+            "current_user_uuid" => embed_user_uuid!()
+          }
         )
 
       assert html =~ "host-specific-class"
