@@ -1726,13 +1726,24 @@ status goes through `Projects` / `Outline`, never past them.
 
 - **Conditions** (`Checks`, the `conditions` flag). Off, none can be added; the
   ones a task has are shown, ticked, removed and enforced all the same. A copy
-  of a task carries them unticked.
+  of a task carries them unticked; a task made from the library takes its
+  conditions only where the flag acts (`Checks.from_library/2`). The system
+  neither ticks nor asks in an archived project.
 - **The strict order** (`strict_order`, `Order`). A task cannot be started or
   closed while a dependency of it, of a task above it or of the block it sits
   in is open. Like `assignee_access`, `turn_passing` and `quick_done` it is off
   by default, not in "Full", and acts on everything below a project that turns
-  it on: ask
-  `Order.enabled_map/1`, never `Features.on?/2` of the one project.
+  it on: ask `Order.enabled_map/1`, never `Features.on?/2` of the one project.
+  Where it acts, a dependency or a move that would close a circle through a
+  parent is refused (`:dependency_cycle`); a circle that was there before, or
+  comes with a template, stays.
+- **The turn** (`turn_passing`, `Handoffs`) passes when the last thing a step
+  waits on is gone, by a Done or otherwise: a dependency taken off, a step
+  before it deleted, held or moved away. It is judged once per write, so
+  several changes that belong together go in one `Handoffs.batch/1`. It passes
+  in a started project only; the start opens the first steps
+  (`release_first/1`) and tells nobody of them. The people inside a block hear
+  that it is on hold and that it goes on.
 - **A step that may not be needed** (`optional`, set on the task's form where
   the strict order acts). "Not needed" closes it: `status` is `done` and
   `skipped` is set, so what waits on it goes on. The order is asked, the
@@ -1746,11 +1757,6 @@ status goes through `Projects` / `Outline`, never past them.
   `quick_done` acts; with both off a row is what it was before them. A flag may
   carry a `note`, one line under its name on the project's modules page and on
   the creation form: these two say it there.
-- **`assignee_access`** (`AssigneeAccess`). The people on a task, a team's and
-  a department's members too, see the project's tree and work their own tasks.
-  It is not a role, and the API does not read it. A page open under it asks
-  `:view` again (`Web.ViewGuard`), so someone taken off their task stops
-  reading.
 
 ### Inserting a block
 
@@ -2029,12 +2035,13 @@ reference:
   the blocks behind the finished one are entered at once (no dialog lists
   them), and the waiting steps go on wherever no dialog holds them.
 - **Access by a task** (`assignee_access`, opt-in, `AssigneeAccess`): someone
-  with one task in the tree reads all of it as a viewer does and works their
-  own tasks. It stays after the task is done; it ends when they are taken off
-  the task, when the account or the staff record is not active, or when the
-  flag goes off. The flag's `note` says the same to whoever switches it on:
-  change both together. The project page and the task window ask `:view`
-  again before every click there (`Web.ViewGuard`).
+  with one task in the tree, by themselves or through a team or a department,
+  reads all of it as a viewer does and works their own tasks. It is not a
+  role, and the API does not read it. It stays after the task is done; it ends
+  when they are taken off the task, when the account or the staff record is
+  not active, or when the flag goes off. The flag's `note` says the same to
+  whoever switches it on: change both together. The project page and the task
+  window ask `:view` again before every click there (`Web.ViewGuard`).
 - **"My steps"** (`MySteps`, the top of My Projects): the viewer's open steps
   in `Members.listed_projects/1` and the blocks inside, counted as
   `AssigneeAccess.tasks_among/3` counts them, with the SHOWN status (a step
@@ -2054,8 +2061,9 @@ reference:
   one supervised process of the application, and then written by
   `ProjectShowLive.write_held_done/1` — the dialog confirmed untouched, run
   with no page, everything judged again with the person's rights read afresh.
-  Never write it from the page or from `terminate/2`: the page may be gone or
-  be a nested embed. The dialog stays where only a person can answer
+  Never write it from the page or from the page's `terminate/2`: the page may
+  be gone or be a nested embed. An application that stops in order has the held
+  ones written first; a crash or a kill loses them, and the task stays open. The dialog stays where only a person can answer
   (`Handoffs.asks_someone?/2`: the turn does not pass and something would be
   ready, here or in a project above that this Done finishes), for "Done with a
   comment…" (`"ask" => "1"`) and in the typed list, which has no place for
