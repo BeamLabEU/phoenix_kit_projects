@@ -6004,6 +6004,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
+  # The card landing somewhere other than where it was let go reads as a bug,
+  # whatever the data model says. The order is the plan, though, and the drop's
+  # gate is only `:update_status`: who may move a card but not edit the plan
+  # (reorder_assignments' `:edit_tasks`) changes its status and nothing else.
+  defp order_from_drop(socket, row, params) do
+    scope = socket.assigns[:phoenix_kit_current_scope]
+
+    if drop_orders?(row, params["fromStatus"], params["status"]) and
+         Authz.can?(scope, record_project(socket, row), :edit_tasks),
+       do: reposition_from_drop(socket, row, params["ordered_ids"]),
+       else: :kept
+  end
+
   # Whether a drop says anything about the order of the steps. Within its column
   # always. Into another one not where the strict order acts: there it is the
   # plan, and a column mostly empty says nothing about it.
@@ -6245,21 +6258,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
         case board_outcome(socket, uuid, status, held != nil) do
           :ok ->
-            # Then WHERE it was dropped. The card landing somewhere other
-            # than where it was let go reads as a bug, whatever the data
-            # model says. The order is the plan, though, and this event's
-            # gate is only `:update_status`: who may move a card but not
-            # edit the plan (reorder_assignments' `:edit_tasks`) changes
-            # its status and nothing else.
-            order =
-              if drop_orders?(assignment, params["fromStatus"], status) and
-                   Authz.can?(
-                     socket.assigns[:phoenix_kit_current_scope],
-                     record_project(socket, assignment),
-                     :edit_tasks
-                   ),
-                 do: reposition_from_drop(socket, assignment, params["ordered_ids"]),
-                 else: :kept
+            # Then WHERE it was dropped.
+            order = order_from_drop(socket, assignment, params)
 
             # Nothing was written: the page has no change that would take the
             # card back.
