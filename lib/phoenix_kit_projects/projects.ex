@@ -6761,7 +6761,9 @@ defmodule PhoenixKitProjects.Projects do
     reasons = mask_refusals(reasons, viewer)
 
     reasons =
-      if Keyword.get(opts, :localize, true), do: localize_refusals(reasons), else: reasons
+      if Keyword.get(opts, :localize, true),
+        do: reasons |> localize_refusals() |> Gate.mark_empty(),
+        else: reasons
 
     {checks, order} = Enum.split_with(reasons, &(&1.kind == :check))
     {hidden, order} = Enum.split_with(order, &Map.get(&1, :hidden, false))
@@ -6777,7 +6779,7 @@ defmodule PhoenixKitProjects.Projects do
       refusal_part(system, fn {reason, text} -> "#{reason.title} — #{text}" end, fn list ->
         gettext("First: %{list}", list: list)
       end),
-      refusal_part(order, &(&1.label || "?"), fn list ->
+      refusal_part(order, &refusal_name/1, fn list ->
         gettext("Close these first: %{list}", list: list)
       end),
       if(hidden != [], do: gettext("Close the previous step outside this project first."))
@@ -6785,6 +6787,13 @@ defmodule PhoenixKitProjects.Projects do
     |> Enum.reject(&is_nil/1)
     |> Enum.join(" ")
   end
+
+  # A block without a task is never done by itself: its name alone does not say
+  # what to do about it.
+  defp refusal_name(%{empty: true, label: label}),
+    do: gettext("%{block} (has no tasks)", block: label || "?")
+
+  defp refusal_name(%{label: label}), do: label || "?"
 
   @doc """
   The reasons with their words in the calling process's language: an open

@@ -666,7 +666,10 @@ defmodule PhoenixKitProjects.Integration.GateTest do
       assert text =~ "+2"
       refute text =~ "f,"
 
-      order = [%{kind: :order, uuid: "u", label: "Walls", project_uuid: "p"}]
+      order = [
+        %{kind: :order, uuid: Ecto.UUID.generate(), label: "Walls", project_uuid: "p"}
+      ]
+
       assert Projects.refusal_text(order, :unrestricted) =~ "Walls"
       assert Projects.refusal_text(checks ++ order, :unrestricted) =~ "Walls"
       assert Projects.refusal_text([], :unrestricted) == ""

@@ -70,7 +70,20 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
     assert block_waits =~ ~r/Empty \d+ \(has no tasks\)/
     refute lv |> element("#block-waits-#{ctx.two_link.uuid}") |> render() =~ "has no tasks"
 
+    # And the answer to a press says so too.
+    refused = fn ->
+      {:error, {:refused, reasons}} =
+        Projects.update_assignment_status(Projects.get_assignment(after_it.uuid), %{
+          status: "in_progress"
+        })
+
+      Projects.refusal_text(reasons, :unrestricted)
+    end
+
+    assert refused.() =~ ~r/Close these first: Empty \d+ \(has no tasks\)/
+
     task!(empty, "a step")
+    refute refused.() =~ "has no tasks"
     refute render(page(ctx)) =~ "has no tasks"
   end
 
