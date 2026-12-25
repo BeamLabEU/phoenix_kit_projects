@@ -134,7 +134,7 @@ defmodule PhoenixKitProjects.Web.MyStepsTest do
       task!(project, "Hidden", [ctx.key])
       assert [_] = steps(ctx.user).steps
       {:ok, _} = PhoenixKitProjects.Extensions.disable(project, "tasks", actor_uuid: nil)
-      assert steps(ctx.user) == MySteps.empty()
+      assert %{steps: [], more: 0, waiting: [], waiting_count: 0} = steps(ctx.user)
     end
 
     test "nor a block of an archived one", ctx do

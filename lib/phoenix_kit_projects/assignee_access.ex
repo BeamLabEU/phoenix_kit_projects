@@ -110,6 +110,28 @@ defmodule PhoenixKitProjects.AssigneeAccess do
     :exit, _ -> []
   end
 
+  @doc """
+  Whether being on the task `assignment_uuid` may be new to `projects_for/1`:
+  the user is on it, themselves or through a team or department.
+  """
+  @spec on_task?(binary(), binary()) :: boolean()
+  def on_task?(user_uuid, assignment_uuid) do
+    case People.keys_of_user(user_uuid) do
+      [] ->
+        false
+
+      keys ->
+        keys
+        |> assigned()
+        |> where([a], a.uuid == ^assignment_uuid)
+        |> RepoHelper.repo().exists?()
+    end
+  rescue
+    e -> failed(e, false)
+  catch
+    :exit, _ -> false
+  end
+
   defp tops_of(worked) do
     parents = Projects.parent_map(worked)
 

@@ -27,8 +27,10 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
 
   Without `?open=` the page starts with what the viewer has to do
   (`MySteps`), read from the same list of projects, so it never names one
-  the page would not open. It follows every change in the module, one reload
-  for a burst.
+  the page would not open. It follows the changes in those projects and the
+  ones above them (`MySteps.around/1`), and what can put another project on
+  the list, one reload for a burst. The rest of the module's changes are
+  passed over: every open page hears them all.
 
   A Done the viewer pressed on a project a moment ago (`QuickDone`) reads as
   held here, with its Undo, and what became of it is said here: a refusal
@@ -47,6 +49,10 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   project page: `PopupHostLive` with `ProjectShowLive` as the root view,
   so everything the project page opens (task forms, gantt, calendar)
   stacks in modals via the emit contract — no admin routes touched.
+
+  The project closes when the viewer may not view it any more: the page goes
+  back to the list and says so there. Only `:view` is asked: an archived
+  project stays open, as it is on its own page.
   """
 
   use PhoenixKitWeb, :live_view
@@ -63,7 +69,18 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
 
   alias PhoenixKit.Notifications
   alias PhoenixKit.Utils.Routes
-  alias PhoenixKitProjects.{Authz, L10n, Members, MySteps, Paths, Projects, QuickDone}
+
+  alias PhoenixKitProjects.{
+    AssigneeAccess,
+    Authz,
+    L10n,
+    Members,
+    MySteps,
+    Paths,
+    Projects,
+    QuickDone
+  }
+
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Web.{Crumbs, HeldDone, PopupHostLive}
@@ -71,6 +88,19 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
 
   # One act is several messages: those that come in this time share a reload.
   @reload_pause_ms 400
+
+  # What can put a project on the list (`Members.listed_projects/1`) wherever
+  # it is: a new one, a seat, a grant, who may see it, the archive, the flag.
+  # Being put on a task is asked of the task (`lists_more?/3`).
+  @listing_events [
+    :project_created,
+    :project_updated,
+    :project_unarchived,
+    :project_members_changed,
+    :project_grants_changed,
+    :project_features_changed,
+    :project_modules_changed
+  ]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -88,6 +118,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
        current_user: user,
        memberships: (user && Members.listed_projects(user.uuid)) || [],
        my_steps: MySteps.empty(),
+       around: nil,
        waiting_open: false,
        reload: nil,
        open: nil,
@@ -120,6 +151,8 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
      |> assign(
        url_path: URI.parse(uri).path,
        open: open,
+       # Everything is read anew here, what a burst still had to say too.
+       reload: nil,
        above: above(socket, memberships, open),
        open_task: params["task"],
        page_title:
@@ -173,10 +206,15 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   def handle_info({:projects, :assignment_status_changed, _payload}, socket),
     do: {:noreply, socket}
 
-  def handle_info({:projects, _event, _payload}, socket) do
-    if socket.assigns.reload,
-      do: {:noreply, assign(socket, reload: :stale)},
-      else: {:noreply, reload(socket)}
+  def handle_info({:projects, _event, _payload}, %{assigns: %{reload: :stale}} = socket),
+    do: {:noreply, socket}
+
+  def handle_info({:projects, event, payload}, socket) do
+    cond do
+      not concerns?(socket, event, payload) -> {:noreply, socket}
+      socket.assigns.reload -> {:noreply, assign(socket, reload: :stale)}
+      true -> {:noreply, reload(socket)}
+    end
   end
 
   def handle_info(:reload_settled, %{assigns: %{reload: :stale}} = socket),
@@ -185,9 +223,45 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
   def handle_info(:reload_settled, socket), do: {:noreply, assign(socket, reload: nil)}
   def handle_info(_msg, socket), do: {:noreply, socket}
 
+  # The task library: a renamed task may be a listed step's.
+  defp concerns?(socket, event, %{uuid: uuid}) when event in [:task_updated, :task_deleted] do
+    %{steps: steps, waiting: waiting} = socket.assigns.my_steps
+    Enum.any?(steps ++ waiting, &(&1.assignment.task_uuid == uuid))
+  end
+
+  defp concerns?(_socket, :task_created, _payload), do: false
+
+  # A task's or a dependency's change names its project, a project's is its own.
+  defp concerns?(socket, event, payload) do
+    around = socket.assigns.around
+
+    is_nil(around) or MapSet.member?(around, payload[:project_uuid] || payload[:uuid]) or
+      (is_nil(socket.assigns.open) and lists_more?(socket, event, payload))
+  end
+
+  defp lists_more?(_socket, _event, %{is_template: true}), do: false
+  defp lists_more?(_socket, event, _payload) when event in @listing_events, do: true
+
+  # A block that was put into another project brings the tasks inside it.
+  defp lists_more?(socket, event, %{uuid: uuid})
+       when event in [:assignment_created, :assignment_updated] do
+    AssigneeAccess.on_task?(socket.assigns.current_user.uuid, uuid) or
+      (event == :assignment_created and
+         match?(%{child_project_uuid: child} when child != nil, Projects.get_assignment(uuid)))
+  end
+
+  defp lists_more?(_socket, _event, _payload), do: false
+
   # An open project follows its own changes; the way back reads the list anew.
-  defp reload(%{assigns: %{open: open}} = socket) when open != nil,
-    do: assign(socket, reload: nil)
+  # What is asked here is whether the viewer may still have it open.
+  defp reload(%{assigns: %{open: {project, _role}}} = socket) do
+    if Authz.can?(socket.assigns[:phoenix_kit_current_scope], project.uuid, :view) do
+      Process.send_after(self(), :reload_settled, @reload_pause_ms)
+      assign(socket, reload: :fresh)
+    else
+      close_open(socket, project)
+    end
+  end
 
   defp reload(socket) do
     Process.send_after(self(), :reload_settled, @reload_pause_ms)
@@ -200,12 +274,32 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     |> load_steps()
   end
 
-  defp load_steps(%{assigns: %{open: nil, current_user: %{uuid: uuid}}} = socket) do
-    projects = for {project, _role} <- socket.assigns.memberships, do: project
-    socket |> assign(:my_steps, MySteps.list(uuid, projects)) |> load_held()
+  defp close_open(socket, project) do
+    text =
+      if Projects.get_project(project.uuid),
+        do: gettext("You no longer have access to this project."),
+        else: gettext("This project was deleted.")
+
+    name = Project.localized_name(project, L10n.current_content_lang()) || project.name
+
+    socket
+    |> drop_refused(project.uuid)
+    |> update(:refused, &(&1 ++ [{project.uuid, name, text}]))
+    |> push_patch(to: Routes.path("/dashboard/projects"))
   end
 
-  defp load_steps(socket), do: assign(socket, :my_steps, MySteps.empty())
+  defp load_steps(%{assigns: %{current_user: %{uuid: uuid}}} = socket) do
+    projects = for {project, _role} <- socket.assigns.memberships, do: project
+
+    if socket.assigns.open do
+      assign(socket, my_steps: MySteps.empty(), around: MySteps.around(projects))
+    else
+      steps = MySteps.list(uuid, projects)
+      socket |> assign(my_steps: steps, around: steps.around) |> load_held()
+    end
+  end
+
+  defp load_steps(socket), do: socket
 
   defp load_held(socket) do
     held = QuickDone.held_for(socket.assigns.current_user.uuid)
