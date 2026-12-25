@@ -1042,11 +1042,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # host topic shared by everyone who has the record open reaches every
   # viewer's page, which would otherwise each run it under its own name.
   # And only of a window this page opened: the page of a sub-project may be
-  # open over this one, on the same topic.
+  # open over this one, on the same topic, and the same page in another tab.
   def handle_info({:projects, :intent, %{event: event, uuid: uuid} = intent}, socket)
       when event in ~w(ask_ready complete start_task ask_reopen reopen make_idle) and
              is_binary(uuid) do
     if Map.get(intent, :user_uuid) == Activity.actor_uuid(socket) and
+         WebHelpers.for_host?(intent, socket.assigns[:embed_host_ref]) and
          Map.get(intent, :page) in [nil, socket.assigns.project.uuid] do
       case handle_event(event, %{"uuid" => uuid, "to" => intent[:to]}, socket) do
         {:noreply, socket} -> {:noreply, socket}
@@ -4601,6 +4602,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   attr(:embed_mode, :atom, required: true)
   attr(:embed_pubsub_topic, :any, default: nil)
   attr(:embed_frame_ref, :any, default: nil)
+  attr(:embed_host_ref, :any, default: nil)
   attr(:socket, :any, required: true)
   attr(:viewer_uuid, :string, default: nil)
   attr(:wide, :boolean, default: false)
@@ -4701,7 +4703,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         "current_user_uuid" => assigns.viewer_uuid,
         "mode" => assigns.embed_mode,
         "pubsub_topic" => assigns.embed_pubsub_topic,
-        "frame_ref" => assigns.embed_frame_ref
+        "frame_ref" => assigns.embed_frame_ref,
+        "host_ref" => assigns.embed_host_ref
       },
       extra
     )
@@ -10233,6 +10236,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         embed_mode={@embed_mode}
         embed_pubsub_topic={@embed_pubsub_topic}
         embed_frame_ref={@embed_frame_ref}
+        embed_host_ref={assigns[:embed_host_ref]}
         socket={@socket}
         viewer_uuid={assigns[:phoenix_kit_current_user] && assigns[:phoenix_kit_current_user].uuid}
         wide={assigns[:side_panel_wide] == true}
@@ -10565,7 +10569,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               # host page).
               "mode" => @embed_mode,
               "pubsub_topic" => @embed_pubsub_topic,
-              "frame_ref" => @embed_frame_ref
+              "frame_ref" => @embed_frame_ref,
+              "host_ref" => assigns[:embed_host_ref]
             }))}
         <% end %>
       </div>
@@ -10591,6 +10596,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               "mode" => @embed_mode,
               "pubsub_topic" => @embed_pubsub_topic,
               "frame_ref" => @embed_frame_ref,
+              "host_ref" => assigns[:embed_host_ref],
               # Its task views open in this page's drawer, where this page
               # runs their next step.
               "step_intents" => @project.uuid
@@ -10631,6 +10637,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               "mode" => @embed_mode,
               "pubsub_topic" => @embed_pubsub_topic,
               "frame_ref" => @embed_frame_ref,
+              "host_ref" => assigns[:embed_host_ref],
               # Where the host's own pages are, for a tab that wants to send
               # someone there (the CRM's "add a task from this meeting")
               # without naming this module's routes itself.
@@ -10751,7 +10758,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               # must not have its History links navigate the host away.
               "mode" => @embed_mode,
               "pubsub_topic" => @embed_pubsub_topic,
-              "frame_ref" => @embed_frame_ref
+              "frame_ref" => @embed_frame_ref,
+              "host_ref" => assigns[:embed_host_ref]
             }))}
         <% end %>
       </div>

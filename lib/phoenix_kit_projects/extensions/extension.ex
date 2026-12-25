@@ -51,11 +51,13 @@ defmodule PhoenixKitProjects.Extensions.Extension do
       `Web.Helpers.maybe_put_locale/1` on mount.
     * `"wrapper_class"` — class for the tab's outermost element; the hub
       passes `""` because the project page already pads the pane.
-    * `"mode"` / `"pubsub_topic"` / `"frame_ref"` — the hub's emit contract,
+    * `"mode"` / `"pubsub_topic"` / `"frame_ref"` / `"host_ref"` — the hub's emit contract,
       forwarded from its own mount: the mode as the decoded atom
       (`:navigate`, `:emit` or `:popup` — not the string a host passes the
-      hub), the topic to emit on or `nil`, and the popup frame integer or
-      `nil`. A tab that never navigates or opens a dialog ignores all three.
+      hub), the topic to emit on or `nil`, the popup frame integer or `nil`,
+      and which popup host the page is in or `nil` (put it into what the tab
+      emits, as `:host_ref`; `Web.Helpers` does). A tab that never navigates or
+      opens a dialog ignores all four.
     * `"host_paths"` — `%{"new_task" => path}`: the hub's own pages, so a tab
       can link to them without naming this module's routes.
 

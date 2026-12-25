@@ -21,7 +21,9 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
      while the form holds unsaved input.
   5. Generates a unique `frame_ref` per push and stamps it into the
      child LV's session along with `mode: "emit"` and the host topic,
-     so the child's own emits flow back through this LV.
+     so the child's own emits flow back through this LV. A `host_ref` goes
+     with them, so that the same person's other tab, a second host on the
+     same topic, leaves these windows alone.
   6. Caps stack depth at `session["max_stack_depth"]` (defaults to 5;
      accepts an integer in `1..20`, anything outside that band resets
      to the default) to prevent runaway recursion if a misbehaved LV
@@ -184,17 +186,26 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
     max_width = decode_max_width(Map.get(session, "max_width"), placement)
     url_param = decode_url_param(Map.get(session, "url_param"))
 
+    # Which host this is on its topic: the same page open in two tabs is two
+    # hosts, and each has its own windows (`WebHelpers.for_host?/2`). Views in it
+    # get it with their session, which a new mount of the host makes anew.
+    host_ref = Base.url_encode64(:crypto.strong_rand_bytes(9))
+
     if connected?(socket) do
       ProjectsPubSub.subscribe(topic)
       open_first(Map.get(session, "open"))
     end
 
     root_view =
-      decode_root_view(Map.get(session, "root_view"), topic, host_locale, host_current_user_uuid)
+      session
+      |> Map.get("root_view")
+      |> decode_root_view(topic, host_locale, host_current_user_uuid)
+      |> put_host_ref(host_ref)
 
     {:ok,
      assign(socket,
        host_topic: topic,
+       host_ref: host_ref,
        host_locale: host_locale,
        host_current_user_uuid: host_current_user_uuid,
        wrapper_class: wrapper_class,
@@ -207,6 +218,11 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
        root_view: root_view
      )}
   end
+
+  defp put_host_ref(%{session: session} = root_view, host_ref),
+    do: %{root_view | session: Map.put(session, "host_ref", host_ref)}
+
+  defp put_host_ref(nil, _host_ref), do: nil
 
   # The host's name for the address parameter, or nil (off). A plain name,
   # so it can sit in a query string and a data attribute as it is.
@@ -349,7 +365,12 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
 
   defp open_first(_), do: :ok
 
+  # From a view in another host on this topic: the same person's other tab.
   @impl true
+  def handle_info({:projects, _event, %{host_ref: ref}}, %{assigns: %{host_ref: own}} = socket)
+      when is_binary(ref) and ref != own,
+      do: {:noreply, socket}
+
   def handle_info({:projects, :opened, %{lv: lv, session: child_session} = payload}, socket)
       when is_atom(lv) and is_map(child_session) do
     emitter_ref = Map.get(payload, :frame_ref)
@@ -860,6 +881,7 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
       |> Map.put("mode", "emit")
       |> Map.put("pubsub_topic", socket.assigns.host_topic)
       |> Map.put("frame_ref", frame_ref)
+      |> Map.put("host_ref", socket.assigns.host_ref)
       |> Map.put_new("wrapper_class", @child_wrapper_class)
       |> maybe_put_locale_key(socket.assigns[:host_locale])
       |> maybe_put_current_user_uuid(socket.assigns[:host_current_user_uuid])

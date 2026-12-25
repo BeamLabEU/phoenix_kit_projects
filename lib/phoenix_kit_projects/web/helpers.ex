@@ -650,11 +650,14 @@ defmodule PhoenixKitProjects.Web.Helpers do
       opens forms as frames over itself — links `emit` into that host)
     * `"pubsub_topic"` — string; required when mode is `"emit"` or `"popup"`
     * `"frame_ref"` — opaque integer stamped by `PopupHostLive` (may be nil)
+    * `"host_ref"` — opaque string stamped by `PopupHostLive`, which of the
+      hosts on the topic this view is in (nil without one)
 
   Socket assigns produced:
     * `:embed_mode` — `:navigate | :emit | :popup`
     * `:embed_pubsub_topic` — string or nil
     * `:embed_frame_ref` — integer or nil
+    * `:embed_host_ref` — string or nil
 
   Raises `ArgumentError` if the mode is `"emit"` or `"popup"` but
   `pubsub_topic` is missing — fail-fast at mount rather than silently
@@ -684,6 +687,7 @@ defmodule PhoenixKitProjects.Web.Helpers do
       embed_mode: mode,
       embed_pubsub_topic: topic,
       embed_frame_ref: frame_ref,
+      embed_host_ref: Map.get(session, "host_ref"),
       dom_scope: decode_dom_scope(Map.get(session, "dom_scope"))
     )
   end
@@ -1170,9 +1174,9 @@ defmodule PhoenixKitProjects.Web.Helpers do
   # Session keys the host owns. A session that came over the wire
   # (`phx-value-session` on an `open_embed` button is client-editable)
   # must never set identity or routing: `current_user_uuid` is what the
-  # embedded LV rebuilds its scope from, the other three route the
-  # frame's events.
-  @reserved_session_keys ~w(current_user_uuid mode pubsub_topic frame_ref)
+  # embedded LV rebuilds its scope from, the others route the frame's
+  # events.
+  @reserved_session_keys ~w(current_user_uuid mode pubsub_topic frame_ref host_ref)
 
   @doc """
   Drops the keys the host owns from a client-supplied session override.
@@ -1378,9 +1382,20 @@ defmodule PhoenixKitProjects.Web.Helpers do
     :ok
   end
 
+  @doc """
+  Whether an event of a host topic is for the popup host `host_ref`, or for a
+  page in it: one person may have the same page open twice, and both hosts hear
+  the topic. An event that names no host (the application's own) is for all, and
+  so is every event for a page that is in none.
+  """
+  @spec for_host?(map(), String.t() | nil) :: boolean()
+  def for_host?(payload, host_ref),
+    do: is_nil(host_ref) or Map.get(payload, :host_ref) in [nil, host_ref]
+
   defp do_broadcast(socket, event, payload) do
     case socket.assigns[:embed_pubsub_topic] do
       topic when is_binary(topic) and topic != "" ->
+        payload = Map.put(payload, :host_ref, socket.assigns[:embed_host_ref])
         ProjectsPubSub.broadcast_embed(topic, event, payload)
 
       _ ->
