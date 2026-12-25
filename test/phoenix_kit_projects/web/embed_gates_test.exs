@@ -331,6 +331,30 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
       assert_unanswered(view, "toggle_desc", %{})
     end
+
+    test "shows no new change and keeps none: the timeline", %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectGanttLive, %{"id" => ctx.other.uuid})
+      assert secrets(render(view)) != []
+
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      task!(ctx.other, "Secretlater#{uniq()}")
+      tell(view, ctx.other)
+
+      assert secrets(render(view)) == []
+      assert_unanswered(view, "toggle_subproject", %{"event-id" => "x"})
+    end
+
+    test "a sub-project's deletion shows the timeline nothing either", %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectGanttLive, %{"id" => ctx.other.uuid})
+      assert secrets(render(view)) != []
+
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      send(view.pid, {:projects, :project_deleted, %{uuid: Ecto.UUID.generate()}})
+
+      assert secrets(render(view)) == []
+    end
   end
 
   # A refusal after opening lasts only while the right is missing; one at
@@ -339,15 +363,34 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     test "the calendar: a member removed and added back", %{conn: conn} = ctx do
       add_viewer!(ctx)
       {:ok, view, _} = embed(conn, ctx, W.ProjectCalendarLive, %{"id" => ctx.other.uuid})
+      render(view)
+      assert components(view) != %{}
 
       {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
       tell(view, ctx.other)
+      assert secrets(render(view)) == []
+      assert components(view) == %{}
       assert_unanswered(view, "toggle_unassigned", %{})
 
       add_viewer!(ctx)
       tell(view, ctx.other)
 
+      assert components(view) != %{}
       refute unanswered?(view, "toggle_unassigned", %{})
+      refute :sys.get_state(view.pid).socket.assigns.flash["error"]
+    end
+
+    test "the timeline: a member removed and added back", %{conn: conn} = ctx do
+      add_viewer!(ctx)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectGanttLive, %{"id" => ctx.other.uuid})
+
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      tell(view, ctx.other)
+      add_viewer!(ctx)
+      tell(view, ctx.other)
+
+      assert secrets(render(view)) != []
+      refute unanswered?(view, "toggle_subproject", %{"event-id" => "x"})
       refute :sys.get_state(view.pid).socket.assigns.flash["error"]
     end
 

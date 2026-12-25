@@ -751,6 +751,8 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
   # ── Render ──────────────────────────────────────────────────────
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>
@@ -931,17 +933,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
         {:noreply, socket}
 
       project ->
-        if WebHelpers.template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]) do
-          {:noreply,
-           socket |> WebHelpers.lift_refusal() |> assign(project: project) |> load_calendar()}
-        else
-          {:noreply,
-           socket
-           |> WebHelpers.close_refused(
-             gettext("You no longer have access to this project."),
-             Paths.projects()
-           )}
-        end
+        {:noreply,
+         WebHelpers.while_viewable(socket, project, fn socket ->
+           socket |> assign(project: project) |> load_calendar()
+         end)}
     end
   end
 end
