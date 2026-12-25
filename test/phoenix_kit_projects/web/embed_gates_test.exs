@@ -382,6 +382,29 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       refute_received {:projects, :closed, _}
     end
 
+    # Nothing else in the project changes meanwhile.
+    test "hears of the seat itself, taken and given back: its other pages",
+         %{conn: conn} = ctx do
+      id = %{"id" => ctx.other.uuid}
+
+      for {page, session} <- [
+            {W.ProjectCalendarLive, id},
+            {W.ProjectGanttLive, id},
+            {W.AssignmentViewLive, %{"project_id" => ctx.other.uuid, "id" => ctx.theirs.uuid}}
+          ] do
+        add_viewer!(ctx)
+        {:ok, view, _} = embed(conn, ctx, page, session)
+        assert {page, true} == {page, secrets(render(view)) != []}
+
+        {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+        assert {page, []} == {page, secrets(render(view))}
+
+        add_viewer!(ctx)
+        assert {page, true} == {page, secrets(render(view)) != []}
+        {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
+      end
+    end
+
     # The project's own page is told of the removal; a sub-project's is not:
     # it learns with the next change there, whatever kind it is.
     test "asks at every kind of change it reads again for: the project page",

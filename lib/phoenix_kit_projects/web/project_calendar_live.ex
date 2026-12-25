@@ -262,7 +262,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
              :project_started,
              :project_status_changed,
              :project_archived,
-             :project_unarchived
+             :project_unarchived,
+             # The viewer's own seat may be the one that changed.
+             :project_members_changed,
+             :project_grants_changed
            ] do
     reload(socket)
   end

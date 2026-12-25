@@ -546,7 +546,10 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
              :dependency_removed,
              :project_updated,
              :project_labels_changed,
-             :work_logged
+             :work_logged,
+             # The viewer's own seat may be the one that changed.
+             :project_members_changed,
+             :project_grants_changed
            ] do
     {:noreply, reload(socket)}
   end
