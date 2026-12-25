@@ -129,12 +129,17 @@ defmodule PhoenixKitProjects.Web.InsertBlockLiveTest do
 
     test "a right lost with the window open is said in the window, not under the page", ctx do
       tpl = template!("Mine until it is not")
+
+      {:ok, _} =
+        PhoenixKitProjects.Authz.set_overrides(ctx.project, %{"create_tasks" => "managers"})
+
       {conn, user} = member_conn(ctx, ctx.project, "manager")
 
       {:ok, view, _} = show(conn, ctx.project)
       view |> element("#insert-block-button") |> render_click()
 
-      {:ok, _} = Members.remove_member(ctx.project, user.uuid)
+      # Still a member: taken off the project, the page itself would close.
+      {:ok, _} = Members.add_member(ctx.project, user.uuid, role: "member")
       render_click(view, "insert_block", %{"template" => tpl.uuid})
 
       assert has_element?(view, "#insert-block-modal #insert-block-error")
