@@ -30,7 +30,7 @@ defmodule PhoenixKitProjects.Web.OptionalStepTest do
     {:ok, project} =
       Features.set_flags(project, %{"strict_order" => true, "turn_passing" => true})
 
-    project
+    under_way!(project)
   end
 
   defp step!(project, title, attrs \\ %{}) do

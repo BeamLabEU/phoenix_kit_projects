@@ -1,0 +1,377 @@
+defmodule PhoenixKitProjects.Integration.TurnGoesOnTest do
+  @moduledoc """
+  Where the turn passes by itself it is not lost: not when what held a step up
+  goes away without a Done, not when one of several releases fails, not before
+  the project starts. The people inside a block hear what concerns it, once.
+  """
+
+  use PhoenixKitProjects.DataCase, async: false
+
+  import Ecto.Query, only: [from: 2]
+  import ExUnit.CaptureLog
+  import PhoenixKitProjects.AssigneeFixtures
+
+  alias Ecto.Adapters.SQL
+  alias PhoenixKitProjects.{Features, Handoffs, Members, Outline, Projects, QueryCounter}
+  alias PhoenixKitProjects.Schemas.Assignment
+
+  setup context do
+    PhoenixKitProjects.Extensions.Registry.refresh()
+    user!("first")
+    project = fixture_project(%{"start_mode" => "immediate"})
+
+    passing_flag!(project, Map.get(context, :passing, true))
+    if Map.get(context, :started, true), do: under_way!(project)
+    {:ok, _} = Features.set_flags(fresh_project(project), %{"strict_order" => context[:strict]})
+    %{project: fresh_project(project), person: person!(user!("worker"))}
+  end
+
+  defp fresh_project(project), do: Projects.get_project!(project.uuid)
+  defp fresh(row), do: Projects.get_assignment(row.uuid)
+  defp status(row), do: fresh(row).status
+
+  defp waiting!(project, title, assignees \\ []),
+    do: task!(project, title, assignees, %{"status" => "waiting"})
+
+  defp after!(row, before) do
+    {:ok, _} = Projects.add_dependency(row.uuid, before.uuid)
+    row
+  end
+
+  defp done!(row) do
+    {:ok, _} = Projects.complete_assignment(fresh(row), nil)
+    Projects.recompute_project_completion(row.project_uuid)
+    row
+  end
+
+  defp reopen!(row) do
+    {:ok, _} = Projects.reopen_assignment(fresh(row))
+    Projects.recompute_project_completion(row.project_uuid)
+  end
+
+  defp start!(row) do
+    {:ok, _} = Projects.update_assignment_status(fresh(row), %{status: "in_progress"})
+    Projects.recompute_project_completion(row.project_uuid)
+    row
+  end
+
+  defp on(person), do: [{"person", person.uuid}]
+
+  defp told(person, action \\ "projects.assignment_ready") do
+    Repo.all(
+      from(e in PhoenixKit.Activity.Entry,
+        where: e.action == ^action and e.target_uuid == ^person.user_uuid,
+        order_by: [asc: e.inserted_at],
+        select: %{row: e.resource_uuid, meta: e.metadata}
+      )
+    )
+  end
+
+  defp line(row, depth),
+    do: %{"id" => row.uuid, "text" => Assignment.label(fresh(row)), "depth" => depth}
+
+  describe "a dependency removed" do
+    test "passes the turn when it was the last open one", %{project: p, person: person} do
+      [a, b] = for title <- ~w(a b), do: task!(p, title)
+      c = p |> waiting!("c", on(person)) |> after!(a) |> after!(b)
+
+      {:ok, _} = Projects.remove_dependency(c.uuid, a.uuid)
+      assert status(c) == "waiting"
+
+      {:ok, _} = Projects.remove_dependency(c.uuid, b.uuid)
+      assert status(c) == "todo"
+      assert [%{row: row}] = told(person)
+      assert row == c.uuid
+    end
+
+    test "opens the block that waited", %{project: p} do
+      a = task!(p, "a")
+      {block, link} = subproject!(p, "Block")
+      inner = waiting!(block, "inner")
+      after!(link, a)
+
+      {:ok, _} = Projects.remove_dependency(link.uuid, a.uuid)
+      assert status(inner) == "todo"
+    end
+
+    test "opens a block with the switch on the block alone", %{project: p} do
+      passing!(p, false)
+      a = task!(p, "a")
+      {block, link} = subproject!(p, "Block")
+      passing!(block)
+      inner = waiting!(block, "inner")
+      after!(link, a)
+      idle = p |> waiting!("idle") |> after!(a)
+
+      {:ok, _} = Projects.remove_dependency(link.uuid, a.uuid)
+      {:ok, _} = Projects.remove_dependency(idle.uuid, a.uuid)
+
+      assert status(inner) == "todo"
+      assert status(idle) == "waiting"
+    end
+
+    test "that held nothing up leaves a step kept waiting", %{project: p} do
+      a = p |> task!("a") |> done!()
+      c = p |> waiting!("c") |> after!(a)
+
+      {:ok, _} = Projects.remove_dependency(c.uuid, a.uuid)
+      assert status(c) == "waiting"
+    end
+
+    test "for another in the same batch passes nothing", %{project: p, person: person} do
+      [a, b] = for title <- ~w(a b), do: task!(p, title)
+      c = p |> waiting!("c", on(person)) |> after!(a)
+
+      Handoffs.batch(fn ->
+        {:ok, _} = Projects.remove_dependency(c.uuid, a.uuid)
+        {:ok, _} = Projects.add_dependency(c.uuid, b.uuid)
+      end)
+
+      assert status(c) == "waiting"
+      assert told(person) == []
+    end
+
+    test "leaves a step somebody put back", %{project: p} do
+      a = task!(p, "a")
+      c = p |> waiting!("c") |> after!(a)
+
+      PhoenixKitProjects.Activity.log("projects.assignment_made_idle",
+        resource_type: "assignment",
+        resource_uuid: c.uuid,
+        tell: false,
+        metadata: %{}
+      )
+
+      {:ok, _} = Projects.remove_dependency(c.uuid, a.uuid)
+      assert status(c) == "waiting"
+    end
+
+    @tag passing: false
+    test "changes nothing where the turn does not pass by itself", ctx do
+      a = task!(ctx.project, "a")
+      c = ctx.project |> waiting!("c", on(ctx.person)) |> after!(a)
+
+      {:ok, _} = Projects.remove_dependency(c.uuid, a.uuid)
+      assert status(c) == "waiting"
+      assert told(ctx.person) == []
+    end
+  end
+
+  describe "a task moved" do
+    setup %{project: p, person: person} do
+      parent = p |> waiting!("parent") |> after!(task!(p, "a"))
+      under = waiting!(p, "under", on(person))
+      {:ok, _} = Outline.move(fresh(under), parent.uuid)
+      %{parent: parent, under: under}
+    end
+
+    test "out from under a task that waits passes the turn", ctx do
+      assert {:ok, %{status: _}} = Outline.move(fresh(ctx.under), nil)
+      assert status(ctx.under) == "todo"
+      assert status(ctx.parent) == "waiting"
+      assert [_] = told(ctx.person)
+    end
+
+    test "out in the typed list does too", ctx do
+      [a | _] = Projects.list_assignments(ctx.project.uuid)
+      lines = [line(a, 0), line(ctx.parent, 0), line(ctx.under, 0)]
+
+      {:ok, _} = Outline.sync(ctx.project.uuid, lines, Enum.map(lines, & &1["id"]))
+      assert status(ctx.under) == "todo"
+    end
+
+    test "to another place in the list releases nothing", ctx do
+      idle = waiting!(ctx.project, "idle")
+
+      {:ok, _} = Outline.move(fresh(idle), nil, nil)
+      {:ok, _} = Outline.move(fresh(ctx.under), ctx.parent.uuid, nil)
+
+      assert status(idle) == "waiting"
+      assert status(ctx.under) == "waiting"
+    end
+  end
+
+  describe "a project that has not started" do
+    @describetag started: false
+
+    test "keeps the next step waiting, and opens it when it starts", ctx do
+      p = ctx.project
+      a = task!(p, "a")
+      b = p |> waiting!("b", on(ctx.person)) |> after!(a)
+      {block, link} = subproject!(p, "Block")
+      inner = waiting!(block, "inner")
+      after!(link, a)
+
+      done!(a)
+      assert status(b) == "waiting"
+      assert status(inner) == "waiting"
+      assert told(ctx.person) == []
+      refute Handoffs.due?(fresh(b))
+
+      {:ok, _} = Projects.start_project(p)
+      assert status(b) == "todo"
+      assert status(inner) == "todo"
+    end
+
+    test "passes the turn where projects are not started at all", ctx do
+      {:ok, p} = Features.set_flags(ctx.project, %{"lifecycle" => false})
+      a = task!(p, "a")
+      b = p |> waiting!("b") |> after!(a)
+
+      done!(a)
+      assert status(b) == "todo"
+    end
+  end
+
+  describe "a block entered later" do
+    test "is left when what stood before it was reopened meanwhile", %{project: p} do
+      a = task!(p, "a")
+      {block, link} = subproject!(p, "Block")
+      inner = waiting!(block, "inner")
+      after!(link, a)
+
+      {_, [_] = held} = Handoffs.holding_blocks(fn -> done!(a) end)
+      reopen!(a)
+      Handoffs.enter(held)
+      assert status(inner) == "waiting"
+
+      done!(a)
+      assert status(inner) == "todo"
+    end
+  end
+
+  describe "one release that fails" do
+    test "does not stop the others", %{project: p} do
+      a = task!(p, "a")
+      [b, c, d] = for title <- ~w(b c d), do: p |> waiting!(title) |> after!(a)
+
+      SQL.query!(Repo, """
+      CREATE FUNCTION pg_temp.refuse_release() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.uuid = '#{b.uuid}' AND NEW.status = 'todo' THEN
+          RAISE EXCEPTION 'refused by the test';
+        END IF;
+        RETURN NEW;
+      END $$
+      """)
+
+      SQL.query!(Repo, """
+      CREATE TRIGGER pkp_test_refuse_release BEFORE UPDATE ON phoenix_kit_project_assignments
+      FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_release()
+      """)
+
+      log = capture_log(fn -> done!(a) end)
+
+      assert log =~ "releasing a step failed"
+      assert Enum.map([a, b, c, d], &status/1) == ~w(done waiting todo todo)
+    end
+  end
+
+  describe "the people inside a block" do
+    # One (s), then Two: on it `w`, and Site inside it with `v`.
+    defp blocks!(p, person) do
+      {one, one_link} = subproject!(p, "One")
+      {two, two_link} = subproject!(p, "Two")
+      {site, _} = subproject!(two, "Site")
+      s = task!(one, "s")
+      w = task!(two, "w", on(person))
+      v = task!(site, "v", on(person!(user!("fitter"))))
+      after!(two_link, one_link)
+      %{s: s, w: w, v: v}
+    end
+
+    test "hear that it is on hold, and that it can go on", %{project: p, person: person} do
+      %{s: s, w: w, v: v} = blocks!(p, person)
+      [{"person", fitter}] = PhoenixKitProjects.AssigneeSet.keys(fresh(v))
+      fitter = Repo.get!(PhoenixKitStaff.Schemas.Person, fitter)
+      done!(s)
+      start!(v)
+      start!(w)
+
+      reopen!(s)
+
+      for {who, row} <- [{person, w}, {fitter, v}] do
+        assert [%{row: uuid, meta: %{"after" => "One" <> _}}] =
+                 told(who, "projects.assignment_on_hold")
+
+        assert uuid == row.uuid
+      end
+
+      done!(s)
+
+      for {who, row} <- [{person, w}, {fitter, v}] do
+        assert %{row: uuid, meta: %{"resume" => true}} = List.last(told(who))
+        assert uuid == row.uuid
+      end
+    end
+
+    @tag passing: false
+    test "hear nothing where neither switch is on", %{project: p, person: person} do
+      %{s: s, w: w} = blocks!(p, person)
+      done!(s)
+      start!(w)
+      before = told(person)
+
+      reopen!(s)
+      done!(s)
+
+      assert told(person, "projects.assignment_on_hold") == []
+      assert told(person) == before
+    end
+
+    # A block on the person, its first step and the first step of the block
+    # inside it: all three open with `a`.
+    defp three_at_once!(p, person, member_of) do
+      a = task!(p, "a")
+
+      {:ok, %{child_project: one, assignment: link}} =
+        Projects.create_subproject(p.uuid, %{"name" => "One", "assignees" => on(person)})
+
+      first = waiting!(one, "first", on(person))
+      {site, _} = subproject!(one, "Site")
+      visit = waiting!(site, "visit", on(person))
+      after!(link, a)
+      member_of = if member_of == :one, do: one, else: p
+      {:ok, _} = Members.add_member(member_of, person.user_uuid, role: "member")
+      done!(a)
+
+      assert Enum.map([first, visit], &status/1) == ~w(todo todo)
+      %{link: link, first: first}
+    end
+
+    test "hear once of the steps that open together", %{project: p, person: person} do
+      %{link: link} = three_at_once!(p, person, :whole)
+
+      assert [%{row: row, meta: %{"more" => 2, "after" => "a"}}] = told(person)
+      assert row == link.uuid
+    end
+
+    test "hear of the steps they may open, whatever row comes first", ctx do
+      # The block's own row lies in the project above, which is closed to them.
+      %{first: first} = three_at_once!(ctx.project, ctx.person, :one)
+
+      assert [%{row: row}] = told(ctx.person)
+      assert row == first.uuid
+    end
+  end
+
+  describe "many rows closed in one write" do
+    for passing <- [true, false] do
+      @tag passing: passing
+      test "are asked about together (turn passing: #{passing})", %{project: p} do
+        reads = fn n ->
+          changes =
+            for i <- 1..n do
+              row = p |> task!("row #{i} of #{n}") |> done!()
+              %{uuid: row.uuid, project_uuid: p.uuid, from: "todo", to: "done"}
+            end
+
+          {_, count} = QueryCounter.count(fn -> Handoffs.statuses_changed(changes, :direct) end)
+          count
+        end
+
+        assert reads.(2) == reads.(12)
+      end
+    end
+  end
+end

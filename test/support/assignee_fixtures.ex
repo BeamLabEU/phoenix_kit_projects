@@ -16,7 +16,7 @@ defmodule PhoenixKitProjects.AssigneeFixtures do
 
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{Features, Projects}
-  alias PhoenixKitProjects.Schemas.Assignment
+  alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitStaff.Schemas.{Department, Person, Team, TeamMembership}
 
@@ -101,10 +101,32 @@ defmodule PhoenixKitProjects.AssigneeFixtures do
     project
   end
 
-  @doc "Turns turn passing (`turn_passing`) on or off for `project`."
+  @doc """
+  Turns turn passing (`turn_passing`) on or off for `project`; on, its work is
+  under way, since the turn passes in a started project only.
+  """
   def passing!(project, on? \\ true) do
+    project = passing_flag!(project, on?)
+    if on?, do: under_way!(project), else: project
+  end
+
+  @doc "The switch alone: the project may still have to start."
+  def passing_flag!(project, on? \\ true) do
     {:ok, project} = Features.set_flags(project, %{"turn_passing" => on?})
     project
+  end
+
+  @doc """
+  The whole that `project` is a part of has started. Only the date is written:
+  nothing is released or told, as `Projects.start_project/2` would.
+  """
+  def under_way!(project) do
+    top = List.first(Projects.parent_chain(project.uuid)) || project
+
+    from(p in Project, where: p.uuid == ^top.uuid and is_nil(p.started_at))
+    |> Repo.update_all(set: [started_at: DateTime.utc_now()])
+
+    Projects.get_project(project.uuid)
   end
 
   @doc "Turns Done without the dialog (`quick_done`) on or off for `project`."

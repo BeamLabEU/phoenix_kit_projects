@@ -6269,7 +6269,8 @@ defmodule PhoenixKitProjects.Projects do
   Deletes an assignment and broadcasts `:assignment_deleted`.
 
   Where the strict order acts the chain is kept: what waited on a deleted row
-  takes on what that row waited on, and whose turn has come goes on.
+  takes on what that row waited on. Whose turn has come by the delete goes on
+  (`Handoffs.let_go/2`).
 
   For a **sub-project** linking row (`child_project_uuid` set, V127) this tears
   the child project subtree down too — "removing the sub-project task removes
@@ -6287,9 +6288,18 @@ defmodule PhoenixKitProjects.Projects do
   """
   @spec delete_assignment(Assignment.t(), keyword()) ::
           {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | term()}
-  def delete_assignment(a, opts \\ [])
+  def delete_assignment(%Assignment{} = a, opts \\ []) do
+    # Judged once the whole branch is gone, so no row about to be deleted is
+    # released meanwhile.
+    held = PhoenixKitProjects.Handoffs.held_up(a.project_uuid)
 
-  def delete_assignment(%Assignment{child_project_uuid: nil} = a, opts) do
+    with {:ok, deleted} <- do_delete_assignment(a, opts) do
+      PhoenixKitProjects.Handoffs.let_go(deleted.project_uuid, held)
+      {:ok, deleted}
+    end
+  end
+
+  defp do_delete_assignment(%Assignment{child_project_uuid: nil} = a, opts) do
     delete_task_branch(
       a,
       Keyword.get(opts, :expect_below),
@@ -6297,13 +6307,8 @@ defmodule PhoenixKitProjects.Projects do
     )
   end
 
-  def delete_assignment(%Assignment{child_project_uuid: child_uuid} = a, _opts)
-      when is_binary(child_uuid) do
-    with {:ok, deleted, dependents} <- delete_subproject_row(a, child_uuid) do
-      PhoenixKitProjects.Handoffs.predecessor_deleted(deleted.project_uuid, dependents)
-      {:ok, deleted}
-    end
-  end
+  defp do_delete_assignment(%Assignment{child_project_uuid: child_uuid} = a, _opts),
+    do: delete_subproject_row(a, child_uuid)
 
   @doc """
   Does a sub-project sit somewhere under this task (at any depth of its
@@ -6353,10 +6358,8 @@ defmodule PhoenixKitProjects.Projects do
       {:ok, {:row_by_row, below}} ->
         delete_branch_row_by_row(a, below)
 
-      {:ok, {:deleted, deleted, below_uuids, files, one_offs, dependents}} ->
-        result = after_branch_delete(deleted, below_uuids, files, one_offs)
-        PhoenixKitProjects.Handoffs.predecessor_deleted(deleted.project_uuid, dependents)
-        result
+      {:ok, {:deleted, deleted, below_uuids, files, one_offs}} ->
+        after_branch_delete(deleted, below_uuids, files, one_offs)
 
       {:error, _} = error ->
         error
@@ -6417,11 +6420,11 @@ defmodule PhoenixKitProjects.Projects do
       )
       |> repo().all()
 
-    dependents = bridge_dependencies(a.project_uuid, uuids)
+    bridge_dependencies(a.project_uuid, uuids)
     from(x in Assignment, where: x.uuid in ^below_uuids) |> repo().delete_all()
 
     case repo().delete(a, stale_error_field: :uuid) do
-      {:ok, deleted} -> {:deleted, deleted, below_uuids, files, one_offs, dependents}
+      {:ok, deleted} -> {:deleted, deleted, below_uuids, files, one_offs}
       {:error, cs} -> repo().rollback(cs)
     end
   end
@@ -6446,9 +6449,8 @@ defmodule PhoenixKitProjects.Projects do
   # deepest first, so the sub-project row takes its project along (the
   # screens refuse this case; the API's cascade can reach it).
   defp delete_branch_row_by_row(%Assignment{} = a, below) do
-    # The chain is re-wired for the whole branch first and goes on once it is
-    # gone, so no row about to be deleted is released meanwhile.
-    {:ok, dependents} =
+    # The chain is re-wired for the whole branch first.
+    {:ok, _} =
       repo().transaction(fn ->
         bridge_dependencies(a.project_uuid, [a.uuid | Enum.map(below, & &1.uuid)])
       end)
@@ -6466,17 +6468,13 @@ defmodule PhoenixKitProjects.Projects do
     # The task itself under the lock, and only with nothing left below: a
     # subtask moved under it while the rows above were deleted one by one
     # is refused (:branch_changed), not cascaded away unseen (vibe).
-    with {:ok, _} = result <- delete_task_branch(a, []) do
-      PhoenixKitProjects.Handoffs.predecessor_deleted(a.project_uuid, dependents)
-      result
-    end
+    delete_task_branch(a, [])
   end
 
   # The strict order's chain across a delete, inside its transaction: each row
   # outside `gone` that waits on one of them also waits on what that one waited
   # on, followed through `gone` — but not through a done one, which held
   # nothing up. It reached those rows before, so no cycle can come of it.
-  # Returns the rows that waited on a deleted one.
   defp bridge_dependencies(project_uuid, [first | _] = gone) do
     if PhoenixKitProjects.Order.enabled?(project_uuid) do
       # `add_dependency/3`'s lock: one writer of the graph at a time.
@@ -6501,18 +6499,15 @@ defmodule PhoenixKitProjects.Projects do
 
       for {row, on} <- deps,
           not MapSet.member?(gone, row),
-          Enum.any?(on, &MapSet.member?(gone, &1)) do
-        for uuid <- predecessors_outside(on, deps, {gone, done}, MapSet.new()) -- [row | on] do
-          %Dependency{}
-          |> Dependency.changeset(%{assignment_uuid: row, depends_on_uuid: uuid})
-          |> repo().insert!()
-        end
-
-        row
+          Enum.any?(on, &MapSet.member?(gone, &1)),
+          uuid <- predecessors_outside(on, deps, {gone, done}, MapSet.new()) -- [row | on] do
+        %Dependency{}
+        |> Dependency.changeset(%{assignment_uuid: row, depends_on_uuid: uuid})
+        |> repo().insert!()
       end
-    else
-      []
     end
+
+    :ok
   end
 
   # What the deleted rows among `uuids` waited on that stays, through them.
@@ -6533,7 +6528,7 @@ defmodule PhoenixKitProjects.Projects do
     files = PhoenixKitProjects.Portal.attachment_files_for_projects(subtree_uuids(child_uuid))
 
     repo().transaction(fn ->
-      dependents = bridge_dependencies(a.project_uuid, [a.uuid])
+      bridge_dependencies(a.project_uuid, [a.uuid])
 
       deleted =
         case repo().delete(a) do
@@ -6547,10 +6542,10 @@ defmodule PhoenixKitProjects.Projects do
           child -> delete_project_tree_in_tx(child)
         end
 
-      {deleted, deleted_projects, dependents}
+      {deleted, deleted_projects}
     end)
     |> case do
-      {:ok, {deleted, deleted_projects, dependents}} ->
+      {:ok, {deleted, deleted_projects}} ->
         PhoenixKitProjects.Portal.delete_files(files)
 
         # Broadcast AFTER commit (mirrors `delete_project/1`): the linking-row
@@ -6565,7 +6560,7 @@ defmodule PhoenixKitProjects.Projects do
           ProjectsPubSub.broadcast_project(:project_deleted, project_payload(d))
         end)
 
-        {:ok, deleted, dependents}
+        {:ok, deleted}
 
       {:error, reason} ->
         {:error, reason}
@@ -7089,7 +7084,11 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
-  @doc "Removes an assignment-level dependency and broadcasts `:dependency_removed`."
+  @doc """
+  Removes an assignment-level dependency and broadcasts `:dependency_removed`.
+  Whose turn has come by it goes on (`Handoffs.let_go/2`): to replace one
+  dependency by another, do both in one `Handoffs.batch/1`.
+  """
   @spec remove_dependency(uuid(), uuid()) ::
           {:ok, Dependency.t()} | {:error, :not_found | Ecto.Changeset.t()}
   def remove_dependency(assignment_uuid, depends_on_uuid) do
@@ -7101,8 +7100,15 @@ defmodule PhoenixKitProjects.Projects do
         {:error, :not_found}
 
       dep ->
+        project_uuid =
+          from(a in Assignment, where: a.uuid == ^assignment_uuid, select: a.project_uuid)
+          |> repo().one()
+
+        held = PhoenixKitProjects.Handoffs.held_up(project_uuid)
+
         with {:ok, deleted} <- repo().delete(dep) do
           broadcast_dep(deleted, :dependency_removed)
+          PhoenixKitProjects.Handoffs.let_go(project_uuid, held)
           {:ok, deleted}
         end
     end

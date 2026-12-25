@@ -31,6 +31,7 @@ defmodule PhoenixKitProjects.Outline do
   alias PhoenixKit.RepoHelper
   alias PhoenixKitProjects.AssigneeSet
   alias PhoenixKitProjects.Gate
+  alias PhoenixKitProjects.Handoffs
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
 
@@ -696,7 +697,7 @@ defmodule PhoenixKitProjects.Outline do
   defp announce_and_hand_off(changes) do
     changes
     |> Enum.map(&announce_status_change/1)
-    |> PhoenixKitProjects.Handoffs.statuses_changed(:auto)
+    |> Handoffs.statuses_changed(:auto)
   end
 
   # Inside another lock's transaction (`outer` is its buffer) nothing has
@@ -727,7 +728,8 @@ defmodule PhoenixKitProjects.Outline do
   come to wait on itself through its new parents (`Order.circle_by_move?/3`).
   Broadcasts `:assignment_reordered` — unless `broadcast: false`, for a
   caller running the move inside its own transaction, who broadcasts once
-  that has committed.
+  that has committed. Whose turn has come by leaving a parent that waits
+  goes on (`Handoffs.let_go/2`).
   """
   @spec move(Assignment.t(), binary() | nil, binary() | nil | :last, keyword()) ::
           {:ok, Assignment.t()}
@@ -742,22 +744,24 @@ defmodule PhoenixKitProjects.Outline do
         case move_error(by_uuid, branch, a.uuid, parent_uuid, after_uuid) ||
                circle_error(a.project_uuid, by_uuid[a.uuid], parent_uuid) do
           nil ->
+            held = held_before_move(a.project_uuid, by_uuid[a.uuid], parent_uuid)
             place_branch(a, rows, by_uuid, branch, parent_uuid, after_uuid)
             settle_tree(a.project_uuid)
-            repo().get!(Assignment, a.uuid)
+            {repo().get!(Assignment, a.uuid), held}
 
           error ->
             repo().rollback(error)
         end
       end)
 
-    with {:ok, moved} <- result do
+    with {:ok, {moved, held}} <- result do
       if Keyword.get(opts, :broadcast, true) do
         ProjectsPubSub.broadcast_assignment(:assignment_reordered, %{
           project_uuid: moved.project_uuid
         })
       end
 
+      Handoffs.let_go(moved.project_uuid, held)
       {:ok, moved}
     end
   end
@@ -785,6 +789,9 @@ defmodule PhoenixKitProjects.Outline do
   end
 
   # A place among the same siblings changes nothing a row waits on.
+  defp held_before_move(_project_uuid, %{parent_uuid: same}, same), do: []
+  defp held_before_move(project_uuid, _row, _parent_uuid), do: Handoffs.held_up(project_uuid)
+
   defp circle_error(_project_uuid, %{parent_uuid: same}, same), do: nil
 
   defp circle_error(project_uuid, %{uuid: uuid}, parent_uuid) do
@@ -884,6 +891,8 @@ defmodule PhoenixKitProjects.Outline do
 
   def sync(project_uuid, lines, known, opts) when is_binary(project_uuid) and is_list(lines) do
     known = Map.new(known, &{&1, true})
+    # A line taken out or out from under another may let what waited go on.
+    held = Handoffs.held_up(project_uuid)
     result = with_project_lock(project_uuid, &do_sync(&1, lines, known, opts))
 
     with {:ok, summary} <- result do
@@ -892,25 +901,8 @@ defmodule PhoenixKitProjects.Outline do
       end)
 
       ProjectsPubSub.broadcast_assignment(:assignment_reordered, %{project_uuid: project_uuid})
-      go_on_past(project_uuid, summary.held)
+      Handoffs.let_go(project_uuid, held)
       {:ok, Map.delete(summary, :renamed_tasks)}
-    end
-  end
-
-  # A held row is read through where the strict order acts (`Order.waits/2`):
-  # what waited on it goes on if its turn has come, as after a delete.
-  defp go_on_past(_project_uuid, []), do: :ok
-
-  defp go_on_past(project_uuid, held) do
-    if PhoenixKitProjects.Order.enabled?(project_uuid) do
-      waiting =
-        from(d in PhoenixKitProjects.Schemas.Dependency,
-          where: d.depends_on_uuid in ^held,
-          select: d.assignment_uuid
-        )
-        |> repo().all()
-
-      PhoenixKitProjects.Handoffs.predecessor_deleted(project_uuid, waiting)
     end
   end
 

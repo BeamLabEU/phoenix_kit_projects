@@ -9,7 +9,7 @@ defmodule PhoenixKitProjects.Web.ReleaseFirstLiveTest do
 
   test "Start releases the first step", %{conn: conn} do
     PhoenixKitProjects.Extensions.Registry.refresh()
-    project = passing!(fixture_project(%{"start_mode" => "immediate"}))
+    project = passing_flag!(fixture_project(%{"start_mode" => "immediate"}))
     step = task!(project, "First", [], %{"status" => "waiting"})
 
     conn = put_test_scope(conn, fake_scope(user_uuid: user!("admin").uuid))

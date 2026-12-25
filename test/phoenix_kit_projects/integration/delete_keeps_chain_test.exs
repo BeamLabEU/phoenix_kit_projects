@@ -1,8 +1,8 @@
 defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
   @moduledoc """
   Deleting a task where the strict order acts keeps the chain: what waited on
-  it waits on what it waited on, and whose turn has come goes on. Where the
-  strict order is off a delete changes nothing around it.
+  it waits on what it waited on. Where the strict order is off nothing is
+  re-wired. Whose turn has come goes on either way, where the turn passes.
   """
 
   use PhoenixKitProjects.DataCase, async: false
@@ -24,7 +24,7 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
         "turn_passing" => Map.get(context, :passing, true)
       })
 
-    %{project: project}
+    %{project: under_way!(project)}
   end
 
   defp step!(project, title, status \\ "waiting")
@@ -76,7 +76,20 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
   end
 
   @tag strict: false
-  test "with the strict order off nothing is re-wired or released", %{project: p} do
+  test "with the strict order off nothing is re-wired, and the turn passes", %{project: p} do
+    a = step!(p, "a", "todo")
+    b = p |> step!("b", "todo") |> after!(a)
+    c = p |> step!("c") |> after!(b)
+
+    delete!(b)
+
+    assert waits_on(c) == []
+    assert status(c) == "todo"
+  end
+
+  @tag strict: false
+  @tag passing: false
+  test "with both off a delete changes nothing around it", %{project: p} do
     a = step!(p, "a", "done")
     b = p |> step!("b", "todo") |> after!(a)
     c = p |> step!("c") |> after!(b)
@@ -241,8 +254,8 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
       hold!(p, b)
 
       assert PhoenixKitProjects.Order.load(p.uuid).projects[p.uuid].deps[c.uuid] == [b.uuid]
-      assert PhoenixKitProjects.Handoffs.due?(Projects.get_assignment(c.uuid))
-      assert status(c) == "waiting"
+      # So nothing stands before it any more.
+      assert status(c) == "todo"
     end
 
     test "blocks the same before and after it is deleted for good", %{project: p} do

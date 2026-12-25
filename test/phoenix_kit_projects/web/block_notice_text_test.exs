@@ -12,7 +12,7 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias PhoenixKitProjects.{Features, Members, Projects}
-  alias PhoenixKitProjects.Schemas.Assignment
+  alias PhoenixKitProjects.Schemas.{Assignment, Dependency}
   alias PhoenixKitProjects.Test.Repo
 
   @nobody "Nobody is told"
@@ -75,7 +75,8 @@ defmodule PhoenixKitProjects.Web.BlockNoticeTextTest do
 
   test "\"can be started\" on the block tells them too", context do
     ctx = route(context)
-    {:ok, _} = Projects.remove_dependency(ctx.link.uuid, ctx.task.uuid)
+    # Free, and kept waiting: no turn passed to it.
+    Repo.delete_all(from(d in Dependency, where: d.assignment_uuid == ^ctx.link.uuid))
     lv = page(ctx)
     render_click(lv, "ask_ready", %{"uuid" => ctx.link.uuid})
 
