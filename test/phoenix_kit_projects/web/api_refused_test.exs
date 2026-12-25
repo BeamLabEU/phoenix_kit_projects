@@ -12,6 +12,7 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
 
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{ApiKeys, Checks, Features, Outline, Projects, TaskConversion}
+  alias PhoenixKitProjects.Schemas.ApiIdempotency
   alias PhoenixKitProjects.Test.{FakeCheckProvider, Repo}
 
   @base "/api/projects/v1"
@@ -98,6 +99,24 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
 
     assert %{"task" => %{"status" => "in_progress"}} =
              ctx.conn |> post_to(ctx.token, "/tasks/#{a.uuid}/start") |> json_response(200)
+  end
+
+  test "a refusal is not kept under an Idempotency-Key; the answer that follows is", ctx do
+    a = task!(ctx.project, "Measure", [%{"phase" => "start", "title" => "Keys"}])
+    conn = put_req_header(ctx.conn, "idempotency-key", "start-#{a.uuid}")
+
+    assert conn |> post_to(ctx.token, "/tasks/#{a.uuid}/start") |> json_response(409)
+    assert Repo.aggregate(ApiIdempotency, :count) == 0
+
+    for c <- Checks.list(a.uuid), do: {:ok, _} = Checks.tick(c.uuid, assignment_uuid: a.uuid)
+
+    started = post_to(conn, ctx.token, "/tasks/#{a.uuid}/start")
+    assert %{"task" => %{"status" => "in_progress"}} = json_response(started, 200)
+    assert get_resp_header(started, "idempotent-replayed") == []
+
+    again = post_to(conn, ctx.token, "/tasks/#{a.uuid}/start")
+    assert %{"task" => %{"status" => "in_progress"}} = json_response(again, 200)
+    assert get_resp_header(again, "idempotent-replayed") == ["true"]
   end
 
   test "complete: both kinds are named, and a jump from todo is judged", ctx do

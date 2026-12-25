@@ -88,6 +88,30 @@ defmodule PhoenixKitProjects.Web.ApiChecksTest do
            } = first
   end
 
+  test "a step closed as not needed says so: done, but no work done", ctx do
+    {:ok, a} =
+      ctx.project |> task!("Lift") |> Projects.update_assignment_form(%{"optional" => true})
+
+    done = task!(ctx.project, "Cut")
+
+    read = fn path ->
+      ctx.conn |> api(ctx.token) |> get(@base <> path) |> json_response(200)
+    end
+
+    assert %{"task" => %{"optional" => true, "skipped" => false}} = read.("/tasks/#{a.uuid}")
+
+    closed = %{status: "done", completed_at: DateTime.utc_now()}
+    {:ok, _} = Projects.update_assignment_status(a, Map.put(closed, :skipped, true))
+    {:ok, _} = Projects.update_assignment_status(done, closed)
+
+    by_title = Map.new(read.("/tasks")["tasks"], &{&1["title"], &1})
+    assert %{"status" => "done", "optional" => true, "skipped" => true} = by_title["Lift"]
+    assert %{"status" => "done", "optional" => false, "skipped" => false} = by_title["Cut"]
+
+    done_today = Map.new(read.("/briefing")["done_today"], &{&1["title"], &1["skipped"]})
+    assert done_today == %{"Lift" => true, "Cut" => false}
+  end
+
   test "a task with none says an empty list", ctx do
     a = task!(ctx.project, "Plain")
 

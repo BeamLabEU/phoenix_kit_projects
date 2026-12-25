@@ -1418,7 +1418,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     {409, "invalid_transition",
      "The task cannot move from its current status to the one asked; `details.allowed_transitions` lists what it can do. Reload the task, then pick one of those."},
     {409, "refused",
-     "The task is kept where it is: a condition of it is not ticked yet, or — in a project that keeps a strict order — something it waits on is still open. `details.reasons` lists each as `{kind: \"check\", uuid, title, phase, assignment_uuid, mode, hint_code}` (`mode`: who ticks it — `manual`, `system` or `system_or_manual`; `hint_code`: the code of why the system said no, or null; never a text) or `{kind: \"order\", uuid, label, project_uuid}`; an open task of a project the key cannot reach is only `{kind: \"order\", project_uuid}` (its title and uuid are not told, and `message` says \"the previous step outside this project\"). Nothing was changed; do not retry until a person has ticked the conditions and the open tasks are closed."},
+     "The task is kept where it is: a condition of it is not ticked yet, or — in a project that keeps a strict order — something it waits on is still open. `details.reasons` lists each as `{kind: \"check\", uuid, title, phase, assignment_uuid, mode, hint_code}` (`mode`: who ticks it — `manual`, `system` or `system_or_manual`; `hint_code`: the code of why the system said no, or null; never a text) or `{kind: \"order\", uuid, label, project_uuid}`; an open task of a project the key cannot reach is only `{kind: \"order\", project_uuid}` (its title and uuid are not told, and `message` says \"the previous step outside this project\"). Nothing was changed; do not retry until a person has ticked the conditions and the open tasks are closed. The answer is not kept under an `Idempotency-Key`: the same request may then be sent with the same key."},
     {409, "library_task",
      "Title and description of a shared library task are edited in the library, not here."},
     {409, "in_progress",
@@ -1721,7 +1721,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     order to work them: what your key already has in progress, then what is ready (priority,
     then position), then what waits on someone; `counts` says how many of each, `open_total` and
     `truncated` whether the list was cut. `done_today` is a tail of what was finished in the
-    last day (for the daily story). Then the project and its policy, the sub-projects one line
+    last day (for the daily story; `skipped: true` on one closed as not needed — no work was done). Then the project and its policy, the sub-projects one line
     each, the project's notes since a moment, the client's latest interactions
     (`client.interactions` — from the nearest project above that holds the client, when you
     work in a sub-project; `client.project_uuid` says which), what is planned with the client
@@ -1760,7 +1760,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
       with the same status as the first answer). Derive the key from the CONTENT — task, kind,
       what you are reporting, the turn it belongs to — not from a random draw, so a turn replayed
       after a restart or a context reset posts once. `POST /tasks`, `POST /subprojects` and the
-      transitions honour the header too.
+      transitions honour the header too; a transition answered 409 `refused` changed nothing and is
+      not kept, so the same key may be sent again once what held the task is dealt with.
     - **Completing the last open task completes the project** (its `completed_at` is set) — and
       when that project is a sub-project whose row was the parent's last open one, the parent
       completes too; reopening the task reopens them. Mean it: a throwaway task you complete can
@@ -1805,7 +1806,9 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     ## Task shape
 
     `uuid`, `kind` (`task` | `subproject`), `title`, `description`, `status`, `allowed_transitions`,
-    `priority`, `progress_pct`, `estimated_duration`, `estimated_duration_unit`, `position`,
+    `priority`, `progress_pct`, `optional` (the task may turn out not to be needed), `skipped` (it was closed as
+    not needed: its `status` is `done` and what waited on it goes on, but no work was done — do not report it as
+    done), `estimated_duration`, `estimated_duration_unit`, `position`,
     `task_uuid`, `child_project_uuid`, `library_task`, `completed_at`, `inserted_at`, `updated_at`,
     `totals` (`minutes`, `tokens`, `cost_cents` logged on the task — sums over the ledger).
     Plus `waiting_on`, `origin`, `start_date`, `end_date`, `overdue`, `labels` (names), `parent_task` (the ref of the task it sits under, or null), `depth` (0 at the top level), `subtasks` (`{done, total}` over the tasks at the bottom of its branch; zeros when nothing is under it), `created_by` and
@@ -1915,6 +1918,11 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
               },
               priority: %{type: "string", enum: ["urgent", "high", "normal", "low"]},
               progress_pct: %{type: "integer", minimum: 0, maximum: 100},
+              optional: %{type: "boolean"},
+              skipped: %{
+                type: "boolean",
+                description: "Closed as not needed: `status` is `done`, but no work was done."
+              },
               estimated_duration: %{type: ["integer", "null"], minimum: 1},
               estimated_duration_unit: %{
                 type: ["string", "null"],
