@@ -114,7 +114,10 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       end
 
       socket
+      |> WebHelpers.lift_refusal()
       |> assign(subscribed: true, project: project, assignment: assignment, not_found?: false)
+      # Kept through a refusal, so that the next change asks again.
+      |> assign(ids: {project.uuid, assignment.uuid})
       |> assign_view(scope)
       |> assign_title(project, assignment, scope)
     else
@@ -146,16 +149,17 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       else: WebHelpers.keep_host_title(socket)
   end
 
+  # Still refused at a later change: said and closed already.
+  defp not_found(%{assigns: %{not_found?: true}} = socket), do: socket
+
   defp not_found(socket) do
     socket
     |> assign(not_found?: true, project: nil, assignment: nil, page_title: gettext("Task"))
     |> WebHelpers.close_refused(gettext("Task not found."), Paths.projects())
   end
 
-  defp reload(
-         %{assigns: %{project: %Project{uuid: p}, assignment: %Assignment{uuid: a}}} = socket
-       ),
-       do: load(socket, p, a)
+  # No ids: refused at mount, which is final.
+  defp reload(%{assigns: %{ids: {p, a}}} = socket), do: load(socket, p, a)
 
   defp reload(socket), do: socket
 

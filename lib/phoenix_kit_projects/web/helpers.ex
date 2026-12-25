@@ -914,8 +914,11 @@ defmodule PhoenixKitProjects.Web.Helpers do
 
   @doc """
   Refuses a page of the module, at mount or later: says why, takes no
-  further event (`Web.WriteGate.seal/1`) and closes it. Every refusal of an
-  embeddable page goes through here.
+  further event (`Web.WriteGate.seal/1`) and closes it.
+
+  A refusal at mount is final. One after the page opened lasts only while
+  the right is missing: a page that asks again calls `lift_refusal/1` when
+  the answer is yes.
 
   The seal halts the page's own events only. A component's events and the
   messages it sends the page run past it, so a page whose markup holds
@@ -932,6 +935,17 @@ defmodule PhoenixKitProjects.Web.Helpers do
     |> WriteGate.seal()
     |> close_or_navigate(fallback_path)
   end
+
+  @doc "Undoes `close_refused/3` on a page that was given the right back."
+  @spec lift_refusal(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def lift_refusal(%{assigns: %{refused?: true}} = socket) do
+    socket
+    |> Phoenix.LiveView.clear_flash(:error)
+    |> Phoenix.Component.assign(:refused?, false)
+    |> WriteGate.unseal()
+  end
+
+  def lift_refusal(socket), do: socket
 
   @doc "What a refused page renders: the reason, and nothing to send events to."
   def refused_frame(assigns) do
