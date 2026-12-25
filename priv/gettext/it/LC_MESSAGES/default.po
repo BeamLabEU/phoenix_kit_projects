@@ -11613,7 +11613,7 @@ msgstr "Questo controllo è disattivato o non è offerto dall'applicazione."
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The list of conditions has changed — open the task again."
-msgstr "L'elenco delle condizioni è cambiato: riapra l'attività."
+msgstr "L'elenco delle condizioni è cambiato: riapri l'attività."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #: lib/phoenix_kit_projects/web/task_form_live.ex
@@ -11824,7 +11824,7 @@ msgstr "solo un'attività facoltativa ancora aperta può essere segnata come non
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Mark “%{task}” as not needed?"
-msgstr "Segnare “%{task}” come non necessaria?"
+msgstr "Segnare «%{task}» come non necessaria?"
 
 #: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
 #, elixir-autogen, elixir-format
@@ -11856,7 +11856,7 @@ msgstr "Può non essere necessaria"
 #: lib/phoenix_kit_projects/notices.ex
 #, elixir-autogen, elixir-format
 msgid "“%{task}”: “%{condition}” is met"
-msgstr "“%{task}”: “%{condition}” è soddisfatta"
+msgstr "«%{task}»: «%{condition}» è soddisfatta"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
@@ -11876,7 +11876,7 @@ msgstr "Assegnato a: %{names}"
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Nobody is told — nobody but you can be notified."
-msgstr "Nessuno viene avvisato: nessuno tranne lei può ricevere la notifica."
+msgstr "Nessuno viene avvisato: nessuno tranne te può ricevere la notifica."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

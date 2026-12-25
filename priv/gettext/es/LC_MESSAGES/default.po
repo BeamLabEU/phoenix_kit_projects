@@ -11381,22 +11381,22 @@ msgstr "renombrado: %{from} → %{title}"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:279
 #, elixir-autogen, elixir-format
 msgid "ticked “%{what}”"
-msgstr "marcó “%{what}”"
+msgstr "marcó «%{what}»"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:390
 #, elixir-autogen, elixir-format
 msgid "ticked “%{what}” on"
-msgstr "marcó “%{what}” en"
+msgstr "marcó «%{what}» en"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:282
 #, elixir-autogen, elixir-format
 msgid "unticked “%{what}”"
-msgstr "desmarcó “%{what}”"
+msgstr "desmarcó «%{what}»"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:393
 #, elixir-autogen, elixir-format
 msgid "unticked “%{what}” on"
-msgstr "desmarcó “%{what}” en"
+msgstr "desmarcó «%{what}» en"
 
 #: lib/phoenix_kit_projects.ex:738
 #, elixir-autogen, elixir-format
@@ -11406,17 +11406,17 @@ msgstr "Orden estricto"
 #: lib/phoenix_kit_projects/projects.ex:6200
 #, elixir-autogen, elixir-format
 msgid "Tick the conditions first: %{list}"
-msgstr "Marque primero las condiciones: %{list}"
+msgstr "Marca primero las condiciones: %{list}"
 
 #: lib/phoenix_kit_projects/projects.ex:6203
 #, elixir-autogen, elixir-format
 msgid "Close these first: %{list}"
-msgstr "Cierre primero estas: %{list}"
+msgstr "Cierra primero estas: %{list}"
 
 #: lib/phoenix_kit_projects/projects.ex
 #, elixir-autogen, elixir-format
 msgid "Close the previous step outside this project first."
-msgstr "Cierre primero el paso anterior fuera de este proyecto."
+msgstr "Cierra primero el paso anterior fuera de este proyecto."
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
@@ -11481,12 +11481,12 @@ msgstr "Las condiciones de una plantilla no se marcan: se marcan en un proyecto.
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The task has changed since this page was opened. Reload it and try again."
-msgstr "La tarea ha cambiado desde que se abrió esta página. Vuelva a cargarla e inténtelo de nuevo."
+msgstr "La tarea ha cambiado desde que se abrió esta página. Vuelve a cargarla e inténtalo de nuevo."
 
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The task is done: its conditions can no longer be changed. Reopen it first."
-msgstr "La tarea está hecha: sus condiciones ya no se pueden cambiar. Reábrala primero."
+msgstr "La tarea está hecha: sus condiciones ya no se pueden cambiar. Reábrela primero."
 
 #: lib/phoenix_kit_projects/web/components/check_list.ex
 #, elixir-autogen, elixir-format
@@ -11506,7 +11506,7 @@ msgstr "Un subproyecto no tiene condiciones propias."
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #, elixir-autogen, elixir-format
 msgid "Save the changed conditions first, then close the task."
-msgstr "Guarde primero las condiciones modificadas y cierre la tarea después."
+msgstr "Guarda primero las condiciones modificadas y cierra la tarea después."
 
 #: lib/phoenix_kit_projects/web/insert_block.ex
 #, elixir-autogen, elixir-format
@@ -11613,7 +11613,7 @@ msgstr "Esa comprobación está desactivada o la aplicación no la ofrece."
 #: lib/phoenix_kit_projects/checks.ex
 #, elixir-autogen, elixir-format
 msgid "The list of conditions has changed — open the task again."
-msgstr "La lista de condiciones ha cambiado: abra la tarea de nuevo."
+msgstr "La lista de condiciones ha cambiado: abre la tarea de nuevo."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #: lib/phoenix_kit_projects/web/task_form_live.ex
@@ -11689,7 +11689,7 @@ msgstr "Esperando la comprobación del sistema"
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
 msgid "The check is switched off: tick the condition by hand"
-msgstr "La comprobación está desactivada: marque la condición a mano"
+msgstr "La comprobación está desactivada: marca la condición a mano"
 
 #: lib/phoenix_kit_projects/check_catalog.ex
 #, elixir-autogen, elixir-format
@@ -11824,7 +11824,7 @@ msgstr "solo una tarea opcional aún abierta puede marcarse como no necesaria"
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Mark “%{task}” as not needed?"
-msgstr "¿Marcar “%{task}” como no necesaria?"
+msgstr "¿Marcar «%{task}» como no necesaria?"
 
 #: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
 #, elixir-autogen, elixir-format
@@ -11876,7 +11876,7 @@ msgstr "Asignado a: %{names}"
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "Nobody is told — nobody but you can be notified."
-msgstr "No se avisa a nadie: nadie salvo usted puede recibir el aviso."
+msgstr "No se avisa a nadie: nadie salvo tú puede recibir el aviso."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
@@ -11916,7 +11916,7 @@ msgstr "Hecha. Siguiente: %{steps}"
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format
 msgid "It is done already. Reopen it if that was a mistake."
-msgstr "Ya está hecha. Reábrala si fue un error."
+msgstr "Ya está hecha. Reábrela si fue un error."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

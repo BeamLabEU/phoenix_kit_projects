@@ -10914,7 +10914,7 @@ msgstr "Gdy będzie gotowe, te zadania mogą się zacząć: osoby poniżej zosta
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
 msgid "Press “Keep idle” on a task that should wait."
-msgstr "Naciśnij „Pozostaw w oczekiwaniu” przy zadaniu, które ma poczekać."
+msgstr "Naciśnij „Zostaw w oczekiwaniu” przy zadaniu, które ma poczekać."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format
@@ -11693,7 +11693,7 @@ msgstr "System zaznaczył „%{what}”"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "The system ticked “%{what}” on"
-msgstr "System zaznaczył „%{what}” w"
+msgstr "System zaznaczył „%{what}” w zadaniu"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
@@ -11703,17 +11703,17 @@ msgstr "System cofnął zaznaczenie „%{what}”"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "The system took back the tick of “%{what}” on"
-msgstr "System cofnął zaznaczenie „%{what}” w"
+msgstr "System cofnął zaznaczenie „%{what}” w zadaniu"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "took back the system's tick of “%{what}”"
-msgstr "cofnął zaznaczenie systemu przy „%{what}”"
+msgstr "cofnął(ęła) zaznaczenie systemu przy „%{what}”"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "took back the system's tick of “%{what}” on"
-msgstr "cofnął zaznaczenie systemu przy „%{what}” w"
+msgstr "cofnął(ęła) zaznaczenie systemu przy „%{what}” w zadaniu"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
@@ -11905,12 +11905,12 @@ msgstr "Niepotrzebne"
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "marked it as not needed"
-msgstr "oznaczył jako niepotrzebne"
+msgstr "oznaczył(a) jako niepotrzebne"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex
 #, elixir-autogen, elixir-format
 msgid "marked as not needed:"
-msgstr "oznaczył jako niepotrzebne:"
+msgstr "oznaczył(a) jako niepotrzebne:"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex
 #, elixir-autogen, elixir-format
