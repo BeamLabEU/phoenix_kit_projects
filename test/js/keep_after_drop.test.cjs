@@ -23,8 +23,8 @@ function browser() {
   const document = new Proxy({ addEventListener: (type, f) => { if (type === "input" || type === "change") heard.push([type, f]); } }, {
     get: (t, k) => (k in t ? t[k] : stub())
   });
-  // An input event as the document hears it.
-  b.fire = (target) => heard.forEach(([type, f]) => type === "input" && f({ type, target }));
+  // An input (or change) event as the document hears it.
+  b.fire = (target, as = "input") => heard.forEach(([type, f]) => type === as && f({ type, target }));
   const location = { get href() { return b.href; } };
   const window = { document, location, addEventListener() {}, removeEventListener() {} };
   window.window = window;
@@ -424,4 +424,42 @@ test("a window that came back, closed at once, another opened: the next drop kee
     hook.destroyed();
     assert.deepEqual(next(b, root).sent, given("b"));
   }
+});
+
+test("after a refused copy, text typed in the reopened window wins at the next drop", () => {
+  const b = browser();
+  const root = page();
+  const hook = refused(b, root);
+  hook.dialogs_[0].field.value = "typed since";
+  b.fire(hook.dialogs_[0].field);
+  hook.destroyed();
+  const last = next(b, root);
+  assert.deepEqual(last.sent, given("view again"));
+  assert.equal(last.giving.values[0][0].value, "typed since");
+});
+
+test("a choice changed without typing counts as the person's", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("old", "v1")]);
+  hook.dialogs_[0].field.value = "chosen";
+  b.fire(hook.dialogs_[0].field, "change");
+  const { dialog } = cycle(b, root, hook, saved("old", "v1"));
+  assert.equal(dialog.field.value, "chosen");
+});
+
+test("text put back with the note's button counts at the next drop", () => {
+  const b = browser();
+  const root = page();
+  const hook = host(b, root, "k", ["t"], [saved("old", "v1")]);
+  hook.dialogs_[0].field.value = "mine";
+  b.fire(hook.dialogs_[0].field);
+  const first = cycle(b, root, hook, saved("by another", "v2"));
+  first.dialog.button.onclick();
+  const { dialog } = cycle(b, root, first, saved("by a third", "v3"));
+  assert.equal(dialog.field.value, "by a third");
+  assert.equal(dialog.note.hidden, false);
+  dialog.button.onclick();
+  assert.equal(dialog.field.value, "mine");
+  assert.equal(dialog.words.value, "v3");
 });
