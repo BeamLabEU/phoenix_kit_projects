@@ -4439,11 +4439,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     {attrs, task_words} = split_task_words(socket, attrs)
     title_pair = title_pair(socket)
 
-    case Projects.update_assignment_form(
-           socket.assigns.assignment,
-           attrs,
-           [actor_uuid: Activity.actor_uuid(socket)] ++ check_opts(socket)
-         ) do
+    case write_edit(socket, attrs) do
       {:ok, updated} ->
         words_saved = save_task_words(updated, task_words)
         title_saved = save_edit_title(socket, updated)
@@ -4722,15 +4718,29 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     _ -> []
   end
 
+  # A waiting step the strict order holds is not released from here either: said
+  # as a refused start is.
+  defp write_edit(%{assigns: %{assignment: a}} = socket, attrs) do
+    case release_reasons(a, attrs) do
+      [] ->
+        opts = [actor_uuid: Activity.actor_uuid(socket)] ++ check_opts(socket)
+        Projects.update_assignment_form(a, attrs, opts)
+
+      reasons ->
+        {:error, {:refused, reasons}}
+    end
+  end
+
+  defp release_reasons(%{status: "waiting"} = a, %{"status" => "todo"}),
+    do: a.project_uuid |> Gate.order_refusals([a]) |> Map.get(a.uuid, [])
+
+  defp release_reasons(_a, _attrs), do: []
+
   defp save_edit(socket, attrs) do
     {attrs, task_words} = split_task_words(socket, attrs)
     title_pair = title_pair(socket)
 
-    case Projects.update_assignment_form(
-           socket.assigns.assignment,
-           attrs,
-           [actor_uuid: Activity.actor_uuid(socket)] ++ check_opts(socket)
-         ) do
+    case write_edit(socket, attrs) do
       {:ok, updated} ->
         words_saved = save_task_words(updated, task_words)
         title_saved = save_edit_title(socket, updated)

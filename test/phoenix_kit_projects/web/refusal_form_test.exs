@@ -265,5 +265,43 @@ defmodule PhoenixKitProjects.Web.RefusalFormTest do
       assert has_element?(view, "#assignment-status-in_progress")
       assert has_element?(view, "#assignment-status-done")
     end
+
+    test "a waiting step the order holds is not released from its form either", ctx do
+      {first, second} = held!(ctx, %{"strict_order" => true})
+      {:ok, view, _} = edit(ctx, second)
+      release(view)
+
+      assert has_element?(view, "#assignment-status-error", "First")
+      assert has_element?(view, "#assignment-save-state", "Not saved")
+      assert status(second) == "waiting"
+      assert failed_entries(second.uuid) == []
+
+      # Once the step before it is closed, the same save goes through.
+      {:ok, _} = Projects.update_assignment_status(first, %{status: "done"})
+      {:ok, _} = Projects.update_assignment_status(second, %{status: "waiting"})
+      release(view)
+      assert status(second) == "todo"
+    end
+
+    test "the twin: without the flag it is", ctx do
+      {_first, second} = held!(ctx, %{})
+      {:ok, view, _} = edit(ctx, second)
+      release(view)
+      assert status(second) == "todo"
+    end
+
+    defp held!(ctx, flags) do
+      {:ok, _} = Features.set_flags(ctx.project, flags)
+      first = task!(ctx.project, "First")
+      second = task!(ctx.project, "Second")
+      {:ok, _} = Projects.add_dependency(second.uuid, first.uuid)
+      {:ok, second} = Projects.update_assignment_status(second, %{status: "waiting"})
+      {first, second}
+    end
+
+    defp release(view) do
+      view |> form("#assignment-form", assignment: %{status: "todo"}) |> render_change()
+      view |> form("#assignment-form", assignment: %{status: "todo"}) |> render_submit()
+    end
   end
 end

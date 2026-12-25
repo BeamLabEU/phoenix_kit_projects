@@ -33,6 +33,7 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
     Checks,
     Extensions,
     Features,
+    Gate,
     Labels,
     Ledger,
     Members,
@@ -1296,10 +1297,17 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
        Projects.close_assignment(a, ApiKey.accountable_uuid(key))}
 
   # Released from waiting ("can be started" — the hand-off tells its
-  # people) or put back to idle; from started or done work, a reopen.
-  defp apply_transition(%Assignment{status: "waiting"} = a, "todo", _key),
-    do:
-      {"projects.assignment_made_ready", Projects.update_assignment_status(a, %{status: "todo"})}
+  # people) or put back to idle; from started or done work, a reopen. A step
+  # the strict order holds is not released before its turn.
+  defp apply_transition(%Assignment{status: "waiting"} = a, "todo", _key) do
+    result =
+      case Gate.order_refusals(a.project_uuid, [a]) do
+        held when held == %{} -> Projects.update_assignment_status(a, %{status: "todo"})
+        %{} = held -> {:error, {:refused, Map.fetch!(held, a.uuid)}}
+      end
+
+    {"projects.assignment_made_ready", result}
+  end
 
   defp apply_transition(a, "todo", _key),
     do: {"projects.assignment_reopened", Projects.reopen_assignment(a)}

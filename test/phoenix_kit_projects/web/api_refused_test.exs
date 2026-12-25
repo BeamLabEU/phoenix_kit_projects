@@ -165,6 +165,35 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
     end
   end
 
+  test "under the strict order a waiting step is not released before its turn", ctx do
+    {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+    a = task!(ctx.project, "First")
+    b = task!(ctx.project, "Second")
+    {:ok, _} = Projects.add_dependency(b.uuid, a.uuid)
+    {:ok, _} = Projects.update_assignment_status(b, %{status: "waiting"})
+    before = length(list_activities())
+
+    body = ctx.conn |> release(ctx.token, b) |> json_response(409)
+    assert %{"code" => "refused", "message" => message, "details" => details} = body["error"]
+    assert message =~ "First"
+    assert [%{"kind" => "order", "label" => "First"}] = details["reasons"]
+    assert Projects.get_assignment(b.uuid).status == "waiting"
+    assert length(list_activities()) == before
+
+    # The twin: without the flag it is.
+    {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => false})
+
+    assert %{"task" => %{"status" => "todo"}} =
+             ctx.conn |> release(ctx.token, b) |> json_response(200)
+  end
+
+  defp release(conn, token, a) do
+    conn
+    |> put_req_header("authorization", "Bearer #{token}")
+    |> put_req_header("content-type", "application/json")
+    |> post("#{@base}/tasks/#{a.uuid}/transition", Jason.encode!(%{"status" => "todo"}))
+  end
+
   test "a reopen is never refused", ctx do
     a = task!(ctx.project, "Measure", [%{"phase" => "finish", "title" => "Paid"}])
 
