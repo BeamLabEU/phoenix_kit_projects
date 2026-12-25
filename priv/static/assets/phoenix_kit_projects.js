@@ -45,6 +45,9 @@
  *
  * PkpKeepStack: a popup host's open frames survive a dropped connection —
  * handed back to the server on reconnect, with what was typed in them.
+ *
+ * PkpCheckBoxes: the box in focus among a task's conditions shows what the
+ * server has after a dropped connection, not what was typed last.
  */
 (function () {
   "use strict";
@@ -2105,12 +2108,15 @@
     // menu (core's RowMenu), the list shut among them, and the focus falls to
     // the page: the open one is opened again, the focus back on its item.
     var subWatch = null, subWatched = null, subFocus = null;
+    // Whether a press went into the open list (its focus alone opens it too).
+    var subEntered = false;
     var openSubmenu = function (item, open) {
       if (open && item.hasAttribute("data-open") && subWatched === item) return;
       if (subWatch && (open || subWatched === item)) {
         subWatch.disconnect();
         subWatch = subWatched = null;
       }
+      if (!open) subEntered = false;
       item.toggleAttribute("data-open", open);
       item.querySelector("[data-pkp-submenu-toggle]").setAttribute("aria-expanded", open ? "true" : "false");
       var menu = open && item.closest("[data-row-menu-content]");
@@ -2147,10 +2153,12 @@
       e.preventDefault();
       var item = toggle.closest("[data-pkp-submenu]");
       if (!item) return;
-      // From the keyboard (no `detail`) it goes into the list, open already.
-      var open = e.detail === 0 || !item.hasAttribute("data-open");
+      // From the keyboard or a screen reader (no `detail`) the first press goes
+      // into the list, open already by the focus; the next one closes it.
+      var open = !item.hasAttribute("data-open") || (e.detail === 0 && !subEntered);
       openSubmenu(item, open);
       if (open) {
+        subEntered = true;
         var first = item.querySelector("[data-pkp-submenu-list] [role='menuitem']");
         if (first) first.focus({ preventScroll: true });
       }
@@ -2695,6 +2703,10 @@
     if (el.form && el.name) touch(form, el.name, langOf(el), el.value, part);
   }
 
+  // No "already loaded" guard: the hooks of a second copy of this file replace
+  // the first one's, and `touched` and `waiting` are what those hooks read. A
+  // copy that did not listen would forget what was typed; the first copy's own
+  // record is read by nobody then.
   if (touched) {
     document.addEventListener("input", noteTouch, true);
     document.addEventListener("change", noteTouch, true);
@@ -2707,7 +2719,7 @@
     // a condition on its way was stored with its check's default number.
     document.addEventListener("submit", function (e) {
       var later = waiting.get(e.target);
-      if (!later) return;
+      if (!later) return notSaved(e.target, false);
       e.preventDefault();
       e.stopPropagation();
       later.save = { by: e.submitter };
@@ -2741,6 +2753,7 @@
     if (later) later.end();
     if (touched) touched.delete(form);
     if (leftRich) leftRich.delete(form);
+    notSaved(form, false);
     var note = form.querySelector("[data-pkp-kept-note]");
     if (note) note.hidden = true;
     Array.prototype.forEach.call(form.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { noteServer(sync, null, true); });
@@ -3134,17 +3147,42 @@
     if (!form || !keptDiffers(form, saved, kept)) return;
     var note = dialog.querySelector("[data-pkp-kept-note]");
     if (!note) return;
+    var words = note.querySelector("[data-pkp-kept-words]");
     note.hidden = false;
+    if (words) words.hidden = false;
     var button = note.querySelector("[data-pkp-apply-kept]");
     var sure = saved.filter(function (field) { return !newer || !field.loose; });
     if (button) {
       button.hidden = sure.length === 0 && kept.length === 0;
       button.onclick = function () {
-        note.hidden = sure.length === saved.length;
+        var all = sure.length === saved.length;
+        var line = note.querySelector("[data-pkp-not-saved]");
+        if (words) words.hidden = all;
+        note.hidden = all && !(line && !line.hidden);
         button.hidden = true;
         applyKept(hook, dialog, sure, kept, true, lang);
       };
     }
+  }
+
+  // The note's line "nothing is saved yet". A Save held back for the values
+  // (`later.save`) is not sent when the waiting ends early: the form may lack
+  // some of them, or stand over a newer record. The person is told instead, and
+  // the line goes with the next Save.
+  function notSaved(root, on) {
+    var note = root && typeof root.querySelector === "function" && root.querySelector("[data-pkp-kept-note]");
+    var line = note && note.querySelector("[data-pkp-not-saved]");
+    if (!line || line.hidden === !on) return;
+    var words = note.querySelector("[data-pkp-kept-words]");
+    var button = note.querySelector("[data-pkp-apply-kept]");
+    if (on && note.hidden) {
+      // Nothing to put back: the line alone.
+      if (words) words.hidden = true;
+      if (button) button.hidden = true;
+      note.hidden = false;
+    }
+    if (!on && words && words.hidden) note.hidden = true;
+    line.hidden = !on;
   }
 
   // Puts the kept values back, in steps: what has a place now; then what the
@@ -3174,6 +3212,7 @@
         return later.saved.indexOf(field) >= 0 || (field.own && touchKey(field.name, field.part) === chosen);
       });
       offerKept(hook, dialog, form, offer, later.rich, lang, newer);
+      if (later.save) notSaved(dialog, true);
     };
     function step() {
       if (ended || hook.gone) return;

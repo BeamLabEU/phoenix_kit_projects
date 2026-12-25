@@ -12040,3 +12040,8 @@ msgstr "Usuń zależność od „%{task}”"
 #, elixir-autogen, elixir-format
 msgid "Each task's row also has its next step as a button."
 msgstr "Wiersz każdego zadania ma wtedy także przycisk następnego kroku."
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr "Nic jeszcze nie zapisano: sprawdź formularz i zapisz ponownie."

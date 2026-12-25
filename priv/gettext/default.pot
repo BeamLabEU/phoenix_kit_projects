@@ -11972,3 +11972,8 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Each task's row also has its next step as a button."
 msgstr ""
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr ""

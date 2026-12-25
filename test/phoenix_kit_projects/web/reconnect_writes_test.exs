@@ -100,6 +100,14 @@ defmodule PhoenixKitProjects.Web.ReconnectWritesTest do
       assert has_element?(view, "form##{form}[data-pkp-version]"), "##{form} has no version"
       assert has_element?(view, "form##{form} [data-pkp-kept-note][hidden][phx-update=ignore]")
       assert has_element?(view, "form##{form} [data-pkp-kept-note] button[data-pkp-apply-kept]")
+      assert has_element?(view, "form##{form} [data-pkp-kept-note] [data-pkp-kept-words]")
+
+      assert has_element?(
+               view,
+               "form##{form} [data-pkp-not-saved][hidden]",
+               "Nothing has been saved"
+             )
+
       [version] = Regex.run(~r/data-pkp-version="([^"]+)"/, html, capture: :all_but_first)
       version
     end

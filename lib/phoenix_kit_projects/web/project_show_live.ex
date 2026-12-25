@@ -11181,7 +11181,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         class={[
           "hidden absolute right-full top-0 min-w-[11rem] rounded-box bg-base-100",
           "border border-base-200 shadow-xl p-1 z-10",
-          "sm:group-hover/pkpsub:block group-has-[:focus-visible]/pkpsub:block group-data-[open]/pkpsub:block",
+          "sm:group-hover/pkpsub:block group-data-[open]/pkpsub:block",
           # As wide as the menu, and no part of what makes it wide.
           "max-sm:static max-sm:w-0 max-sm:min-w-full max-sm:ps-4 max-sm:border-0 max-sm:shadow-none",
           "max-sm:[overflow-wrap:anywhere]"
