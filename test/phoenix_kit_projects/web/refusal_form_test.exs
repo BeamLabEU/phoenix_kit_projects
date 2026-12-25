@@ -176,6 +176,12 @@ defmodule PhoenixKitProjects.Web.RefusalFormTest do
   end
 
   describe "a library task that pulls in another one" do
+    # A library task's conditions come along where the project has conditions.
+    setup ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"conditions" => true})
+      :ok
+    end
+
     defp library_pair!(root_checks) do
       {:ok, pre} = Projects.create_task(%{"title" => "Pre #{System.unique_integer([:positive])}"})
 

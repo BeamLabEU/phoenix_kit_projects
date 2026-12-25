@@ -123,7 +123,7 @@ defmodule PhoenixKitProjects.Web.SecondDoneTest do
 
   # Closed after the caller read it as open, before it writes.
   describe "closed at the very moment" do
-    @status_read ~s(SELECT p0."status" FROM "phoenix_kit_project_assignments")
+    @status_read ~s(SELECT p0."status", p0."project_uuid" FROM "phoenix_kit_project_assignments")
 
     defp closed_between(ctx, task, fun),
       do:

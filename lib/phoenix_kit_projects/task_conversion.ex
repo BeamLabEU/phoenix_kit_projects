@@ -28,7 +28,7 @@ defmodule PhoenixKitProjects.TaskConversion do
   import Ecto.Query
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.{AssigneeSet, Checks, Outline, Projects}
+  alias PhoenixKitProjects.{AssigneeSet, Checks, Handoffs, Outline, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Dependency, Project, Task, WorkEntry}
 
@@ -61,6 +61,8 @@ defmodule PhoenixKitProjects.TaskConversion do
     do: {:error, :subtask}
 
   def to_subproject(%Assignment{} = row, opts) do
+    held = Handoffs.held_up(row.project_uuid)
+
     # The sub-project link lock first (the one order every taker keeps),
     # then the project lock: the depth is checked against a tree no move
     # can deepen meanwhile (vibe — a move between the check and the write
@@ -78,6 +80,8 @@ defmodule PhoenixKitProjects.TaskConversion do
       # from its new project from now on (`Projects`' rollup).
       {:ok, child} = Projects.start_ongoing({:ok, child})
       Projects.recompute_project_completion(child.uuid)
+      # A dependency between a task that went down and one that stayed is gone.
+      Handoffs.let_go(row.project_uuid, held)
       announce(row.project_uuid, child.uuid, row.uuid)
       Projects.broadcast_project_updated(child)
       {:ok, %{done | project: child, assignment: Projects.get_assignment(row.uuid)}}
@@ -213,6 +217,8 @@ defmodule PhoenixKitProjects.TaskConversion do
   def to_task(%Assignment{child_project_uuid: nil}, _opts), do: {:error, :not_a_subproject}
 
   def to_task(%Assignment{} = link, _opts) do
+    held = Handoffs.held_up(link.project_uuid)
+
     result =
       Outline.with_project_lock(link.project_uuid, fn _parent ->
         with %Assignment{child_project_uuid: child_uuid} = link when is_binary(child_uuid) <-
@@ -281,6 +287,7 @@ defmodule PhoenixKitProjects.TaskConversion do
 
     with {:ok, %{project: child} = done} <- result do
       Projects.recompute_project_completion(link.project_uuid)
+      Handoffs.let_go(link.project_uuid, held)
       announce(link.project_uuid, child.uuid, link.uuid)
       Projects.broadcast_project_updated(child)
       {:ok, %{done | assignment: Projects.get_assignment(link.uuid)}}

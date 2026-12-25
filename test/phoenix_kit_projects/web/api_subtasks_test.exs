@@ -143,6 +143,18 @@ defmodule PhoenixKitProjects.Web.ApiSubtasksTest do
       assert message =~ "wait on itself"
       assert Repo.get!(Assignment, s["uuid"]).parent_uuid == nil
     end
+
+    # What stood in the way can go: the same call under the same key is judged
+    # again.
+    move = fn ->
+      c
+      |> put_req_header("idempotency-key", "move-#{s["uuid"]}")
+      |> post_json("#{@base}/tasks/#{s["uuid"]}/move", %{"parent" => p["ref"]})
+    end
+
+    assert json_response(move.(), 409)["error"]["code"] == "cycle"
+    {:ok, _} = Projects.remove_dependency(t["uuid"], s["uuid"])
+    assert json_response(move.(), 200)["task"]["parent_task"] == p["ref"]
   end
 
   test "move places a task exactly: after a sibling, first, or last", %{conn: conn, token: token} do

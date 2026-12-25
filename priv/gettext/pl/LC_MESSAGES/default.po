@@ -8013,6 +8013,11 @@ msgstr "Wszystko pod nim jest gotowe:"
 msgid "Friday"
 msgstr "piątek"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}”"
+msgstr "Kontynuuj „%{task}”"
+
 #: lib/phoenix_kit_projects/notices.ex:549
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” — “%{after}” is done again"
@@ -8040,6 +8045,11 @@ msgstr "Nic się tu jeszcze nie wydarzyło."
 #, elixir-autogen, elixir-format
 msgid "Older lines are not shown: this project's history is very long."
 msgstr "Starsze wiersze nie są pokazane: historia tego projektu jest bardzo długa."
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” — %{actor} reopened work before it"
+msgstr "Wstrzymane: „%{task}” — %{actor} ponownie otworzył(a) wcześniejszą pracę"
 
 #: lib/phoenix_kit_projects/notices.ex:599
 #, elixir-autogen, elixir-format
@@ -8407,6 +8417,14 @@ msgstr "%{actor} skomentował(a) „%{task}” — komentarz został usunięty"
 msgid "%{weekday}, %{date}"
 msgstr "%{weekday}, %{date}"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}” and 1 more task"
+msgid_plural "Go on with “%{task}” and %{count} more tasks"
+msgstr[0] "Kontynuuj „%{task}” i 1 kolejne zadanie"
+msgstr[1] "Kontynuuj „%{task}” i %{count} kolejne zadania"
+msgstr[2] "Kontynuuj „%{task}” i %{count} kolejnych zadań"
+
 #: lib/phoenix_kit_projects/notices.ex:539
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” and 1 more task — “%{after}” is done again"
@@ -8414,6 +8432,14 @@ msgid_plural "Go on with “%{task}” and %{count} more tasks — “%{after}�
 msgstr[0] "Kontynuuj „%{task}” i 1 kolejne zadanie — „%{after}” jest znów gotowe"
 msgstr[1] "Kontynuuj „%{task}” i %{count} kolejne zadania — „%{after}” jest znów gotowe"
 msgstr[2] "Kontynuuj „%{task}” i %{count} kolejnych zadań — „%{after}” jest znów gotowe"
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” and 1 more task — %{actor} reopened work before them"
+msgid_plural "On hold: “%{task}” and %{count} more tasks — %{actor} reopened work before them"
+msgstr[0] "Wstrzymane: „%{task}” i 1 kolejne zadanie — %{actor} ponownie otworzył(a) wcześniejszą pracę"
+msgstr[1] "Wstrzymane: „%{task}” i %{count} kolejne zadania — %{actor} ponownie otworzył(a) wcześniejszą pracę"
+msgstr[2] "Wstrzymane: „%{task}” i %{count} kolejnych zadań — %{actor} ponownie otworzył(a) wcześniejszą pracę"
 
 #: lib/phoenix_kit_projects/notices.ex:588
 #, elixir-autogen, elixir-format
@@ -11827,8 +11853,8 @@ msgstr "Przypisane osoby mogą otwierać i wykonywać swoje zadania"
 
 #: lib/phoenix_kit_projects.ex
 #, elixir-autogen, elixir-format
-msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments, files, hours and history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
-msgstr "Osoba, która ma tu jedno zadanie, czyta wszystko, co czyta obserwator, w tym projekcie i w projektach pod nim: wszystkie zadania, komentarze, pliki, godziny i historię. Pracować może tylko nad własnymi zadaniami. Dostęp pozostaje, gdy zadanie jest wykonane. Kończy się, gdy osoba zostanie zdjęta z zadania, gdy jej konto lub karta pracownika zostanie wyłączona albo gdy ta funkcja zostanie wyłączona."
+msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments and files, the hours with their report and AI cost, and the history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
+msgstr "Osoba, która ma tu jedno zadanie, czyta wszystko, co czyta obserwator, w tym projekcie i w projektach pod nim: wszystkie zadania, komentarze i pliki, godziny z raportem i kosztem AI oraz historię. Pracować może tylko nad własnymi zadaniami. Dostęp pozostaje, gdy zadanie jest wykonane. Kończy się, gdy osoba zostanie zdjęta z zadania, gdy jej konto lub karta pracownika zostanie wyłączona albo gdy ta funkcja zostanie wyłączona."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

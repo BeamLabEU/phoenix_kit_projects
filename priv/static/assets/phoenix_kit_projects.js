@@ -2716,10 +2716,12 @@
       if (dialog) leaveTab(dialog);
     }, true);
     // Save pressed while values still go back waits for them (`applyKept`):
-    // a condition on its way was stored with its check's default number.
+    // a condition on its way was stored with its check's default number. Not
+    // in a form without the note (a comment's): a press that is not sent in
+    // the end has to be told.
     document.addEventListener("submit", function (e) {
       var later = waiting.get(e.target);
-      if (!later) return notSaved(e.target, false);
+      if (!later || !e.target.querySelector("[data-pkp-kept-note]")) return notSaved(e.target, false);
       e.preventDefault();
       e.stopPropagation();
       later.save = { by: e.submitter };

@@ -1053,7 +1053,7 @@ defmodule PhoenixKitProjects.ApiKeys do
     do: %ApiIdempotency{api_key_uuid: key_uuid, idempotency_key: idempotency_key, status: 0}
 
   # The work runs exactly once; what it answered is stored under the
-  # reservation. A 5xx, a `refused` or a crash frees the reservation and the
+  # reservation. A 5xx, a `refused`, a `cycle` or a crash frees the reservation and the
   # answer (or the raise) goes out as it is — never a second run.
   defp run_reserved(row, fun) do
     {status, body} = fun.()
@@ -1076,10 +1076,10 @@ defmodule PhoenixKitProjects.ApiKeys do
       reraise e, __STACKTRACE__
   end
 
-  # `refused` wrote nothing and asks to be sent again once the conditions are
-  # ticked and the open tasks closed: kept, it would be the answer to that
-  # request for ever.
-  defp final?(409, %{error: %{code: "refused"}}), do: false
+  # Both wrote nothing, and the same request may pass later: `refused` once the
+  # conditions are ticked and the open tasks closed, `cycle` once a dependency
+  # is taken off. Kept, it would be the answer to that request for ever.
+  defp final?(409, %{error: %{code: code}}) when code in ~w(refused cycle), do: false
   defp final?(status, _body), do: status < 500
 
   defp release(row) do

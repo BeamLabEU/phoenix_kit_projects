@@ -33,6 +33,9 @@ defmodule PhoenixKitProjects.SystemChecks do
   alias PhoenixKitProjects.Schemas.{Assignment, AssignmentCheck, Project}
 
   @ask_timeout 3_000
+  # A question ends by itself this much later: whoever asked, and would stop
+  # it, may be gone (a page that was closed).
+  @ask_grace 1_000
   @empty %{ticks: [], hints: [], failed: []}
 
   defp repo, do: RepoHelper.repo()
@@ -220,7 +223,10 @@ defmodule PhoenixKitProjects.SystemChecks do
 
   defp start_question({{m, f}, questions}) do
     Task.Supervisor.async_nolink(PhoenixKitProjects.AskSupervisor, fn ->
-      apply(m, f, [Enum.map(questions, &wire/1)])
+      {:ok, limit} = :timer.kill_after(@ask_timeout + @ask_grace)
+      answers = apply(m, f, [Enum.map(questions, &wire/1)])
+      :timer.cancel(limit)
+      answers
     end)
   catch
     :exit, reason ->

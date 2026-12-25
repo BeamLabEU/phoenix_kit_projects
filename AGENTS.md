@@ -1735,15 +1735,18 @@ status goes through `Projects` / `Outline`, never past them.
   by default, not in "Full", and acts on everything below a project that turns
   it on: ask `Order.enabled_map/1`, never `Features.on?/2` of the one project.
   Where it acts, a dependency or a move that would close a circle through a
-  parent is refused (`:dependency_cycle`); a circle that was there before, or
-  comes with a template, stays.
+  parent is refused (`:dependency_cycle`); one nested in the typed list is
+  not, and a circle that was there before, or comes with a template, stays.
 - **The turn** (`turn_passing`, `Handoffs`) passes when the last thing a step
   waits on is gone, by a Done or otherwise: a dependency taken off, a step
-  before it deleted, held or moved away. It is judged once per write, so
-  several changes that belong together go in one `Handoffs.batch/1`. It passes
-  in a started project only; the start opens the first steps
-  (`release_first/1`) and tells nobody of them. The people inside a block hear
-  that it is on hold and that it goes on.
+  before it deleted, held or moved away, a block taken out of the project. A
+  new write of that kind reads `Handoffs.held_up/1` before and calls
+  `let_go/2` after. It is judged once per write, so several changes that
+  belong together go in one `Handoffs.batch/1`. By itself it passes in a
+  started project only; the start opens the first steps (`release_first/1`)
+  and tells nobody of them. The people inside a block hear that it is on hold
+  and that it goes on, without the name of a task in a project they may not
+  open.
 - **A step that may not be needed** (`optional`, set on the task's form where
   the strict order acts). "Not needed" closes it: `status` is `done` and
   `skipped` is set, so what waits on it goes on. The order is asked, the

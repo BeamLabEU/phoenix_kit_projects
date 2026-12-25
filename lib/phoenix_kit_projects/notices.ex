@@ -588,6 +588,21 @@ defmodule PhoenixKitProjects.Notices do
     gettext("“%{task}”: “%{condition}” is met", task: c.task, condition: titles)
   end
 
+  # Without `"after"`: what was done lies in a project the reader may not open.
+  defp text("projects.assignment_ready", %{meta: %{"resume" => true, "more" => n} = meta} = c)
+       when is_integer(n) and n > 0 and not is_map_key(meta, "after") do
+    ngettext(
+      "Go on with “%{task}” and 1 more task",
+      "Go on with “%{task}” and %{count} more tasks",
+      n,
+      task: c.task
+    )
+  end
+
+  defp text("projects.assignment_ready", %{meta: %{"resume" => true} = meta} = c)
+       when not is_map_key(meta, "after"),
+       do: gettext("Go on with “%{task}”", task: c.task)
+
   defp text("projects.assignment_ready", %{meta: %{"resume" => true, "more" => n}} = c)
        when is_integer(n) and n > 0 do
     ngettext(
@@ -636,6 +651,25 @@ defmodule PhoenixKitProjects.Notices do
 
   defp text("projects.assignment_ready", c),
     do: gettext("“%{task}” can be started", task: c.task)
+
+  defp text("projects.assignment_on_hold", %{meta: %{"more" => n} = meta} = c)
+       when is_integer(n) and n > 0 and not is_map_key(meta, "after") do
+    ngettext(
+      "On hold: “%{task}” and 1 more task — %{actor} reopened work before them",
+      "On hold: “%{task}” and %{count} more tasks — %{actor} reopened work before them",
+      n,
+      task: c.task,
+      actor: c.actor
+    )
+  end
+
+  defp text("projects.assignment_on_hold", %{meta: meta} = c)
+       when not is_map_key(meta, "after") do
+    gettext("On hold: “%{task}” — %{actor} reopened work before it",
+      task: c.task,
+      actor: c.actor
+    )
+  end
 
   defp text("projects.assignment_on_hold", %{meta: %{"more" => n}} = c)
        when is_integer(n) and n > 0 do

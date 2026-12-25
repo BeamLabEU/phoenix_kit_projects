@@ -4820,6 +4820,8 @@ defmodule PhoenixKitProjects.Projects do
   @spec detach_subproject(Assignment.t()) :: {:ok, Assignment.t()} | {:error, term()}
   def detach_subproject(%Assignment{child_project_uuid: child_uuid} = link)
       when is_binary(child_uuid) do
+    held = PhoenixKitProjects.Handoffs.held_up(link.project_uuid)
+
     with {:ok, deleted} <- repo().delete(link) do
       ProjectsPubSub.broadcast_assignment(:assignment_deleted, %{
         uuid: deleted.uuid,
@@ -4827,6 +4829,7 @@ defmodule PhoenixKitProjects.Projects do
       })
 
       recompute_project_completion(deleted.project_uuid)
+      PhoenixKitProjects.Handoffs.let_go(deleted.project_uuid, held)
 
       # The child is standalone again — nudge any project list to refresh.
       case get_project(child_uuid) do
@@ -4870,6 +4873,16 @@ defmodule PhoenixKitProjects.Projects do
           {:ok, %{project: Project.t(), from: Project.t() | nil, to: Project.t() | nil}}
           | {:error, atom() | Ecto.Changeset.t()}
   def move_project(project_uuid, target) when is_binary(project_uuid) do
+    was_in =
+      repo().one(
+        from(a in Assignment,
+          where: a.child_project_uuid == ^project_uuid,
+          select: a.project_uuid
+        )
+      )
+
+    held = PhoenixKitProjects.Handoffs.held_up(was_in)
+
     repo().transaction(fn ->
       repo().query!("SELECT pg_advisory_xact_lock($1)", [@subproject_link_lock])
 
@@ -4887,6 +4900,8 @@ defmodule PhoenixKitProjects.Projects do
     |> case do
       {:ok, %{old_link: old_link, new_link: new_link} = result} ->
         after_move(result.project, old_link, new_link)
+        # What waited on it there.
+        if was_in, do: PhoenixKitProjects.Handoffs.let_go(was_in, held)
         {:ok, Map.drop(result, [:old_link, :new_link])}
 
       {:error, reason} ->

@@ -7985,6 +7985,11 @@ msgstr "Todo lo que hay debajo está hecho:"
 msgid "Friday"
 msgstr "viernes"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}”"
+msgstr "Continúa con “%{task}”"
+
 #: lib/phoenix_kit_projects/notices.ex:549
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” — “%{after}” is done again"
@@ -8012,6 +8017,11 @@ msgstr "Aquí aún no ha pasado nada."
 #, elixir-autogen, elixir-format
 msgid "Older lines are not shown: this project's history is very long."
 msgstr "No se muestran las líneas más antiguas: el historial de este proyecto es muy largo."
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” — %{actor} reopened work before it"
+msgstr "En espera: “%{task}” — %{actor} reabrió un trabajo anterior"
 
 #: lib/phoenix_kit_projects/notices.ex:599
 #, elixir-autogen, elixir-format
@@ -8378,12 +8388,26 @@ msgstr "%{actor} comentó en “%{task}” — el comentario fue eliminado"
 msgid "%{weekday}, %{date}"
 msgstr "%{weekday}, %{date}"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}” and 1 more task"
+msgid_plural "Go on with “%{task}” and %{count} more tasks"
+msgstr[0] "Continúa con “%{task}” y 1 tarea más"
+msgstr[1] "Continúa con “%{task}” y %{count} tareas más"
+
 #: lib/phoenix_kit_projects/notices.ex:539
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” and 1 more task — “%{after}” is done again"
 msgid_plural "Go on with “%{task}” and %{count} more tasks — “%{after}” is done again"
 msgstr[0] "Continúa con “%{task}” y 1 tarea más — “%{after}” vuelve a estar hecha"
 msgstr[1] "Continúa con “%{task}” y %{count} tareas más — “%{after}” vuelve a estar hecha"
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” and 1 more task — %{actor} reopened work before them"
+msgid_plural "On hold: “%{task}” and %{count} more tasks — %{actor} reopened work before them"
+msgstr[0] "En espera: “%{task}” y 1 tarea más — %{actor} reabrió un trabajo anterior"
+msgstr[1] "En espera: “%{task}” y %{count} tareas más — %{actor} reabrió un trabajo anterior"
 
 #: lib/phoenix_kit_projects/notices.ex:588
 #, elixir-autogen, elixir-format
@@ -11763,8 +11787,8 @@ msgstr "Los asignados pueden abrir y trabajar en sus tareas"
 
 #: lib/phoenix_kit_projects.ex
 #, elixir-autogen, elixir-format
-msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments, files, hours and history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
-msgstr "Quien tiene una tarea aquí lee todo lo que lee un observador, en este proyecto y en los que están por debajo: todas las tareas, los comentarios, los archivos, las horas y el historial. Solo puede trabajar en sus propias tareas. El acceso se mantiene cuando la tarea está hecha. Termina cuando se le quita de la tarea, cuando se desactiva su cuenta o su ficha de personal, o cuando se desactiva esta función."
+msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments and files, the hours with their report and AI cost, and the history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
+msgstr "Quien tiene una tarea aquí lee todo lo que lee un observador, en este proyecto y en los que están por debajo: todas las tareas, los comentarios y los archivos, las horas con su informe y el coste de IA, y el historial. Solo puede trabajar en sus propias tareas. El acceso se mantiene cuando la tarea está hecha. Termina cuando se le quita de la tarea, cuando se desactiva su cuenta o su ficha de personal, o cuando se desactiva esta función."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

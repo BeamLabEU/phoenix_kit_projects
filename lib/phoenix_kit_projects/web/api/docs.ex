@@ -1430,7 +1430,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     {409, "subproject",
      "A sub-project's row, or a sub-project under the task, is not changed this way; work in the sub-project itself."},
     {409, "cycle",
-     "The move would put a task under itself or one of its own subtasks, or — in a project that keeps a strict order — under a task that waits, step by step, for the one moved. Move it elsewhere, or tell a person which tasks wait for one another."},
+     "The move would put a task under itself or one of its own subtasks, or — in a project that keeps a strict order — under a task that waits, step by step, for the one moved. Move it elsewhere, or tell a person which tasks wait for one another. Not stored under the Idempotency-Key: once a dependency is taken off, the same request may pass."},
     {409, "invoiced_entry",
      "The entry is on an invoice and is no longer changed or removed. Ask a person to correct the invoice."},
     {409, "conflict",

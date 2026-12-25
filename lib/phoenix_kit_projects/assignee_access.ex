@@ -18,7 +18,7 @@ defmodule PhoenixKitProjects.AssigneeAccess do
   `PhoenixKitProjects.Authz` (and never for the `:public` context).
 
   `:view` is a viewer's: somebody with one task in the tree reads all its
-  tasks, comments, files, hours and history.
+  tasks, comments, files, history, and the hours with their report and AI cost.
 
   The access does not end with the work: somebody whose task is done keeps
   it, to reopen the task or to hear that it is on hold again. It ends when

@@ -74,7 +74,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLiveTest do
 
     assert has_element?(
              view,
-             "label:has(#site-flag-noted_flag) [data-flag-note='noted_flag']",
+             "#site-flag-note-noted_flag[data-flag-note='noted_flag']",
              "What it also does."
            )
 

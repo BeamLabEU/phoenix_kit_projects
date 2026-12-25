@@ -61,7 +61,7 @@ defmodule PhoenixKitProjects.Web.ProjectModulesLiveTest do
 
     for view <- [modules, form] do
       note = "[data-flag-note=assignee_access]"
-      assert has_element?(view, note, "all tasks, comments, files, hours and history")
+      assert has_element?(view, note, "the hours with their report and AI cost")
       assert has_element?(view, note, "Access stays after the task is done.")
       refute has_element?(view, "[data-flag-note=assignees]")
     end

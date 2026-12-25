@@ -7985,6 +7985,11 @@ msgstr "Tutto ciò che sta sotto è completato:"
 msgid "Friday"
 msgstr "Venerdì"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}”"
+msgstr "Prosegui con «%{task}»"
+
 #: lib/phoenix_kit_projects/notices.ex:549
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” — “%{after}” is done again"
@@ -8012,6 +8017,11 @@ msgstr "Qui non è ancora successo niente."
 #, elixir-autogen, elixir-format
 msgid "Older lines are not shown: this project's history is very long."
 msgstr "Le righe più vecchie non vengono mostrate: la cronologia di questo progetto è molto lunga."
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” — %{actor} reopened work before it"
+msgstr "In pausa: «%{task}» — %{actor} ha riaperto un lavoro precedente"
 
 #: lib/phoenix_kit_projects/notices.ex:599
 #, elixir-autogen, elixir-format
@@ -8378,12 +8388,26 @@ msgstr "%{actor} ha commentato «%{task}» — il commento è stato eliminato"
 msgid "%{weekday}, %{date}"
 msgstr "%{weekday}, %{date}"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}” and 1 more task"
+msgid_plural "Go on with “%{task}” and %{count} more tasks"
+msgstr[0] "Prosegui con «%{task}» e un'altra attività"
+msgstr[1] "Prosegui con «%{task}» e altre %{count} attività"
+
 #: lib/phoenix_kit_projects/notices.ex:539
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” and 1 more task — “%{after}” is done again"
 msgid_plural "Go on with “%{task}” and %{count} more tasks — “%{after}” is done again"
 msgstr[0] "Prosegui con «%{task}» e un'altra attività — «%{after}» è di nuovo completata"
 msgstr[1] "Prosegui con «%{task}» e altre %{count} attività — «%{after}» è di nuovo completata"
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” and 1 more task — %{actor} reopened work before them"
+msgid_plural "On hold: “%{task}” and %{count} more tasks — %{actor} reopened work before them"
+msgstr[0] "In pausa: «%{task}» e un'altra attività — %{actor} ha riaperto un lavoro precedente"
+msgstr[1] "In pausa: «%{task}» e altre %{count} attività — %{actor} ha riaperto un lavoro precedente"
 
 #: lib/phoenix_kit_projects/notices.ex:588
 #, elixir-autogen, elixir-format
@@ -11763,8 +11787,8 @@ msgstr "Gli assegnatari possono aprire e svolgere le proprie attività"
 
 #: lib/phoenix_kit_projects.ex
 #, elixir-autogen, elixir-format
-msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments, files, hours and history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
-msgstr "Chi ha un’attività qui legge tutto ciò che legge un osservatore, in questo progetto e in quelli sottostanti: tutte le attività, i commenti, i file, le ore e la cronologia. Può lavorare solo alle proprie attività. L’accesso resta anche quando l’attività è completata. Termina quando la persona viene tolta dall’attività, quando il suo account o la sua scheda del personale viene disattivata, o quando questa funzione viene disattivata."
+msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments and files, the hours with their report and AI cost, and the history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
+msgstr "Chi ha un’attività qui legge tutto ciò che legge un osservatore, in questo progetto e in quelli sottostanti: tutte le attività, i commenti e i file, le ore con il rapporto e il costo dell’IA, e la cronologia. Può lavorare solo alle proprie attività. L’accesso resta anche quando l’attività è completata. Termina quando la persona viene tolta dall’attività, quando il suo account o la sua scheda del personale viene disattivata, o quando questa funzione viene disattivata."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex
 #, elixir-autogen, elixir-format

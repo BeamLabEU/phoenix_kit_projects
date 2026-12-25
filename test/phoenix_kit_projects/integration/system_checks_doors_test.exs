@@ -286,6 +286,19 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDoorsTest do
       assert %{checked_by_system: true, system_hint: nil} = reload(check_of(a))
     end
 
+    test "a question that hangs ends though the page that asked is gone", ctx do
+      _ = task!(ctx.project, [item("start")])
+      FakeCheckProvider.set_fun(fn _q -> Process.sleep(:infinity) end)
+
+      page = spawn(fn -> SystemChecks.refresh([ctx.project.uuid], max_age: 0) end)
+      assert_receive {:asked, _}
+      [host] = Task.Supervisor.children(PhoenixKitProjects.AskSupervisor)
+      ref = Process.monitor(host)
+      Process.exit(page, :kill)
+
+      assert_receive {:DOWN, ^ref, :process, ^host, :killed}, 6_000
+    end
+
     test "the slider to 100 asks like Done: the dialog opens on a fresh yes", ctx do
       a = task!(ctx.project, [item("finish")])
       {:ok, view, _} = show(ctx)

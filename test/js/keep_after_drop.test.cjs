@@ -1244,6 +1244,18 @@ test("Save waited and all that is left is in the form already: told all the same
   assert.equal(view.d.note.unsaved.hidden, false);
 });
 
+test("a form without the note (a comment's): a press goes out at once, nobody could be told that it did not", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => v.add("repeat", "none"));
+  view.form.querySelector = () => null;
+  view.form.requestSubmit = () => assert.fail("sent twice");
+  assert.equal(save(b, view, null), true);
+  view.add("every", "1");
+  view.add("unit", "week");
+  b.tick();
+});
+
 test("no Save was pressed: the note does not speak of one", () => {
   const b = browser();
   const root = page();

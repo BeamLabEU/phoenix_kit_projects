@@ -845,26 +845,30 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
           {gettext("What every project has unless it sets its own on its Modules & Features page.")}
         </p>
         <div class="flex flex-col gap-1">
-          <label
-            :for={flag <- @site_flags}
-            class="flex cursor-pointer items-center gap-3 py-1"
-          >
-            <input
-              type="checkbox"
-              id={"site-flag-#{flag.key}"}
-              class="toggle toggle-primary toggle-sm shrink-0"
-              checked={Map.get(@site_flag_values, flag.key, false)}
-              phx-click="toggle_site_flag"
-              phx-value-key={flag.key}
-              phx-value-enabled={to_string(not Map.get(@site_flag_values, flag.key, false))}
-            />
-            <span class="text-sm">
-              {WebHelpers.translate_catalog(flag.label)}
-              <span :if={flag.note} class="block text-xs opacity-60" data-flag-note={flag.key}>
-                {WebHelpers.translate_catalog(flag.note)}
-              </span>
-            </span>
-          </label>
+          <div :for={flag <- @site_flags} class="py-1">
+            <label class="flex cursor-pointer items-center gap-3">
+              <input
+                type="checkbox"
+                id={"site-flag-#{flag.key}"}
+                class="toggle toggle-primary toggle-sm shrink-0"
+                checked={Map.get(@site_flag_values, flag.key, false)}
+                phx-click="toggle_site_flag"
+                phx-value-key={flag.key}
+                phx-value-enabled={to_string(not Map.get(@site_flag_values, flag.key, false))}
+                aria-describedby={flag.note && "site-flag-note-#{flag.key}"}
+              />
+              <span class="text-sm">{WebHelpers.translate_catalog(flag.label)}</span>
+            </label>
+            <%!-- Outside the label, as on a project's modules page. --%>
+            <p
+              :if={flag.note}
+              id={"site-flag-note-#{flag.key}"}
+              class="ms-11 text-xs opacity-60"
+              data-flag-note={flag.key}
+            >
+              {WebHelpers.translate_catalog(flag.note)}
+            </p>
+          </div>
         </div>
       </.form_section>
 

@@ -12,7 +12,18 @@ defmodule PhoenixKitProjects.Integration.TurnGoesOnTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias Ecto.Adapters.SQL
-  alias PhoenixKitProjects.{Features, Handoffs, Members, Outline, Projects, QueryCounter}
+
+  alias PhoenixKitProjects.{
+    Features,
+    Handoffs,
+    History,
+    Members,
+    Outline,
+    Projects,
+    QueryCounter,
+    TaskConversion
+  }
+
   alias PhoenixKitProjects.Schemas.Assignment
 
   setup context do
@@ -191,6 +202,54 @@ defmodule PhoenixKitProjects.Integration.TurnGoesOnTest do
     end
   end
 
+  describe "a block taken out of the plan" do
+    setup %{project: p, person: person} do
+      {block, link} = subproject!(p, "Block")
+      task!(block, "inside")
+      after_it = p |> waiting!("after it", on(person)) |> after!(link)
+      %{block: block, link: link, after_it: after_it}
+    end
+
+    test "made a project of its own passes the turn", ctx do
+      {:ok, _} = Projects.detach_subproject(ctx.link)
+      assert status(ctx.after_it) == "todo"
+      assert [_] = told(ctx.person)
+    end
+
+    test "moved to the top, or under another project, does too", ctx do
+      other = fixture_project(%{"start_mode" => "immediate"})
+      {:ok, _} = Projects.move_project(ctx.block.uuid, other.uuid)
+      assert status(ctx.after_it) == "todo"
+
+      {second, link} = subproject!(ctx.project, "Second")
+      task!(second, "inside")
+      next = ctx.project |> waiting!("next") |> after!(link)
+      {:ok, _} = Projects.move_project(second.uuid, :top)
+      assert status(next) == "todo"
+    end
+
+    test "that could not go releases nothing", ctx do
+      assert {:error, _} = Projects.move_project(ctx.block.uuid, ctx.project.uuid)
+      assert status(ctx.after_it) == "waiting"
+    end
+
+    test "made a task still holds what waits on it", ctx do
+      {:ok, _} = TaskConversion.to_task(ctx.link)
+      assert status(ctx.after_it) == "waiting"
+    end
+  end
+
+  test "a wait that goes with a task made a sub-project passes the turn", ctx do
+    row = task!(ctx.project, "row")
+    under = task!(ctx.project, "under")
+    {:ok, _} = Outline.move(fresh(under), row.uuid)
+    c = ctx.project |> waiting!("c") |> after!(under)
+
+    {:ok, _} = TaskConversion.to_subproject(fresh(row))
+    assert Projects.list_dependencies(c.uuid) == []
+    assert status(c) == "todo"
+  end
+
   describe "a project that has not started" do
     @describetag started: false
 
@@ -280,10 +339,71 @@ defmodule PhoenixKitProjects.Integration.TurnGoesOnTest do
       %{s: s, w: w, v: v}
     end
 
+    defp fitter_on(row) do
+      [{"person", uuid}] = PhoenixKitProjects.AssigneeSet.keys(fresh(row))
+      Repo.get!(PhoenixKitStaff.Schemas.Person, uuid)
+    end
+
+    test "are not told the name of a task they may not open", %{project: p, person: person} do
+      %{s: s, w: w, v: v} = blocks!(p, person)
+      fitter = fitter_on(v)
+      {:ok, _} = Members.add_member(p, person.user_uuid, role: "member")
+      done!(s)
+      start!(v)
+      start!(w)
+
+      reopen!(s)
+      done!(s)
+
+      # Both hear both times; only the member of the project above hears what
+      # it is about.
+      for {who, row, named?} <- [{person, w, true}, {fitter, v, false}],
+          action <- ~w(projects.assignment_on_hold projects.assignment_ready) do
+        %{row: uuid, meta: meta} = List.last(told(who, action))
+        assert uuid == row.uuid
+        assert Map.has_key?(meta, "after") == named?
+        assert Map.has_key?(meta, "after_uuid") == named?
+        assert meta["notification_text"] =~ "One" == named?
+        refute Map.has_key?(meta, "above")
+      end
+
+      assert List.last(told(fitter, "projects.assignment_on_hold")).meta["notification_text"] =~
+               ~r/^On hold: “v” — .+ reopened work before it · Site/
+
+      assert List.last(told(fitter)).meta["notification_text"] =~ ~r/^Go on with “v” · Site/
+    end
+
+    test "are one line of the history, named to or not", %{project: p, person: person} do
+      %{s: s, w: w} = blocks!(p, person)
+      mate = person!(user!("mate"))
+      keys = on(person) ++ on(mate)
+      {:ok, _} = Projects.update_assignment_form(fresh(w), %{"assignees" => keys})
+      {:ok, _} = Members.add_member(p, person.user_uuid, role: "member")
+      done!(s)
+      start!(w)
+      reopen!(s)
+
+      assert [_] = told(person, "projects.assignment_on_hold")
+      assert [_] = told(mate, "projects.assignment_on_hold")
+
+      lines =
+        w.project_uuid
+        |> Projects.get_project()
+        |> History.list()
+        |> Map.fetch!(:entries)
+        |> Enum.filter(&(&1[:action] == "projects.assignment_on_hold"))
+
+      assert [%{told: told}] = lines
+      assert length(told) == 2
+    end
+
     test "hear that it is on hold, and that it can go on", %{project: p, person: person} do
       %{s: s, w: w, v: v} = blocks!(p, person)
-      [{"person", fitter}] = PhoenixKitProjects.AssigneeSet.keys(fresh(v))
-      fitter = Repo.get!(PhoenixKitStaff.Schemas.Person, fitter)
+      fitter = fitter_on(v)
+
+      for who <- [person, fitter],
+          do: {:ok, _} = Members.add_member(p, who.user_uuid, role: "member")
+
       done!(s)
       start!(v)
       start!(w)

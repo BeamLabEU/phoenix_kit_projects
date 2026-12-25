@@ -40,6 +40,8 @@ defmodule PhoenixKitProjects.Gate do
       first.
   """
 
+  require Logger
+
   alias PhoenixKitProjects.{Checks, Order, Outline}
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
 
@@ -292,6 +294,11 @@ defmodule PhoenixKitProjects.Gate do
     )
     |> repo().all()
     |> MapSet.new()
+  rescue
+    # Only a word of the caption: the refusal is said without it.
+    error ->
+      Logger.warning("[Projects.Gate] empty blocks unknown: #{inspect(error.__struct__)}")
+      MapSet.new()
   end
 
   # ── One row ─────────────────────────────────────────────────────────

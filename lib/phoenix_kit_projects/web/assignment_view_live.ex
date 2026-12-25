@@ -510,8 +510,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   # The next step, run by the page under the drawer. Its dialogs take over,
   # so the view steps aside — except for Start, which has no dialog: the
-  # view stays and shows the new status, or, when the rules say no, the
-  # reason (`start_refusal/2`). Only where a page runs it: anywhere else the
+  # view stays and shows the new status, or, when the rules say no to a step,
+  # the reason (`held_refusal/2`). Only where a page runs it: anywhere else the
   # button is a link and this event is never sent.
   def handle_event(
         "step",

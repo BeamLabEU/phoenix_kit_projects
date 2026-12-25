@@ -1004,8 +1004,13 @@ defmodule PhoenixKitProjects.Handoffs do
         _ -> []
       end
 
-    own ++ for(step <- under_way_inside(row, &clear?(&1.uuid, &2, 0)), do: {step, resumed})
+    inside = under_way_inside(row, &clear?(&1.uuid, &2, 0))
+    own ++ Enum.map(inside, &{&1, from_above(resumed, row)})
   end
+
+  # What a step inside the block `row` waits on lies in the project above. Its
+  # name goes only to those who may open that one (`named_for/2`).
+  defp from_above(meta, row), do: Map.put(meta, "above", row.project_uuid)
 
   # `told` as `[{row, notices}]`: the notices of the rows as the list has them.
   defp in_list_order(told) do
@@ -1076,10 +1081,10 @@ defmodule PhoenixKitProjects.Handoffs do
         to != "done",
         row <- waiting_on(uuid, shape) do
       meta = %{"after" => label(shape, uuid), "after_uuid" => uuid}
-      own = if row.status == "in_progress", do: [row], else: []
+      own = if row.status == "in_progress", do: [{row, meta}], else: []
       inside = under_way_inside(row, fn _step, _shape -> true end)
 
-      {row, Enum.map(own ++ inside, &{&1, meta})}
+      {row, own ++ Enum.map(inside, &{&1, from_above(meta, row)})}
     end
     |> in_list_order()
   end
@@ -1105,10 +1110,26 @@ defmodule PhoenixKitProjects.Handoffs do
     |> Enum.each(fn {{user_uuid, _resume?}, mine} ->
       with [{first, meta} | rest] <- within_reach(mine, user_uuid),
            %Assignment{} = a <- Projects.get_assignment(first.uuid) do
+        meta = named_for(meta, user_uuid)
         meta = if rest == [], do: meta, else: Map.put(meta, "more", length(rest))
         Notices.notify(action, a, actor_uuid: actor, recipients: [user_uuid], metadata: meta)
       end
     end)
+  end
+
+  # Without the name of a task above the block for somebody who works in the
+  # block alone: its title is not theirs to read (as in a refusal,
+  # `Projects.mask_refusals/2`).
+  defp named_for(meta, user_uuid) do
+    case Map.pop(meta, "above") do
+      {nil, meta} ->
+        meta
+
+      {above, meta} ->
+        if Notices.reaches?(user_uuid, above),
+          do: meta,
+          else: Map.drop(meta, ["after", "after_uuid"])
+    end
   end
 
   # The notice names one row for all of them. Where they lie in several
