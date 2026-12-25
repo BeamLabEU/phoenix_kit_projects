@@ -83,14 +83,116 @@ defmodule PhoenixKitProjects.Labels do
   @doc "Deletes a label (join rows cascade)."
   @spec delete(Label.t(), keyword()) :: :ok | {:error, term()}
   def delete(%Label{} = label, opts \\ []) do
-    case RepoHelper.repo().delete(label) do
+    # `stale_error_field`: a label somebody else just deleted is gone, which
+    # is what was asked — not a raise into the page.
+    case RepoHelper.repo().delete(label, stale_error_field: :uuid) do
       {:ok, deleted} ->
         {:ok, _} = tap_label({:ok, deleted}, "projects.label_deleted", label.project_uuid, opts)
+        :ok
+
+      {:error, %Ecto.Changeset{errors: [uuid: {_, [stale: true]}]}} ->
         :ok
 
       {:error, _} = error ->
         error
     end
+  end
+
+  @doc """
+  Brings the labels of rows that moved to another project along: each label
+  the rows wear from a project they left becomes the destination's label of
+  the same name (case folded; created with the same colour when there is
+  none), and the rows wear that one instead.
+
+  Left alone, the rows kept showing labels the destination cannot manage,
+  and the next label save on a row dropped them without a word
+  (`set_assignment_labels/2` keeps only the row's own project's labels).
+
+  For a caller's transaction: it raises rather than answer an error.
+  """
+  @spec rehome_assignment_labels!([binary()], binary()) :: :ok
+  def rehome_assignment_labels!([], _project_uuid), do: :ok
+
+  def rehome_assignment_labels!(assignment_uuids, project_uuid)
+      when is_list(assignment_uuids) and is_binary(project_uuid) do
+    repo = RepoHelper.repo()
+
+    worn =
+      repo.all(
+        from(j in @join_table,
+          join: l in Label,
+          on: l.uuid == j.label_uuid,
+          where:
+            j.assignment_uuid in type(^assignment_uuids, {:array, Ecto.UUID}) and
+              l.project_uuid != ^project_uuid,
+          select: {type(j.assignment_uuid, Ecto.UUID), l}
+        )
+        |> with_prefix()
+      )
+
+    if worn != [] do
+      foreign = worn |> Enum.map(&elem(&1, 1)) |> Enum.uniq_by(& &1.uuid)
+      here = rehomed_labels!(foreign, project_uuid)
+
+      repo.delete_all(
+        from(j in @join_table,
+          where:
+            j.assignment_uuid in type(^assignment_uuids, {:array, Ecto.UUID}) and
+              j.label_uuid in type(^Enum.map(foreign, & &1.uuid), {:array, Ecto.UUID})
+        )
+        |> with_prefix()
+      )
+
+      rows =
+        worn
+        |> Enum.map(fn {assignment_uuid, label} ->
+          %{
+            assignment_uuid: Ecto.UUID.dump!(assignment_uuid),
+            label_uuid: Ecto.UUID.dump!(Map.fetch!(here, label.uuid))
+          }
+        end)
+        |> Enum.uniq()
+
+      repo.insert_all(@join_table, rows, prefix: @prefix, on_conflict: :nothing)
+    end
+
+    :ok
+  end
+
+  # `%{label uuid in the project left => label uuid in this one}`.
+  defp rehomed_labels!(foreign, project_uuid) do
+    by_name = Map.new(list_all!(project_uuid), &{String.downcase(&1.name), &1.uuid})
+
+    {map, _by_name} =
+      Enum.reduce(foreign, {%{}, by_name}, fn label, {map, by_name} ->
+        key = String.downcase(label.name)
+
+        case Map.get(by_name, key) do
+          nil ->
+            created =
+              %Label{}
+              |> Label.changeset(%{
+                project_uuid: project_uuid,
+                name: label.name,
+                color: label.color,
+                position: label.position
+              })
+              |> RepoHelper.repo().insert!()
+
+            {Map.put(map, label.uuid, created.uuid), Map.put(by_name, key, created.uuid)}
+
+          uuid ->
+            {Map.put(map, label.uuid, uuid), by_name}
+        end
+      end)
+
+    map
+  end
+
+  # `list_for_project/1` answers `[]` when the read fails; inside a
+  # transaction that would read as "no labels here" and create doubles.
+  defp list_all!(project_uuid) do
+    RepoHelper.repo().all(from(l in Label, where: l.project_uuid == ^project_uuid))
   end
 
   @doc """

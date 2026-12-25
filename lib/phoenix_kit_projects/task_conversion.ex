@@ -356,6 +356,10 @@ defmodule PhoenixKitProjects.TaskConversion do
     from(w in WorkEntry, where: w.assignment_uuid in ^uuids)
     |> repo().update_all(set: [project_uuid: project_uuid])
 
+    # A label belongs to one project: the rows take theirs along as the
+    # destination's labels of the same names (`Labels.rehome_assignment_labels!/2`).
+    PhoenixKitProjects.Labels.rehome_assignment_labels!(uuids, project_uuid)
+
     # A dependency lives in one project (`add_dependency/3` refuses a pair
     # from two). An edge between a row that moved and one that stayed would
     # now cross projects — a task waiting on a row it can no longer see — so
