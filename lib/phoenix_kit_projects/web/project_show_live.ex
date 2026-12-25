@@ -500,7 +500,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               invoice_ready?: false
             )
             |> WebHelpers.attach_open_embed_hook()
-            |> ViewGuard.attach()
+            |> ViewGuard.attach(&WebHelpers.refuse_view/1)
 
           {:ok,
            socket
@@ -851,7 +851,17 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         %{assigns: %{refused?: true, project: %Project{uuid: uuid}}} = socket
       )
       when is_binary(uuid) and
-             event in [:project_members_changed, :project_grants_changed, :project_updated] do
+             event in [
+               :project_members_changed,
+               :project_grants_changed,
+               :project_updated,
+               :project_features_changed,
+               :project_modules_changed,
+               :assignment_created,
+               :assignment_updated
+             ] do
+    drain_list_changes()
+
     case Projects.get_project_with_assignee(uuid) do
       nil -> {:noreply, socket}
       project -> socket |> assign(project: project) |> reload(&reopen/1)
@@ -1039,8 +1049,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       %{event: :written, outcome: outcome} ->
         shown? = shows_row?(socket, uuid) or rows_below(socket, [uuid]) != []
         drain_list_changes()
-        socket = load_assignments(socket)
-        {:noreply, if(shown?, do: held_outcome(socket, uuid, outcome), else: socket)}
+
+        reload(socket, fn socket ->
+          socket = load_assignments(socket)
+          if shown?, do: held_outcome(socket, uuid, outcome), else: socket
+        end)
 
       _ ->
         {:noreply, load_quick_done(socket)}

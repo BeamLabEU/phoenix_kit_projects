@@ -297,15 +297,89 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       assert_unanswered(view, "toggle_desc", %{})
     end
 
-    # Here the access guard halts events too; this holds with either.
     test "takes no further event: the project page", %{conn: conn} = ctx do
       {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
 
       refute unanswered?(view, "side_panel_wide", %{"wide" => true})
       unassign_and_tell(view, ctx)
-      assert :sys.get_state(view.pid).socket.assigns.flash["error"] == "Project not found."
+
+      assert :sys.get_state(view.pid).socket.assigns.flash["error"] ==
+               "You no longer have access to this project."
 
       assert_unanswered(view, "side_panel_wide", %{"wide" => false})
+    end
+
+    test "holds no component and no task: the task view", %{conn: conn} = ctx do
+      PhoenixKitProjects.DataCase.with_comments_module()
+
+      {:ok, view, _} =
+        embed(conn, ctx, W.AssignmentViewLive, %{
+          "project_id" => ctx.block.uuid,
+          "id" => ctx.mine.uuid
+        })
+
+      assert components(view) != %{}
+      assert render(view) =~ "task-view-#{ctx.mine.uuid}"
+
+      unassign_and_tell(view, ctx)
+
+      assert components(view) == %{}
+      refute render(view) =~ "task-view-#{ctx.mine.uuid}"
+    end
+
+    test "holds no component and no task: the project page", %{conn: conn} = ctx do
+      PhoenixKitProjects.DataCase.with_comments_module()
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
+      assert render(view) =~ "Others "
+
+      unassign_and_tell(view, ctx)
+
+      refute render(view) =~ "Others "
+      assert components(view) == %{}
+    end
+
+    # Leaving a team is announced to no page: the click is what finds out.
+    test "at a click, says why and closes once", %{conn: conn} do
+      for {lv, event, params, text} <- [
+            {W.ProjectShowLive, "side_panel_wide", %{"wide" => true},
+             "You no longer have access to this project."},
+            {W.AssignmentViewLive, "toggle_desc", %{}, "Task not found."}
+          ] do
+        ctx = tree!(:team)
+        topic = "gates-click-#{uniq()}"
+
+        session =
+          if lv == W.ProjectShowLive,
+            do: %{"id" => ctx.block.uuid},
+            else: %{"project_id" => ctx.block.uuid, "id" => ctx.mine.uuid}
+
+        {:ok, view, _} = embed(conn, ctx, lv, Map.put(session, "pubsub_topic", topic))
+        PhoenixKitProjects.PubSub.subscribe(topic)
+        Repo.delete_all(PhoenixKitStaff.Schemas.TeamMembership)
+
+        assert_unanswered_but_refused(view, event, params)
+        assert render(view) =~ text
+        assert components(view) == %{}
+        assert_receive {:projects, :closed, _}
+
+        tell(view, ctx.block)
+        render_click(view, event, params)
+        refute_received {:projects, :closed, _}
+      end
+    end
+
+    # The step comes as a message from the window over the page.
+    test "takes no step the window asks for either", %{conn: conn} do
+      ctx = tree!(:team)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
+      Repo.delete_all(PhoenixKitStaff.Schemas.TeamMembership)
+
+      send(
+        view.pid,
+        {:projects, :intent, %{event: "ask_ready", uuid: ctx.mine.uuid, user_uuid: ctx.user.uuid}}
+      )
+
+      assert render(view) =~ "You no longer have access to this project."
     end
 
     test "takes no further event: the calendar", %{conn: conn} = ctx do
@@ -467,6 +541,45 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
       assert reads.(40) == reads.(1)
     end
+
+    # Where the flag acts, a guard asks before every click; what a message
+    # makes the page read again, the page asks for itself.
+    test "in a flagged project a burst is one question, and no question is asked for nothing",
+         %{conn: conn} = ctx do
+      for {lv, session} <- [
+            {W.ProjectShowLive, %{"id" => ctx.block.uuid}},
+            {W.AssignmentViewLive, %{"project_id" => ctx.block.uuid, "id" => ctx.mine.uuid}}
+          ] do
+        {:ok, view, _} = embed(conn, ctx, lv, session)
+        render(view)
+
+        one = message_reads(view, List.duplicate(:assignment_updated, 1), ctx)
+        assert one > 0
+
+        assert message_reads(view, List.duplicate(:assignment_updated, 40), ctx) == one,
+               inspect(lv)
+
+        assert message_reads(view, [:assignment_status_changed], ctx) == 0, inspect(lv)
+      end
+    end
+  end
+
+  # What the page reads for these messages, all waiting before it takes one.
+  defp message_reads(view, events, ctx) do
+    :sys.suspend(view.pid)
+
+    for event <- events do
+      payload = %{uuid: ctx.nobody.uuid, project_uuid: ctx.block.uuid}
+      send(view.pid, {:projects, event, payload})
+    end
+
+    {_, count} =
+      QueryCounter.count(fn ->
+        :sys.resume(view.pid)
+        render(view)
+      end)
+
+    count
   end
 
   # A refusal after opening lasts only while the right is missing; one at
@@ -478,11 +591,50 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       unassign_and_tell(view, ctx)
       assert_unanswered(view, "side_panel_wide", %{"wide" => true})
 
+      # Nobody tells it more than that.
       mine = Projects.get_assignment(ctx.mine.uuid)
       {:ok, _} = Projects.update_assignment_form(mine, %{"assignees" => [ctx.key]})
-      tell(view, ctx.block)
 
+      assert render(view) =~ "Others "
       refute unanswered?(view, "side_panel_wide", %{"wide" => true})
+    end
+
+    test "the task view: the task moved away and back", %{conn: conn} = ctx do
+      {:ok, view, _} =
+        embed(conn, ctx, W.AssignmentViewLive, %{
+          "project_id" => ctx.block.uuid,
+          "id" => ctx.mine.uuid
+        })
+
+      unassign_and_tell(view, ctx)
+      mine = Projects.get_assignment(ctx.mine.uuid)
+      {:ok, _} = Projects.update_assignment_form(mine, %{"assignees" => [ctx.key]})
+
+      assert render(view) =~ "task-view-#{ctx.mine.uuid}"
+      refute unanswered?(view, "toggle_desc", %{})
+    end
+
+    test "both: the flag switched off and on", %{conn: conn} do
+      for lv <- [W.ProjectShowLive, W.AssignmentViewLive] do
+        ctx = tree!(:person)
+        row = task!(ctx.route, "Mine above #{uniq()}", [ctx.key])
+        session = %{"id" => ctx.route.uuid}
+
+        session =
+          if lv == W.ProjectShowLive,
+            do: session,
+            else: %{"project_id" => ctx.route.uuid, "id" => row.uuid}
+
+        {:ok, view, _} = embed(conn, ctx, lv, session)
+        assert render(view) =~ "Mine above"
+
+        route = flag!(ctx.route, false)
+        refute render(view) =~ "Mine above"
+
+        flag!(route)
+        assert render(view) =~ "Mine above"
+        refute :sys.get_state(view.pid).socket.assigns.flash["error"]
+      end
     end
 
     test "the calendar: a member removed and added back", %{conn: conn} = ctx do
@@ -595,6 +747,11 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
   end
 
   defp components(view), do: elem(:sys.get_state(view.pid).components, 0)
+
+  defp assert_unanswered_but_refused(view, event, params) do
+    render_click(view, event, params)
+    assert :sys.get_state(view.pid).socket.assigns[:refused?], "answered #{event}"
+  end
 
   defp tell(view, project) do
     send(view.pid, {:projects, :project_updated, %{uuid: project.uuid}})

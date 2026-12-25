@@ -126,7 +126,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       |> assign(subscribed: true, project: project, assignment: assignment, not_found?: false)
       # Kept through a refusal, so that the next change asks again.
       |> assign(ids: {project.uuid, assignment.uuid})
-      |> then(&if(first?, do: ViewGuard.attach(&1), else: &1))
+      |> then(fn s -> if first?, do: ViewGuard.attach(s, &not_found/1), else: s end)
       |> assign_view(scope)
       |> assign_title(project, assignment, scope)
       |> ask_system_checks()
@@ -713,11 +713,27 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   # ── Live updates ────────────────────────────────────────────────────
 
+  # What the window reads itself again for, beside a deleted task.
+  @reload_events [
+    :assignment_created,
+    :assignment_updated,
+    :assignment_reordered,
+    :dependency_added,
+    :dependency_removed,
+    :project_updated,
+    :project_features_changed,
+    :project_modules_changed,
+    :project_labels_changed,
+    :work_logged,
+    :project_members_changed,
+    :project_grants_changed
+  ]
+
   @impl true
   def handle_info({:projects, :assignment_deleted, %{uuid: uuid}}, socket) do
     if match?(%Assignment{uuid: ^uuid}, socket.assigns[:assignment]),
       do: {:noreply, WebHelpers.close_deleted(socket, :assignment, uuid, project_path(socket))},
-      else: {:noreply, reload(socket)}
+      else: handle_info({:projects, :assignment_reordered, %{}}, socket)
   end
 
   # Announced beside `:assignment_updated` (and, for the rows a completion
@@ -733,20 +749,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       else: {:noreply, socket}
   end
 
-  def handle_info({:projects, event, _payload}, socket)
-      when event in [
-             :assignment_created,
-             :assignment_updated,
-             :assignment_deleted,
-             :assignment_reordered,
-             :dependency_added,
-             :dependency_removed,
-             :project_updated,
-             :project_labels_changed,
-             :work_logged,
-             :project_members_changed,
-             :project_grants_changed
-           ] do
+  def handle_info({:projects, event, _payload}, socket) when event in @reload_events do
+    drain_changes(socket.assigns[:assignment])
     {:noreply, reload(socket)}
   end
 
@@ -773,17 +777,31 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     {:noreply, socket}
   end
 
+  # One act is several messages: the ones already waiting are this reload's
+  # too, except that the window's own task was deleted. A bounded number, so
+  # that a steady stream does not keep the reload waiting.
+  defp drain_changes(own, left \\ 500)
+  defp drain_changes(_own, 0), do: :ok
+
+  defp drain_changes(own, left) do
+    receive do
+      {:projects, event, _payload} when event in @reload_events ->
+        drain_changes(own, left - 1)
+
+      {:projects, :assignment_deleted, %{uuid: uuid}} when is_nil(own) or uuid != own.uuid ->
+        drain_changes(own, left - 1)
+    after
+      0 -> :ok
+    end
+  end
+
   defp project_path(%{assigns: %{project: %Project{uuid: uuid}}}), do: Paths.project(uuid)
   defp project_path(_socket), do: Paths.projects()
 
   # ── Render ──────────────────────────────────────────────────────────
 
   @impl true
-  def render(%{not_found?: true} = assigns) do
-    ~H"""
-    <div class={@wrapper_class}></div>
-    """
-  end
+  def render(%{not_found?: true} = assigns), do: WebHelpers.refused_frame(assigns)
 
   def render(assigns) do
     assigns = assign(assigns, :lang, L10n.current_content_lang())

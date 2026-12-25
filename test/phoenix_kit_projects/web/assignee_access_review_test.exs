@@ -29,10 +29,10 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
       Projects.update_assignment_form(Projects.get_assignment(row.uuid), %{"assignees" => []})
   end
 
-  defp closed?(lv) do
+  defp closed?(lv, text \\ "You no longer have access to this project.") do
     {path, flash} = assert_redirect(lv)
     assert path =~ "/admin/projects"
-    assert flash["error"] == "Project not found."
+    assert flash["error"] == text
   end
 
   describe "a page already open" do
@@ -44,7 +44,7 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
       unassign(ctx.mine)
 
       closed?(lv)
-      closed?(window)
+      closed?(window, "Task not found.")
     end
 
     test "closes when the flag is switched off", %{conn: conn} do
@@ -66,7 +66,7 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
       render_click(window, "toggle_checks", %{"uuid" => ctx.mine.uuid})
 
       closed?(lv)
-      closed?(window)
+      closed?(window, "Task not found.")
     end
 
     test "stays open while the access holds", %{conn: conn} do

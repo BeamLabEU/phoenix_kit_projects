@@ -930,8 +930,7 @@ defmodule PhoenixKitProjects.Web.Helpers do
 
   A refusal at mount is final. One after the page opened lasts only while
   the right is missing: a page that asks again calls `lift_refusal/1` when
-  the answer is yes. `Web.ViewGuard` does not come through here: its own
-  event hook halts and asks again at every event.
+  the answer is yes.
 
   The seal halts the page's own events only. A component's events and the
   messages it sends the page run past it, so a page whose markup holds
@@ -973,20 +972,21 @@ defmodule PhoenixKitProjects.Web.Helpers do
           (Phoenix.LiveView.Socket.t() -> Phoenix.LiveView.Socket.t())
         ) :: Phoenix.LiveView.Socket.t()
   def while_viewable(socket, project, reload) do
-    cond do
-      template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]) ->
-        socket |> lift_refusal() |> reload.()
+    if template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]),
+      do: socket |> lift_refusal() |> reload.(),
+      else: refuse_view(socket)
+  end
 
-      socket.assigns[:refused?] ->
-        socket
+  @doc "Refuses an open page whose viewer may not view its project any more, once."
+  @spec refuse_view(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def refuse_view(%{assigns: %{refused?: true}} = socket), do: socket
 
-      true ->
-        close_refused(
-          socket,
-          gettext("You no longer have access to this project."),
-          Paths.projects()
-        )
-    end
+  def refuse_view(socket) do
+    close_refused(
+      socket,
+      gettext("You no longer have access to this project."),
+      Paths.projects()
+    )
   end
 
   @doc "What a refused page renders: the reason, and nothing to send events to."
