@@ -10,6 +10,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{Extensions, Members, Projects}
+  alias PhoenixKitProjects.StatusFixtures
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web, as: W
   alias PhoenixKitStaff.Schemas.Person
@@ -139,7 +140,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
   test "no page shows a forged session's record, or a list it may not", %{conn: conn} = ctx do
     open =
       for {lv, session} <- pages(ctx),
-          {:ok, view, html} <- [embed(conn, ctx, lv, session)],
+          {:ok, view, html} = embed(conn, ctx, lv, session),
           found = secrets(html <> render(view)),
           found != [],
           do: {lv, session["live_action"], found}
@@ -190,6 +191,32 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
       assert secrets(html) == []
     end
+  end
+
+  test "a refused project or template form reads no list of its choices", %{conn: conn} = ctx do
+    StatusFixtures.seed_shared_status_entity!()
+
+    held =
+      for {lv, session} <- [
+            {W.ProjectFormLive, %{"live_action" => "new"}},
+            {W.ProjectFormLive, %{"live_action" => "edit", "id" => ctx.other.uuid}},
+            {W.ProjectFormLive, %{"live_action" => "edit"}},
+            {W.TemplateFormLive, %{"live_action" => "new"}},
+            {W.TemplateFormLive, %{"live_action" => "edit", "id" => ctx.template.uuid}}
+          ],
+          {:ok, view, _} = embed(conn, ctx, lv, session),
+          assigns = :sys.get_state(view.pid).socket.assigns,
+          key <- [
+            :participant_people,
+            :team_options,
+            :department_options,
+            :status_entities,
+            :status_preview
+          ],
+          assigns[key] not in [nil, []],
+          do: {lv, session["live_action"], key}
+
+    assert held == []
   end
 
   describe "a refused add-task form" do
@@ -281,8 +308,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     holding =
       for {lv, session, _event, _params} <- refusals(ctx),
           {:ok, view, _} = embed(conn, ctx, lv, session),
-          {components, _ids, _} = :sys.get_state(view.pid).components,
-          components != %{},
+          components(view) != %{},
           do: {lv, session["live_action"]}
 
     assert holding == []
@@ -372,6 +398,8 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
   defp add_viewer!(ctx),
     do: {:ok, _} = Members.add_member(ctx.other, ctx.user.uuid, role: "member")
+
+  defp components(view), do: elem(:sys.get_state(view.pid).components, 0)
 
   defp tell(view, project) do
     send(view.pid, {:projects, :project_updated, %{uuid: project.uuid}})
