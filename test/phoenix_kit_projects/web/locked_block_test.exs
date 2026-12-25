@@ -8,7 +8,7 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
 
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Members, Projects}
+  alias PhoenixKitProjects.{Features, Members, Projects}
 
   setup %{conn: conn} do
     PhoenixKitProjects.Extensions.Registry.refresh()
@@ -75,6 +75,42 @@ defmodule PhoenixKitProjects.Web.LockedBlockTest do
     finish!(ctx.x)
     render_click(lv, "start_task", %{"uuid" => ctx.two_link.uuid})
     assert Projects.get_assignment(ctx.two_link.uuid).status == "in_progress"
+  end
+
+  # The page draws no Done for such a row; the event can still be sent.
+  test "a Done sent for a block that follows its tasks is refused", ctx do
+    lv = page(ctx)
+    status = &Projects.get_assignment(&1.uuid).status
+    words = "Sub-project status follows its tasks"
+
+    # Held, one whose turn it is, and one inside another block.
+    render_click(lv, "toggle_subproject", %{"uuid" => ctx.two_link.uuid})
+
+    for link <- [ctx.two_link, ctx.one_link, ctx.inner_link] do
+      was = status.(link)
+      assert render_click(lv, "complete", %{"uuid" => link.uuid}) =~ words
+      refute has_element?(lv, "#project-next-up-#{ctx.route.uuid}")
+      render_click(lv, "update_progress", %{"uuid" => link.uuid, "progress_pct" => "100"})
+      refute has_element?(lv, "#project-next-up-#{ctx.route.uuid}")
+      assert status.(link) == was
+    end
+
+    # Its own tasks close it as before.
+    finish!(ctx.x)
+    assert status.(ctx.one_link) == "done"
+  end
+
+  test "without the strict order as well; by hand it is closed where it does not follow", ctx do
+    {:ok, route} = Features.set_flags(ctx.route, %{"strict_order" => false})
+    html = render_click(page(ctx), "complete", %{"uuid" => ctx.one_link.uuid})
+    assert html =~ "Sub-project status follows its tasks"
+    assert Projects.get_assignment(ctx.one_link.uuid).status == "todo"
+
+    {:ok, _} = Features.set_flags(route, %{"subproject_auto" => false})
+    lv = page(ctx)
+    html = render_click(lv, "complete", %{"uuid" => ctx.one_link.uuid})
+    refute html =~ "Sub-project status follows its tasks"
+    assert has_element?(lv, "#project-next-up-#{ctx.route.uuid}")
   end
 
   test "a block inside it too", ctx do

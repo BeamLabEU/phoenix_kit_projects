@@ -1835,6 +1835,20 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # it open (a condition not ticked, something it waits on — with the tasks
   # under it, which close with it) is said BEFORE either question is asked.
   defp complete_or_ask(socket, a, params) do
+    if follows_tasks?(a),
+      do:
+        maybe_sync_and_reload(
+          {:error, socket, gettext("Sub-project status follows its tasks") <> "."}
+        ),
+      else: complete_judged(socket, a, params)
+  end
+
+  # The page draws no Done for the row of a sub-project that follows its tasks:
+  # its last task closes it. The event can still be sent.
+  defp follows_tasks?(%Assignment{child_project_uuid: child, project_uuid: project_uuid}),
+    do: is_binary(child) and Features.on?(project_uuid, "subproject_auto")
+
+  defp complete_judged(socket, a, params) do
     # The system's conditions are asked first: the refusal says what is
     # still open now, not what was open when the page was drawn.
     SystemChecks.before_move(a, "done")
