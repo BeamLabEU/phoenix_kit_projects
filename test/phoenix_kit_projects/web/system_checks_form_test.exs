@@ -118,6 +118,10 @@ defmodule PhoenixKitProjects.Web.SystemChecksFormTest do
       {:ok, view, _} = live(admin(ctx), "/en/admin/projects/tasks/#{task.uuid}/edit")
       same_again(view, "d1", "d0")
       refute dirty?(view)
+      # Known by their place in the list: not put back over a newer record.
+      for box <- ["input[name='titles[d0]']", "select[name='mode'][form$='-d1']"],
+          do: assert(has_element?(view, "li[data-pkp-loose] #{box}"))
+
       render_click(view, "check_titles", %{"titles" => %{"d0" => "Other keys"}})
       assert dirty?(view)
     end
@@ -151,6 +155,20 @@ defmodule PhoenixKitProjects.Web.SystemChecksFormTest do
       end
 
       refute has_element?(view, "form[phx-change^='check_']:not([phx-auto-recover='ignore'])")
+    end
+
+    # A page of its own keeps the box in focus as it was typed: the hook reads
+    # here what the server has.
+    test "each box says what the server has, a stored condition is known by its own key", ctx do
+      {:ok, view, _} = edit(admin(ctx), ctx)
+      paid = ctx.paid.uuid
+
+      assert has_element?(view, "fieldset[id^='checks-section-'][phx-hook='PkpCheckBoxes']")
+      assert has_element?(view, "input[name='titles[#{ctx.keys.uuid}]'][data-pkp-value='Keys']")
+      assert has_element?(view, "form[data-pkp-part='mode:#{paid}'][data-pkp-value='system']")
+      assert has_element?(view, "form[data-pkp-part='pick:#{paid}'][data-pkp-value='host.paid']")
+      assert has_element?(view, "input[id^='check-param-'][data-pkp-value='50']")
+      refute has_element?(view, "[data-pkp-loose]")
     end
 
     test "somebody's change of a condition makes the record a newer one, a tick does not", ctx do

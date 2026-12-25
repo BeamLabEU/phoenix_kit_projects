@@ -25,11 +25,13 @@ function browser() {
   // LiveView gave another value.
   b.added = (node) => watching.forEach(([answer, on]) => on.childList && answer([{ type: "childList", target: node, addedNodes: [node] }]));
   b.changed = (target, name) => watching.forEach(([answer, on]) => (on.attributeFilter || []).includes(name) && answer([{ type: "attributes", target, attributeName: name, addedNodes: [] }]));
-  const document = new Proxy({ addEventListener: (type, f) => { if (type === "input" || type === "change" || type === "click") heard.push([type, f]); } }, {
+  const document = new Proxy({ addEventListener: (type, f) => { if (["input", "change", "click", "submit"].includes(type)) heard.push([type, f]); } }, {
     get: (t, k) => (k in t ? t[k] : stub())
   });
   // An input (or change) event as the document hears it.
-  b.fire = (target, as = "input") => heard.forEach(([type, f]) => type === as && f({ type, target }));
+  // `e`: what else the event has.
+  b.fire = (target, as = "input", e = {}) => heard.forEach(([type, f]) => type === as && f(Object.assign({ type, target }, e)));
+  b.document = document;
   const location = { get href() { return b.href; } };
   const window = { document, location, addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
   window.window = window;
@@ -45,6 +47,7 @@ function browser() {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8"), ctx);
   b.tick = () => b.timers.splice(0).forEach((f) => f && f());
   b.hook = window.PhoenixKitProjectsHooks.PkpKeepStack;
+  b.boxes = window.PhoenixKitProjectsHooks.PkpCheckBoxes;
   return b;
 }
 
@@ -66,6 +69,7 @@ function host(b, root, id, frames, typed = []) {
     const attrs = { "data-pkp-version": version, "phx-auto-recover": value === "writes" ? "ignore" : undefined };
     const form = {
       elements: [field, words], attrs, getAttribute: (k) => attrs[k], setAttribute: (k, v) => { attrs[k] = v; },
+      querySelector: (s) => (s === "[data-pkp-kept-note]" ? note : null),
       querySelectorAll: (s) => form.elements.filter((el) => s === `[name="${el.name}"]`)
     };
     form.elements.forEach((el) => { el.form = form; el.fired = 0; el.dispatchEvent = () => { el.fired += 1; b.fire(el); }; });
@@ -870,12 +874,13 @@ function parts(b, view) {
   const events = [];
   return {
     events,
-    add(part, name, value, tagName = "INPUT") {
+    // `loose`: a condition known by its place in the list only.
+    add(part, name, value, tagName = "INPUT", loose = false) {
       const form = {
         elements: [], getAttribute: (k) => (k === "data-pkp-part" ? part : null),
         closest: (s) => (s.startsWith("dialog") ? view.d : null)
       };
-      const el = { name, type: "text", value, form, tagName, getAttribute: () => null, closest: () => null };
+      const el = { name, type: "text", value, form, tagName, getAttribute: () => null, closest: (s) => (loose && s === "[data-pkp-loose]" ? {} : null) };
       el.dispatchEvent = () => { events.push([part, el.value]); b.fire(el); };
       form.elements.push(el);
       forms[part] = form;
@@ -1000,7 +1005,8 @@ test("two conditions, all boxes drawn: the check before its number, each number 
 function keptInput(b, view) {
   const list = editors(b, view);
   let sync = null;
-  view.form.querySelector = (s) => (s.startsWith("[data-editor-id=") ? view.d.querySelector(s) : null);
+  const query = view.form.querySelector;
+  view.form.querySelector = (s) => (s.startsWith("[data-editor-id=") ? view.d.querySelector(s) : query(s));
   const draw = (id, lang, value) => {
     const fresh = list.put(id, lang, value);
     if (!sync) {
@@ -1123,4 +1129,127 @@ test("Add & next while the texts still go back: the rest is dropped, without the
   for (let i = 0; i < 40; i++) b.tick();
   assert.equal(every.value, "1");
   assert.equal(view.d.note.hidden, true);
+});
+
+test("Add & next: the note of the task just added goes with it", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => { v.repeat = v.add("repeat", "none"); });
+  type(b, view.repeat, "week");
+  assert.equal(view.d.note.hidden, false);
+  b.changed(view.form, "data-pkp-entry");
+  assert.equal(view.d.note.hidden, true);
+});
+
+// ── Save pressed while the values go back ─────────────────────────────
+
+// Presses Save; true when the page's own handler heard it.
+function save(b, view, submitter) {
+  let heard = true;
+  const stop = () => { heard = false; };
+  b.fire(view.form, "submit", { submitter, preventDefault() {}, stopPropagation: stop });
+  return heard;
+}
+
+test("Save waits until everything is back, and goes out once, from the button pressed", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => v.add("repeat", "none"));
+  const sent = [];
+  view.form.requestSubmit = (by) => { sent.push(by); assert.equal(save(b, view, by), true); };
+  const button = { form: view.form };
+  assert.equal(save(b, view, button), false);
+  assert.equal(save(b, view, button), false);
+  const every = view.add("every", "1");
+  view.add("unit", "week");
+  b.tick();
+  assert.equal(every.value, "3");
+  assert.deepEqual(sent, [button]);
+  assert.equal(save(b, view, button), true);
+});
+
+test("Save waited and not everything has a place: the note, nothing is saved", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, repeatTyped(b, root), "v1", (v) => v.add("repeat", "none"));
+  view.form.requestSubmit = () => assert.fail("saved without what was typed");
+  save(b, view, null);
+  for (let i = 0; i < 40; i++) b.tick();
+  assert.equal(view.d.note.hidden, false);
+});
+
+// ── A library task's conditions, known by their place only ────────────
+
+function looseTyped(b, root) {
+  const hook = host(b, root, "k", ["t"], [saved("server", "v1")]);
+  type(b, parts(b, drawn(b, hook)).add("titles", "titles[d0]", "first", "INPUT", true), "first mine");
+  return hook;
+}
+
+test("a condition known by its place: over a newer record the note alone, nothing to press", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, looseTyped(b, root), "v2", (v) => { v.first = parts(b, v).add("titles", "titles[d0]", "by another", "INPUT", true); });
+  assert.equal(view.d.note.hidden, false);
+  assert.equal(view.d.button.hidden, true);
+  assert.equal(view.first.value, "by another");
+});
+
+test("the same beside a field with a name: the button brings that one, the note stays for the other", () => {
+  const b = browser();
+  const root = page();
+  const hook = looseTyped(b, root);
+  type(b, hook.dialogs_[0].field, "mine");
+  const view = bringBack(b, root, hook, "v2", (v) => { v.first = parts(b, v).add("titles", "titles[d0]", "by another", "INPUT", true); });
+  assert.equal(view.d.button.hidden, false);
+  view.d.button.onclick();
+  assert.equal(view.d.field.value, "mine");
+  assert.equal(view.first.value, "by another");
+  assert.equal(view.d.note.hidden, false);
+  assert.equal(view.d.button.hidden, true);
+});
+
+test("the same record: a condition known by its place goes back", () => {
+  const b = browser();
+  const root = page();
+  const view = bringBack(b, root, looseTyped(b, root), "v1", (v) => { v.first = parts(b, v).add("titles", "titles[d0]", "first", "INPUT", true); });
+  assert.equal(view.first.value, "first mine");
+  assert.equal(view.d.note.hidden, true);
+});
+
+test("the wait for a condition known by its place ends: a button only if the record is the same", () => {
+  for (const newer of [false, true]) {
+    const b = browser();
+    const root = page();
+    const view = bringBack(b, root, looseTyped(b, root), "v1", (v) => { parts(b, v); });
+    if (newer) view.form.attrs["data-pkp-version"] = "v2";
+    else type(b, view.d.words, "typed on");
+    b.tick();
+    assert.equal(view.d.note.hidden, false);
+    assert.equal(view.d.button.hidden, newer);
+  }
+});
+
+// ── The form as a page of its own ─────────────────────────────────────
+
+test("a condition's box left in focus shows the server's value after the return", () => {
+  const b = browser();
+  const hook = Object.create(b.boxes);
+  const box = (tagName, own, form) => ({
+    tagName, value: "typed",
+    getAttribute: (k) => (k === "data-pkp-value" ? own : null),
+    form: { getAttribute: (k) => ({ "data-pkp-part": "param:1:percent", "data-pkp-value": form })[k] ?? null }
+  });
+  const back = (el, inside = true) => {
+    hook.el = { contains: () => inside };
+    b.document.activeElement = el;
+    hook.reconnected();
+    return el.value;
+  };
+  assert.equal(back(box("INPUT", "50", null)), "50");
+  assert.equal(back(box("INPUT", "", null)), "");
+  // LiveView leaves a focused select's attributes alone: its form has it.
+  assert.equal(back(box("SELECT", null, "manual")), "manual");
+  assert.equal(back(box("INPUT", "50", null), false), "typed");
+  assert.equal(back({ tagName: "INPUT", value: "typed", form: null, getAttribute: () => null }), "typed");
 });

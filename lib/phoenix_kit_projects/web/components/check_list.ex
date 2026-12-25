@@ -287,7 +287,9 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
   (`phx-auto-recover="ignore"`): they came back as they were, over what
   somebody else had saved meanwhile, and a condition made manual turned into
   the first check of the list. `PkpKeepStack` puts back what the person
-  changed (`data-pkp-part`), under the main form's version.
+  changed (`data-pkp-part`), under the main form's version. `data-pkp-value`
+  is the server's value of a box, for the one LiveView leaves as it was typed
+  (`PkpCheckBoxes`).
   """
   def checks_forms(assigns) do
     ~H"""
@@ -325,6 +327,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
         phx-change="check_mode"
         phx-auto-recover="ignore"
         data-pkp-part={"mode:#{e.key}"}
+        data-pkp-value={e.mode}
         class="hidden"
       >
         <input type="hidden" name="key" value={e.key} />
@@ -335,6 +338,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
           phx-change="check_pick"
           phx-auto-recover="ignore"
           data-pkp-part={"pick:#{e.key}"}
+          data-pkp-value={e.check_key}
           class="hidden"
         >
           <input type="hidden" name="key" value={e.key} />
@@ -405,7 +409,11 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
 
   def checks_editor(assigns) do
     ~H"""
-    <fieldset id={"checks-section-#{@dom}"} class="fieldset flex flex-col gap-3">
+    <fieldset
+      id={"checks-section-#{@dom}"}
+      phx-hook="PkpCheckBoxes"
+      class="fieldset flex flex-col gap-3"
+    >
       <legend class="fieldset-legend">{gettext("Conditions")}</legend>
       <p class="text-xs text-base-content/60 -mt-1">
         {@hint || gettext("What must be ticked before the task starts and before it is closed.")}
@@ -424,6 +432,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
             id={"check-row-#{@dom}-#{e.key}"}
             class="flex flex-wrap items-center gap-x-1 gap-y-0 sm:flex-nowrap"
             data-mode={e.mode}
+            data-pkp-loose={is_nil(e.uuid)}
           >
             <.tick
               :if={@ticks? and e.uuid}
@@ -439,6 +448,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
                 name={"titles[#{e.key}]"}
                 form={"checks-titles-#{@dom}"}
                 value={e.title}
+                data-pkp-value={e.title}
                 maxlength={AssignmentCheck.title_max()}
                 autocomplete="off"
                 aria-label={gettext("Condition")}
@@ -647,6 +657,7 @@ defmodule PhoenixKitProjects.Web.Components.CheckList do
         name="value"
         form={@form_id}
         value={@value}
+        data-pkp-value={to_string(@value)}
         min={Map.get(@param, :min)}
         max={Map.get(@param, :max)}
         phx-debounce="400"

@@ -2634,7 +2634,12 @@
     return Object.keys(own).map(function (key) { return own[key]; }).filter(function (field) {
       return field.part && placesOf(form, field).length > 0;
     }).map(function (field) {
-      return { name: field.name, own: true, part: field.part, lang: null, value: placesOf(form, field)[0].value, checked: null };
+      var el = placesOf(form, field)[0];
+      return {
+        name: field.name, own: true, part: field.part, lang: null, value: el.value, checked: null,
+        // Known by its place in the list only (a library task's condition).
+        loose: !!el.closest("[data-pkp-loose]")
+      };
     }).sort(function (a, b) {
       return PARTS.indexOf(a.part.split(":")[0]) - PARTS.indexOf(b.part.split(":")[0]);
     });
@@ -2664,7 +2669,31 @@
       var dialog = tab && e.target.closest("dialog[data-frame-ref]");
       if (dialog) leaveTab(dialog);
     }, true);
+    // Save pressed while values still go back waits for them (`applyKept`):
+    // a condition on its way was stored with its check's default number.
+    document.addEventListener("submit", function (e) {
+      var later = waiting.get(e.target);
+      if (!later) return;
+      e.preventDefault();
+      e.stopPropagation();
+      later.save = { by: e.submitter };
+    }, true);
   }
+
+  // A page of its own has no `PkpKeepStack`: what was typed last in a
+  // condition is not brought back, but LiveView leaves the box in focus as it
+  // was typed. It shows what the server has, which is what Save stores.
+  var CheckBoxes = {
+    mounted: function () { this.show(); },
+    reconnected: function () { this.show(); },
+    show: function () {
+      var el = document.activeElement;
+      if (!el || !this.el.contains(el) || !partOf(el.form)) return;
+      // LiveView does not touch a focused select's own attributes.
+      var value = (el.tagName === "SELECT" ? el.form : el).getAttribute("data-pkp-value");
+      if (value !== null) el.value = value;
+    }
+  };
 
   // The rich editors of the language tabs that were left, per form: a tab that
   // is left takes its editor out of the page.
@@ -2678,6 +2707,8 @@
     if (later) later.end();
     if (touched) touched.delete(form);
     if (leftRich) leftRich.delete(form);
+    var note = form.querySelector("[data-pkp-kept-note]");
+    if (note) note.hidden = true;
     Array.prototype.forEach.call(form.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { noteServer(sync, null, true); });
   }
 
@@ -2981,7 +3012,10 @@
           replayFrame(this, d, values[i] || [], rich[i] || [], (kept.versions || [])[i], (kept.langs || [])[i]);
           done[i] = true;
         } else {
-          if (last && d) offerKept(this, d, d.querySelector(TYPED_FORM), values[i] || [], rich[i] || [], (kept.langs || [])[i]);
+          if (last && d) {
+            var form = d.querySelector(TYPED_FORM);
+            offerKept(this, d, form, values[i] || [], rich[i] || [], (kept.langs || [])[i], isNewer(form, (kept.versions || [])[i]));
+          }
           pending = true;
         }
       }
@@ -3001,9 +3035,8 @@
   // draft over a newer save by itself; a per-field guard could not tell).
   function replayFrame(hook, dialog, saved, kept, version, lang) {
     var form = dialog.querySelector(TYPED_FORM);
-    var now = versionOf(form);
-    if (version && now && version !== now) {
-      offerKept(hook, dialog, form, saved, kept, lang);
+    if (isNewer(form, version)) {
+      offerKept(hook, dialog, form, saved, kept, lang, true);
       return;
     }
     applyKept(hook, dialog, saved, kept, false, lang);
@@ -3015,6 +3048,11 @@
 
   function versionOf(form) {
     return form && typeof form.getAttribute === "function" ? form.getAttribute("data-pkp-version") : null;
+  }
+
+  function isNewer(form, version) {
+    var now = versionOf(form);
+    return !!version && !!now && version !== now;
   }
 
   function placesOf(form, field) {
@@ -3041,17 +3079,22 @@
     });
   }
 
-  function offerKept(hook, dialog, form, saved, kept, lang) {
+  // `newer`: somebody has saved the record meanwhile. A field known by its
+  // place in a list may be another one there by now: no button for it.
+  function offerKept(hook, dialog, form, saved, kept, lang, newer) {
     saved = saved.filter(function (field) { return field.own !== false; });
     if (!form || !keptDiffers(form, saved, kept)) return;
     var note = dialog.querySelector("[data-pkp-kept-note]");
     if (!note) return;
     note.hidden = false;
     var button = note.querySelector("[data-pkp-apply-kept]");
+    var sure = saved.filter(function (field) { return !newer || !field.loose; });
     if (button) {
+      button.hidden = sure.length === 0 && kept.length === 0;
       button.onclick = function () {
-        note.hidden = true;
-        applyKept(hook, dialog, saved, kept, true, lang);
+        note.hidden = sure.length === saved.length;
+        button.hidden = true;
+        applyKept(hook, dialog, sure, kept, true, lang);
       };
     }
   }
@@ -3076,18 +3119,18 @@
       if (form && waiting) waiting.delete(form);
     }
     later.end = end;
-    later.stop = function (chosen) {
+    later.stop = function (chosen, newer) {
       if (ended) return;
       end();
       var offer = saved.filter(function (field) {
         return later.saved.indexOf(field) >= 0 || (field.own && touchKey(field.name, field.part) === chosen);
       });
-      offerKept(hook, dialog, form, offer, later.rich, lang);
+      offerKept(hook, dialog, form, offer, later.rich, lang, newer);
     };
     function step() {
       if (ended || hook.gone) return;
       if (dialog.isConnected === false || dialog.querySelector(TYPED_FORM) !== form) return end();
-      if (versionOf(form) !== version) return later.stop();
+      if (versionOf(form) !== version) return later.stop(null, true);
       var now = shownLang(dialog);
       // Another tab than the one asked for: the person has pressed it.
       if (now !== shown && now !== asked) return later.stop();
@@ -3106,7 +3149,12 @@
       if (langs.indexOf(now) < 0) {
         want = langs.filter(function (l) { return l !== lang; })[0] || langs[0] || (now && lang && lang !== now ? lang : null);
       }
-      if (!form || (rest.length === 0 && !want)) return end();
+      if (!form || (rest.length === 0 && !want)) {
+        end();
+        var save = later.save;
+        if (save) form.requestSubmit(save.by && save.by.form === form ? save.by : null);
+        return;
+      }
       if (tries++ >= 25) return later.stop();
       if (waiting) waiting.set(form, later);
       if (want && want !== asked) {
@@ -3724,6 +3772,7 @@
     PkpCalendarWorkday: CalendarWorkday,
     PkpZone: Zone,
     PkpFrameClose: FrameClose,
-    PkpKeepStack: KeepStack
+    PkpKeepStack: KeepStack,
+    PkpCheckBoxes: CheckBoxes
   };
 })();
