@@ -105,25 +105,46 @@ defmodule PhoenixKitProjects.Invoicing do
     _ -> true
   end
 
-  @doc "Uninvoiced billable HUMAN time entries for a project, oldest first."
+  @doc """
+  Uninvoiced billable HUMAN time entries for a project, oldest first.
+
+  An entry is invoiced when a ref names it, whichever project the ref was
+  written under: a conversion moves a row's logged time to another project
+  and the ref stays where it was, so asking by project offered the billed
+  time again in the project it moved to.
+  """
   @spec uninvoiced_entries(binary()) :: [WorkEntry.t()]
   def uninvoiced_entries(project_uuid) do
     invoiced =
-      from(r in @refs_table,
-        where: r.project_uuid == type(^project_uuid, Ecto.UUID),
-        select: r.entry_uuid
-      )
+      from(r in @refs_table, where: r.entry_uuid == parent_as(:entry).uuid, select: 1)
       |> with_prefix()
 
     from(e in WorkEntry,
+      as: :entry,
       where:
         e.project_uuid == ^project_uuid and e.kind == "time" and e.billable == true and
-          e.actor_kind in @human_actors and e.uuid not in subquery(invoiced),
+          e.actor_kind in @human_actors and not exists(invoiced),
       order_by: [asc: e.inserted_at]
     )
     |> RepoHelper.repo().all()
   rescue
     _ -> []
+  end
+
+  @doc """
+  Takes the project's invoicing lock for the rest of the transaction — the
+  one `generate_draft/2` prices and records under. A write that asks
+  `invoiced?/1` first takes it too (`Ledger.update_time/3`,
+  `Ledger.delete_entry/2`), so an entry cannot change between a draft
+  reading its figure and recording it as billed.
+  """
+  @spec lock_project(binary()) :: :ok
+  def lock_project(project_uuid) when is_binary(project_uuid) do
+    RepoHelper.repo().query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "pkp_invoice:" <> project_uuid
+    ])
+
+    :ok
   end
 
   @doc """
@@ -162,9 +183,7 @@ defmodule PhoenixKitProjects.Invoicing do
     repo = RepoHelper.repo()
 
     repo.transaction(fn ->
-      repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", [
-        "pkp_invoice:" <> project.uuid
-      ])
+      lock_project(project.uuid)
 
       with entries when entries != [] <- uninvoiced_entries(project.uuid),
            lines = build_line_items(project, rate_cents, entries),
@@ -249,8 +268,11 @@ defmodule PhoenixKitProjects.Invoicing do
   defp create_billing_draft(profile, line_items, total_cents, project) do
     total = Decimal.div(Decimal.new(total_cents), 100)
 
+    # Billing requires a currency and fills none in: the draft is in the
+    # shop's base currency, the one the hourly rate is entered in.
     attrs = %{
       status: "draft",
+      currency: base_currency_code(),
       line_items: line_items,
       total: total,
       metadata: %{
@@ -262,14 +284,40 @@ defmodule PhoenixKitProjects.Invoicing do
 
     # credo:disable-for-next-line Credo.Check.Refactor.Apply
     case apply(PhoenixKitBilling, :create_invoice, [profile.user_uuid, attrs]) do
-      {:ok, invoice} -> {:ok, invoice}
-      _ -> {:error, :billing_write_failed}
+      {:ok, invoice} ->
+        {:ok, invoice}
+
+      other ->
+        Logger.error("[Projects.Invoicing] billing refused the draft: #{refusal(other)}")
+        {:error, :billing_write_failed}
     end
   rescue
-    _ -> {:error, :billing_write_failed}
+    e ->
+      Logger.error("[Projects.Invoicing] billing draft raised: #{Exception.message(e)}")
+      {:error, :billing_write_failed}
   catch
     :exit, _ -> {:error, :billing_write_failed}
   end
+
+  # nil when billing has no base currency (or is too old to say): the
+  # changeset then refuses the draft, and the log names the field.
+  defp base_currency_code do
+    if function_exported?(PhoenixKitBilling, :get_default_currency, 0) do
+      # credo:disable-for-next-line Credo.Check.Refactor.Apply
+      case apply(PhoenixKitBilling, :get_default_currency, []) do
+        %{code: code} when is_binary(code) -> code
+        _ -> nil
+      end
+    end
+  end
+
+  # The fields a refusal names, never their values (a draft holds a
+  # customer's figures).
+  defp refusal({:error, %Ecto.Changeset{errors: errors}}),
+    do: "invalid " <> (errors |> Keyword.keys() |> Enum.uniq() |> Enum.join(", "))
+
+  defp refusal({:error, reason}) when is_atom(reason), do: inspect(reason)
+  defp refusal(_), do: "unexpected answer"
 
   # One line per task (assignment), quantity in hours (2dp), the rate
   # snapshotted as the unit price. Project-level entries (no assignment)
