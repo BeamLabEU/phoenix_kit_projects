@@ -858,7 +858,12 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
               phx-value-key={flag.key}
               phx-value-enabled={to_string(not Map.get(@site_flag_values, flag.key, false))}
             />
-            <span class="text-sm">{WebHelpers.translate_catalog(flag.label)}</span>
+            <span class="text-sm">
+              {WebHelpers.translate_catalog(flag.label)}
+              <span :if={flag.note} class="block text-xs opacity-60" data-flag-note={flag.key}>
+                {WebHelpers.translate_catalog(flag.note)}
+              </span>
+            </span>
           </label>
         </div>
       </.form_section>
