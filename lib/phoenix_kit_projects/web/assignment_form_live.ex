@@ -130,7 +130,9 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       # `form_seq` re-keys the title's wrapper after "Add & next" so a fresh
       # element mounts and `phx-mounted` refocuses it; `add_next?` is the
       # submit's intent (the "then=next" submitter), read at save time.
-      |> assign(form_seq: 0, add_next?: false)
+      # `editor_seq` does the same for the description's editor
+      # (`editor_scope/1`).
+      |> assign(form_seq: 0, editor_seq: 0, add_next?: false)
       # Which of the form's tabs shows (Task · Planning · Connections ·
       # More). Every tab's fields stay in the one form, only hidden, so a
       # switch loses nothing typed.
@@ -3523,6 +3525,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       add_to_library: to_library,
       dirty?: false,
       form_seq: socket.assigns.form_seq + 1,
+      editor_seq: socket.assigns.editor_seq + 1,
       form_pane: "task",
       # The next task starts clean: the repeat choice the hidden Planning
       # pane would post again (every task after the first came out
@@ -4063,16 +4066,20 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   def handle_info({PhoenixKitWeb.Components.PeoplePicker, _id, {:changed, _}} = msg, socket),
     do: AssigneeField.handle_info(msg, socket, __MODULE__)
 
-  def handle_info({:leaf_changed, _} = msg, socket) do
-    case DescriptionEditor.changed(msg) do
-      {"assignment-description", lang, markdown} ->
-        {:noreply, put_description(socket, lang, markdown)}
-
-      {"subproject-description", lang, markdown} ->
-        {:noreply, put_sp_description(socket, lang, markdown)}
-
-      _ ->
-        {:noreply, socket}
+  def handle_info({:leaf_changed, change} = msg, socket) do
+    with {base, lang, markdown} <- DescriptionEditor.changed(msg),
+         # An editor taken away (`editor_scope/1`) can still be heard: its
+         # text was the task's before this one.
+         true <-
+           change.editor_id ==
+             DescriptionEditor.editor_id(base, lang, editor_scope(socket.assigns)) do
+      case base do
+        "assignment-description" -> {:noreply, put_description(socket, lang, markdown)}
+        "subproject-description" -> {:noreply, put_sp_description(socket, lang, markdown)}
+        _ -> {:noreply, socket}
+      end
+    else
+      _ -> {:noreply, socket}
     end
   end
 
@@ -4954,6 +4961,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
         socket
         |> assign(
+          # Its text, in an editor that shows it.
+          editor_seq: socket.assigns.editor_seq + 1,
           assign_type: assign_type,
           selected_task_uuid: task_uuid,
           closure_tree: closure_tree,
@@ -6412,9 +6421,14 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   # The description editor's part of its id (`DescriptionEditor.editor_id/3`):
   # the task's uuid, which a reconnect keeps (the per-mount `dom_key/1` does
   # not, and the restore after it finds the editor by its old id).
+  # A new task's changes with `editor_seq`: the browser's editor keeps its
+  # own text while its id stays and writes it back into the form, so the
+  # description of the task just added was stored with the next one, and a
+  # picked library task's was in the form but not on the screen.
   defp editor_scope(assigns) do
-    case assigns[:assignment] do
-      %Assignment{uuid: uuid} when is_binary(uuid) -> uuid
+    case assigns do
+      %{assignment: %Assignment{uuid: uuid}} when is_binary(uuid) -> uuid
+      %{editor_seq: n} when n > 0 -> "new-#{n}"
       _ -> "new"
     end
   end
