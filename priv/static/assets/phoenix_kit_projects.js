@@ -2790,7 +2790,10 @@
       this.timer = setTimeout(function () {
         if (self.gone) return;
         self.read();
-        if (self.frames.length > 1 || self.shows(kept)) {
+        // One window for one, and nothing typed in ours: the page's stays.
+        var typed = kept.rich.concat(kept.values).some(function (list) { return list.length > 0; });
+        var enough = self.frames.length === 1 && kept.frames.length === 1 && !typed;
+        if (self.frames.length > 1 || enough || self.shows(kept)) {
           self.giving = null;
           return;
         }

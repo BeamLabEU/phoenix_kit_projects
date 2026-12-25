@@ -705,7 +705,8 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
   # task: opening a task puts it in the address, so after every reconnect
   # that view came back first and the frames that were open (an edit form
   # with what was typed) were never restored (found 2026-11-26 checking the
-  # panel's restore fix in the browser). A view holds nothing typed.
+  # panel's restore fix in the browser). The view alone is handed back too: a
+  # comment may have been typed in it, and the browser asks only then.
   defp restorable?(socket, frames) do
     case socket.assigns.modal_stack do
       [] ->
@@ -714,8 +715,7 @@ defmodule PhoenixKitProjects.Web.PopupHostLive do
       [%{lv: AssignmentViewLive, task_ref: ref}] when is_binary(ref) ->
         with [first | _] <- frames,
              {:ok, {lv, session}} <- verify_frame(socket, first) do
-          # Kept as that same view alone: nothing to hand back.
-          frame_task_ref(lv, session) == ref and (lv != AssignmentViewLive or length(frames) > 1)
+          frame_task_ref(lv, session) == ref
         else
           _ -> false
         end

@@ -303,3 +303,17 @@ test("the windows are back, one not filled in yet: its copy goes on, the other's
   assert.deepEqual(last.sent, given("t1", "t2"));
   assert.deepEqual(last.giving.values.map((v) => v[0].value).join("|"), "one, typed on|two");
 });
+
+// The task in the address is open again before the copy goes back: it is
+// replaced only for the sake of what was typed.
+test("the one window the page reopened by itself is left alone when nothing was typed", () => {
+  for (const [value, sent] of [["writes", []], ["typed", given("view")]]) {
+    const b = browser();
+    const root = page();
+    host(b, root, "k", ["view"], [value]).destroyed();
+    const hook = host(b, root, "k", []);
+    hook.now(["view again"], [value]);
+    b.tick();
+    assert.deepEqual(hook.sent, sent);
+  }
+});
