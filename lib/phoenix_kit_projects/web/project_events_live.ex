@@ -799,7 +799,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
       <%= if is_nil(@project) do %>
         <div class="alert alert-warning text-sm">{gettext("Project not found.")}</div>
       <% else %>
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1">
             <button type="button" class="btn btn-ghost btn-sm" phx-click="prev_month" aria-label={gettext("Previous month")}>
               <.icon name="hero-chevron-left" class="w-4 h-4" />
@@ -886,7 +886,14 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
         </div>
 
         <%!-- Detail panel --%>
-        <.modal :if={@selected} show on_close="close_detail" id={"event-detail-#{@project.uuid}"} max_width="md">
+        <.modal
+          :if={@selected}
+          show
+          on_close="close_detail"
+          id={"event-detail-#{@project.uuid}"}
+          max_width="md"
+          actions_class="flex-wrap"
+        >
           <:title>{@selected.title}</:title>
           <div class="flex flex-col gap-2 text-sm">
             <div class="flex items-center gap-2">
