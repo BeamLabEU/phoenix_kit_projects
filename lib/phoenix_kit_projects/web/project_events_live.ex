@@ -270,7 +270,18 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
        |> load_events()
        |> put_flash(:info, gettext("Event removed."))}
     else
-      _ -> {:noreply, socket}
+      # A refusal says so, like cancelling does (a member demoted with the
+      # tab open pressed Delete and nothing happened).
+      false ->
+        {:noreply,
+         put_flash(socket, :error, gettext("You don't have permission to change events."))}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, gettext("Could not remove the event."))}
+
+      # Gone already (another tab): show what is there.
+      _ ->
+        {:noreply, socket |> assign(selected: nil) |> load_events()}
     end
   end
 

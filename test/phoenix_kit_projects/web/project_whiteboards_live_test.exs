@@ -189,8 +189,10 @@ defmodule PhoenixKitProjects.Web.ProjectWhiteboardsLiveTest do
       html = render_submit(view, "create_board", %{"name" => "Forged", "size" => "1920x1080"})
       assert html =~ "permission to change whiteboards"
 
-      render_click(view, "delete_board", %{"uuid" => board.uuid})
+      # A refused delete says so (it used to do nothing at all).
+      html = render_click(view, "delete_board", %{"uuid" => board.uuid})
       assert length(Whiteboards.list_for_project(project.uuid)) == 1
+      assert html =~ "permission to change whiteboards"
     end
 
     test "a read-only viewer opens a board LOCKED: no tools, no pencil, shapes marked readonly",

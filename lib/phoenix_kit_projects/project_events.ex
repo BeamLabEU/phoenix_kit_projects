@@ -121,7 +121,9 @@ defmodule PhoenixKitProjects.ProjectEvents do
   @doc "Deletes an event."
   @spec delete(ProjectEvent.t(), keyword()) :: :ok | {:error, term()}
   def delete(%ProjectEvent{} = event, opts \\ []) do
-    case RepoHelper.repo().delete(event) do
+    # `stale_error_field`: an event somebody else just deleted (two tabs)
+    # is gone, which is what was asked — not a raise into the page.
+    case RepoHelper.repo().delete(event, stale_error_field: :uuid) do
       {:ok, deleted} ->
         {:ok, _} =
           tap_event(
@@ -131,6 +133,9 @@ defmodule PhoenixKitProjects.ProjectEvents do
             Keyword.get(opts, :actor_uuid)
           )
 
+        :ok
+
+      {:error, %Ecto.Changeset{errors: [uuid: {_, [stale: true]}]}} ->
         :ok
 
       {:error, _} = error ->

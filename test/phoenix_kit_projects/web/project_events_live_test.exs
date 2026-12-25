@@ -278,8 +278,10 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLiveTest do
 
     assert html =~ "permission to change events"
 
-    render_click(view, "delete_event", %{"uuid" => event.uuid})
+    # A refused delete says so (it used to do nothing at all).
+    html = render_click(view, "delete_event", %{"uuid" => event.uuid})
     assert length(ProjectEvents.list_for_project(project.uuid)) == 1
+    assert html =~ "permission to change events"
   end
 
   test "detail panel opens from the upcoming list and delete removes the event",
