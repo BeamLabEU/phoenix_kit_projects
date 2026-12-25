@@ -8,6 +8,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormExtrasTest do
 
   use PhoenixKitProjects.LiveCase, async: false
 
+  import PhoenixKitProjects.AssigneeFixtures, only: [passing!: 1, task!: 2, under_way!: 1]
   import PhoenixKitProjects.PickerHelpers
 
   alias PhoenixKitProjects.Projects
@@ -271,6 +272,33 @@ defmodule PhoenixKitProjects.Web.AssignmentFormExtrasTest do
         actor_uuid: actor_uuid,
         resource_uuid: a1.uuid
       )
+    end
+
+    test "one task to wait on replaced by another does not let the step go in between",
+         %{conn: conn, project: p, a1: a1, a2: a2} do
+      p |> passing!() |> under_way!()
+      a3 = task!(p, "instead")
+      {:ok, _} = Projects.update_assignment_status(a1, %{status: "waiting"})
+      {:ok, _} = Projects.add_dependency(a1.uuid, a2.uuid)
+
+      {:ok, view, _html} =
+        live(conn, "/en/admin/projects/#{p.uuid}/assignments/#{a1.uuid}/edit")
+
+      render_click(view, "remove_assignment_dep", %{"uuid" => a2.uuid})
+      render_click(view, "add_assignment_dep", %{"depends_on_uuid" => a3.uuid})
+      view |> form("#assignment-form") |> render_submit()
+
+      assert [%{depends_on_uuid: uuid}] = Projects.list_dependencies(a1.uuid)
+      assert uuid == a3.uuid
+      assert Projects.get_assignment(a1.uuid).status == "waiting"
+
+      # Nothing in its place: its turn has come.
+      {:ok, view, _html} =
+        live(conn, "/en/admin/projects/#{p.uuid}/assignments/#{a1.uuid}/edit")
+
+      render_click(view, "remove_assignment_dep", %{"uuid" => a3.uuid})
+      view |> form("#assignment-form") |> render_submit()
+      assert Projects.get_assignment(a1.uuid).status == "todo"
     end
 
     test "remove_assignment_dep on a missing edge holds nothing",

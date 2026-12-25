@@ -11,7 +11,7 @@ defmodule PhoenixKitProjects.Web.LibraryPickerTest do
   use PhoenixKitProjects.LiveCase, async: false
 
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.{LibrarySearch, Projects}
+  alias PhoenixKitProjects.{Features, LibrarySearch, Projects}
   alias PhoenixKitProjects.Web.AssignmentFormLive
 
   describe "LibrarySearch (no page)" do
@@ -161,6 +161,8 @@ defmodule PhoenixKitProjects.Web.LibraryPickerTest do
     end
 
     test "several ticked tasks each bring their library conditions, unticked", ctx do
+      {:ok, _} = Features.set_flags(ctx.project, %{"conditions" => true})
+
       {:ok, _} =
         Projects.update_task(ctx.fit, %{
           "checks" => [
@@ -190,6 +192,29 @@ defmodule PhoenixKitProjects.Web.LibraryPickerTest do
              ]
 
       assert PhoenixKitProjects.Checks.list(design_row.uuid) == []
+    end
+
+    test "no library condition comes along where the project has none", ctx do
+      for task <- [ctx.fit, ctx.design] do
+        {:ok, _} =
+          Projects.update_task(task, %{
+            "checks" => [%{"phase" => "finish", "title" => "Signed off"}]
+          })
+      end
+
+      # One pick, which the form holds, and two at once.
+      for picks <- [[ctx.measure, ctx.fit], [ctx.fit]] do
+        view = open(ctx)
+        for task <- picks, do: render_click(view, "library_toggle", %{"uuid" => task.uuid})
+
+        view
+        |> form("#assignment-form")
+        |> render_submit(%{"assignment" => %{"status" => "waiting"}})
+      end
+
+      rows = Projects.list_assignments(ctx.project.uuid)
+      assert length(rows) == 3
+      assert Enum.flat_map(rows, &PhoenixKitProjects.Checks.list(&1.uuid)) == []
     end
 
     test "one ticked task is the form's own pick, with its library details", ctx do

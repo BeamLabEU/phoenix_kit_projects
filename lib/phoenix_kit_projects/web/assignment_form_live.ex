@@ -47,6 +47,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     Checks,
     Features,
     Gate,
+    Handoffs,
     L10n,
     Labels,
     LibrarySearch,
@@ -3122,10 +3123,14 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         do: socket,
         else: assign(socket, held_parent: :keep, held_subtasks: [])
 
-    socket
-    |> apply_held_parent()
-    |> apply_held_deps()
-    |> apply_held_subtasks()
+    # One write for the hand-over: with one task to wait on taken off before
+    # the other is put on, the step had nothing to wait for and was let go.
+    Handoffs.batch(fn ->
+      socket
+      |> apply_held_parent()
+      |> apply_held_deps()
+      |> apply_held_subtasks()
+    end)
     |> assign(session_files: [])
   end
 
@@ -5218,11 +5223,12 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
                |> library_attrs(project)
                |> strip_gated_attrs(fx)
                |> strip_unassignable(socket),
-             # Each task brings its own library conditions (V31), unticked.
+             # Each task brings its own library conditions (V31), unticked,
+             # where the project has conditions.
              {:ok, a} <-
                Projects.create_assignment(attrs,
                  actor_uuid: Activity.actor_uuid(socket),
-                 checks: task.checks
+                 checks: Checks.from_library(task, project.uuid)
                ) do
           Activity.log("projects.assignment_created",
             actor_uuid: Activity.actor_uuid(socket),
@@ -5356,7 +5362,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
           closure_tree: closure_tree,
           excluded_closure_uuids: MapSet.new(),
           # The library task's conditions, for the form to keep, change or drop.
-          check_draft: CheckDraft.from_defaults(task.checks)
+          check_draft:
+            task |> Checks.from_library(socket.assigns.project.uuid) |> CheckDraft.from_defaults()
         )
         |> assign_form(cs)
     end
