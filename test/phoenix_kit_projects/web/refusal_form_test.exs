@@ -283,6 +283,18 @@ defmodule PhoenixKitProjects.Web.RefusalFormTest do
       assert status(second) == "todo"
     end
 
+    test "what else was changed is kept, and saved with a status that may be", ctx do
+      {_first, second} = held!(ctx, %{"strict_order" => true})
+      {:ok, view, _} = edit(ctx, second)
+      release(view, %{priority: "high"})
+      assert has_element?(view, "#assignment-status-error", "First")
+      assert Projects.get_assignment(second.uuid).priority == "normal"
+
+      view |> form("#assignment-form", assignment: %{status: "waiting"}) |> render_change()
+      view |> form("#assignment-form") |> render_submit()
+      assert %{status: "waiting", priority: "high"} = Projects.get_assignment(second.uuid)
+    end
+
     test "the twin: without the flag it is", ctx do
       {_first, second} = held!(ctx, %{})
       {:ok, view, _} = edit(ctx, second)
@@ -299,9 +311,10 @@ defmodule PhoenixKitProjects.Web.RefusalFormTest do
       {first, second}
     end
 
-    defp release(view) do
-      view |> form("#assignment-form", assignment: %{status: "todo"}) |> render_change()
-      view |> form("#assignment-form", assignment: %{status: "todo"}) |> render_submit()
+    defp release(view, more \\ %{}) do
+      fields = Map.put(more, :status, "todo")
+      view |> form("#assignment-form", assignment: fields) |> render_change()
+      view |> form("#assignment-form", assignment: fields) |> render_submit()
     end
   end
 end
