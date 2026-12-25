@@ -138,6 +138,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       # `editor_seq` does the same for the description's editor
       # (`editor_scope/1`).
       |> assign(form_seq: 0, editor_seq: 0, add_next?: false)
+      |> assign(rejoined?: rejoined?(socket))
       # Which of the form's tabs shows (Task · Planning · Connections ·
       # More). Every tab's fields stay in the one form, only hidden, so a
       # switch loses nothing typed.
@@ -173,6 +174,17 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
 
     {:ok, socket}
   end
+
+  # The page is back after a dropped connection: its title is drawn empty
+  # before the typed one is posted, and LiveView does not write into a box
+  # that has the cursor, so the title is not focused then. Only a form that is
+  # the page itself: in a window the script writes the title back, and a nested
+  # view counts its mounts from its parent's, so one opened long after a drop
+  # looks the same as one that is back.
+  defp rejoined?(%{parent_pid: nil} = socket),
+    do: connected?(socket) and (get_connect_params(socket)["_mounts"] || 0) > 0
+
+  defp rejoined?(_socket), do: false
 
   # The Create-new title is a real `Task` changeset so it goes through the
   # same `<.translatable_field>` as every other translatable column —
@@ -2307,6 +2319,8 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     do: {:noreply, put_form_attrs(socket, %{"deadline" => ""})}
 
   def handle_event("validate", %{"assignment" => attrs} = params, socket) do
+    {back?, socket} = take_editor_seq(socket, params)
+
     socket =
       socket
       |> take_task_params(params)
@@ -2341,10 +2355,24 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
         # Only a task the picker offered: the posted value is the browser's,
         # and prefilling from any task uuid would show a private project's
         # one-off task (its words, its people) to whoever typed it.
-        if task_uuid != "" && task_uuid != socket.assigns.selected_task_uuid &&
-             offered_library_task?(socket, task_uuid) do
+        pick? =
+          task_uuid != "" && task_uuid != socket.assigns.selected_task_uuid &&
+            offered_library_task?(socket, task_uuid)
+
+        if pick? and not back? do
           prefill_from_template(socket, task_uuid, attrs)
         else
+          # Back after a dropped connection: the same pick, under the form as
+          # it was left and not as the library has it.
+          socket =
+            if pick?,
+              do:
+                socket
+                |> assign(library_picked: [task_uuid])
+                |> prefill_from_template(task_uuid, attrs)
+                |> take_unticked(params),
+              else: socket
+
           cs =
             socket.assigns.assignment
             |> Projects.change_assignment(merge_attrs(attrs, socket))
@@ -3783,6 +3811,32 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     |> WebHelpers.notify_dirty(false)
     |> WebHelpers.keep_host_title()
   end
+
+  # After a dropped connection LiveView posts the form to a new process, which
+  # counts its editors from 0 again and has already drawn an empty one. A
+  # higher number in the form says so: taking it over draws the description's
+  # editor anew, with the posted text.
+  defp take_editor_seq(socket, %{"editor_seq" => posted}) when is_binary(posted) do
+    case Integer.parse(posted) do
+      {n, ""} when n > socket.assigns.editor_seq and n < 100_000 ->
+        {true, assign(socket, editor_seq: n)}
+
+      _ ->
+        {false, socket}
+    end
+  end
+
+  defp take_editor_seq(socket, _params), do: {false, socket}
+
+  # The branches unticked under the pick ("This task pulls in other tasks"):
+  # their boxes post nothing, and ticked again they would be added.
+  defp take_unticked(%{assigns: %{closure_tree: %{task: root}}} = socket, %{"unticked" => posted})
+       when is_binary(posted) do
+    uuids = posted |> String.split(",", trim: true) |> Enum.reject(&(&1 == root.uuid))
+    assign(socket, excluded_closure_uuids: MapSet.new(uuids))
+  end
+
+  defp take_unticked(socket, _params), do: socket
 
   defp merge_attrs(attrs, socket) do
     in_flight = WebHelpers.in_flight_record(socket, :form, :assignment)
@@ -5704,6 +5758,10 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
                    data so existing `validate`/`save` handlers don't
                    need to special-case socket reads. --%>
               <input type="hidden" name="task_mode" value={@task_mode} />
+              <%!-- Read back after a dropped connection (`take_editor_seq/2`,
+                   `take_unticked/2`). --%>
+              <input type="hidden" name="editor_seq" value={@editor_seq} />
+              <input type="hidden" name="unticked" value={Enum.join(@excluded_closure_uuids, ",")} />
               <%!-- Create new first and default; the library is the deliberate
                    second choice — and no choice at all while it is empty
                    (a new install sees one clean form, not a dead tab). --%>
@@ -5804,7 +5862,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
               <div
                 :if={@title_field?}
                 id={"new-task-title-#{@form_seq}"}
-                phx-mounted={@live_action == :new && JS.focus(to: "#task_title")}
+                phx-mounted={@live_action == :new && (@form_seq > 0 or not @rejoined?) && JS.focus(to: "#task_title")}
               >
                 <.translatable_field
                   field_name="title"
@@ -6797,7 +6855,10 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   # A new task's changes with `editor_seq`: the browser's editor keeps its
   # own text while its id stays and writes it back into the form, so the
   # description of the task just added was stored with the next one, and a
-  # picked library task's was in the form but not on the screen.
+  # picked library task's was in the form but not on the screen. A reconnect
+  # counts from 0 again: the page's form brings the number back
+  # (`take_editor_seq/2`), and a popup's editor is found by its field's name
+  # (`PkpKeepStack`).
   defp editor_scope(assigns) do
     case assigns do
       %{assignment: %Assignment{uuid: uuid}} when is_binary(uuid) -> uuid

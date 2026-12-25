@@ -289,6 +289,14 @@ test("text the server already has again is shown in the editor too", () => {
   assert.equal(events.length, 1);
 });
 
+test("text typed since the page came back is not written over", () => {
+  const a = frame("ed-a", { typed: "Newer", server: "Hello" });
+  const { api, events } = load({});
+  assert.equal(api.restoreRich(a.dialog, [{ id: "ed-a", markdown: "Hello", html: "", server: "" }]), null);
+  assert.equal(events.length, 0);
+  assert.equal(a.sync.value, "Newer");
+});
+
 // "Add & next" gives the next task's description an editor of its own
 // (`editor_seq`), and a window that is back counts from the start again: the
 // same field of the form, with another id.
