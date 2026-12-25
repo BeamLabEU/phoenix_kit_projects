@@ -2744,6 +2744,7 @@
         var before = (left || []).filter(function (e) { return e.id === id; })[0];
         return {
           id: id,
+          name: (sync && sync.name) || null,
           lang: langOf(ed),
           markdown: markdown,
           html: visual ? visual.innerHTML : null,
@@ -2756,9 +2757,19 @@
       });
   }
 
+  // "Add & next" and a library task picked give a new record's description an
+  // editor of its own, and a window that is back counts from the start again:
+  // the same field of its form, by another id.
+  function findAgain(dialog, e) {
+    if (!e.name || dialog.querySelector('[data-editor-id="' + e.id + '"]') || versionOf(dialog.querySelector(TYPED_FORM))) return;
+    var same = Array.prototype.filter.call(dialog.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { return sync.name === e.name; });
+    if (same.length === 1) e.id = same[0].dataset.leafSyncInput;
+  }
+
   // Every kept editor of the frame is back (its sync input rendered).
   function richReady(dialog, kept) {
     return kept.every(function (e) {
+      findAgain(dialog, e);
       return !!dialog.querySelector('[data-editor-id="' + e.id + '"]') && !!syncOf(dialog, e.id);
     });
   }
