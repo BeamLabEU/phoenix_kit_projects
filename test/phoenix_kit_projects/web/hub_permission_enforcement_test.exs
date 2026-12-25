@@ -304,11 +304,8 @@ defmodule PhoenixKitProjects.Web.HubPermissionEnforcementTest do
       assert Projects.get_project(ctx.project.uuid).current_status_slug == "backlog"
     end
 
-    test "whether their task is tracked in percent stays the floor's to say", ctx do
+    test "whether their own task is tracked in percent stays theirs to say", ctx do
       ctx |> opened(ctx.viewer) |> render_click("toggle_tracking", %{"uuid" => ctx.mine.uuid})
-      refute Projects.get_assignment(ctx.mine.uuid).track_progress
-
-      ctx |> opened(ctx.owner) |> render_click("toggle_tracking", %{"uuid" => ctx.mine.uuid})
       assert Projects.get_assignment(ctx.mine.uuid).track_progress
     end
   end

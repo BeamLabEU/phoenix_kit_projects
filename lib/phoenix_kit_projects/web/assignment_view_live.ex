@@ -725,6 +725,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     :project_modules_changed,
     :project_labels_changed,
     :work_logged,
+    # The viewer's own seat may be the one that changed.
     :project_members_changed,
     :project_grants_changed
   ]

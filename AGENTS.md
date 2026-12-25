@@ -321,9 +321,9 @@ Repo-local aliases:
   `session["current_user_uuid"]`, at mount and at its events, and an embed
   without the uuid is refused what needs one. A page that shows a project and
   reloads on its messages asks `:view` again first
-  (`WebHelpers.while_viewable/3`, after folding a burst: one question is
-  several reads) and renders `refused_frame/1` while `refused?` is set.
-  Those checks trust the uuid: the
+  (`WebHelpers.while_viewable/3`; the task view in its own `load/3`) and
+  renders `refused_frame/1` while refused. One question is several reads: fold
+  a burst before it, as the project page does. Those checks trust the uuid: the
   **host** must source it from its own trusted server-side scope, never request
   params. Pass a string UUID, never a `%User{}`
   struct — a struct serializes the password hash into the client-readable

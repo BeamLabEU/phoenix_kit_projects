@@ -737,8 +737,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       ext_mounted: MapSet.new(),
       health: nil,
       health_modal_open: false,
-      # The not-found branch still renders the page shell, so every assign
-      # the template reads has to exist here too.
+      # A refused page renders its reason alone; these are for the rest of
+      # the mount.
       pending_reviews: [],
       review_details: %{},
       review_open?: false,
@@ -843,8 +843,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # mount's answer does not outlive the seat it was given for.
 
   # Refused while it was open: the seal stops events, not messages. Only what
-  # can give the right back is looked at. No uuid: refused at mount, which is
-  # final.
+  # this project says about its seats, its switches and who is on its tasks is
+  # looked at. No uuid: refused at mount, which is final.
   @impl true
   def handle_info(
         {:projects, event, _payload},
@@ -1176,10 +1176,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     |> assign_comment_right()
   end
 
-  # The right is back. Nothing was followed meanwhile, so all of it is read.
+  # The right is back. Nothing was followed meanwhile, so all of it is read:
+  # the list first, which the time log and "All comments" are read for.
   defp reopen(socket) do
-    {:noreply, socket} =
-      handle_info({:projects, :project_features_changed, %{}}, load_project_state(socket))
+    socket = socket |> load_project_state() |> load_assignments()
+    {:noreply, socket} = handle_info({:projects, :project_features_changed, %{}}, socket)
 
     load_comment_counts(socket)
   end
@@ -5481,8 +5482,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # a relationship grant work: the person a task is assigned to may move
   # their own task even when the floor is higher. Resolving the record
   # here (rather than passing nil) is what keeps "assignees can update
-  # their own status" true through the interceptor.
-  @record_param_events ~w(set_status tick_check untick_check clear_system_tick complete skip_task next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
+  # their own status" true through the interceptor. The project's own
+  # workflow status is not a task's to give: not here, whatever uuid its
+  # event carries.
+  @record_param_events ~w(set_status tick_check untick_check clear_system_tick complete skip_task next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen
                           update_progress toggle_tracking remove_assignment save_duration save_deadline
                           detach_subproject)
 
@@ -5886,7 +5889,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp task_event?(event), do: event not in @not_task_events
 
-  defp authz_record(event, _params, _socket) when event in @not_task_events, do: nil
+  # Where the flag is on, no task's assignee grant reaches this: it asks the
+  # floor alone.
+  defp authz_record("toggle_tracking", %{"uuid" => uuid}, socket) do
+    if Authz.assignee_access_state(socket.assigns.project) == :off,
+      do: own_row(socket, uuid)
+  end
 
   defp authz_record(event, %{"uuid" => uuid}, socket) when is_binary(uuid) do
     if event in @record_param_events do
