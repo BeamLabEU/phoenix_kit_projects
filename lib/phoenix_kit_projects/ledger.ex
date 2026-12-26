@@ -301,9 +301,7 @@ defmodule PhoenixKitProjects.Ledger do
   # Hours page and the API alike): the invoice states that figure.
   def update_time(%WorkEntry{kind: "time"} = entry, minutes, opts)
       when is_integer(minutes) and minutes > 0 do
-    if Invoicing.invoiced?(entry.uuid),
-      do: {:error, :invoiced},
-      else: do_update_time(entry, minutes, opts)
+    do_update_time(entry, minutes, opts)
   end
 
   def update_time(%WorkEntry{}, _minutes, _opts), do: {:error, :invalid}
@@ -317,8 +315,9 @@ defmodule PhoenixKitProjects.Ledger do
       |> maybe_put_billable(Keyword.get(opts, :billable))
 
     entry
-    |> WorkEntry.changeset(attrs)
-    |> RepoHelper.repo().update()
+    |> unless_invoiced(fn ->
+      entry |> WorkEntry.changeset(attrs) |> RepoHelper.repo().update()
+    end)
     |> case do
       {:ok, updated} ->
         Activity.log("projects.work_amended",
@@ -334,6 +333,28 @@ defmodule PhoenixKitProjects.Ledger do
       {:error, _} = error ->
         error
     end
+  end
+
+  # The check and the write in one transaction, under the lock a draft
+  # invoice prices and records under (`Invoicing.lock_project/1`): asked
+  # first and written after, an entry could be amended or removed while the
+  # draft billing its old figure was being created. The caller logs and
+  # broadcasts once this has committed.
+  defp unless_invoiced(%WorkEntry{} = entry, write) do
+    repo = RepoHelper.repo()
+
+    repo.transaction(fn ->
+      Invoicing.lock_project(entry.project_uuid)
+
+      if Invoicing.invoiced?(entry.uuid) do
+        repo.rollback(:invoiced)
+      else
+        case write.() do
+          {:ok, row} -> row
+          {:error, reason} -> repo.rollback(reason)
+        end
+      end
+    end)
   end
 
   defp maybe_put_ended_at(attrs, %WorkEntry{started_at: %DateTime{} = started}, minutes),
@@ -409,13 +430,15 @@ defmodule PhoenixKitProjects.Ledger do
   end
 
   def delete_entry(%WorkEntry{} = entry, opts) do
-    if Invoicing.invoiced?(entry.uuid),
-      do: {:error, :invoiced},
-      else: do_delete_entry(entry, opts)
+    do_delete_entry(entry, opts)
   end
 
+  # `stale_error_field`: a second delete of the same entry (two tabs) is
+  # an error to answer, not a raise.
   defp do_delete_entry(entry, opts) do
-    case RepoHelper.repo().delete(entry) do
+    case unless_invoiced(entry, fn ->
+           RepoHelper.repo().delete(entry, stale_error_field: :uuid)
+         end) do
       {:ok, deleted} ->
         Activity.log("projects.work_removed",
           actor_uuid: Keyword.get(opts, :actor_uuid),

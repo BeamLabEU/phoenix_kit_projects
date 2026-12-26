@@ -557,7 +557,7 @@ dashboard); `PortalLive` (public); `ProjectsSettingsLive`; `ListRedirectLive`
 | `Schemas.ProjectKey` | `phoenix_kit_project_keys` (V22 — every key a project has had; trigger-maintained, read-only schema) |
 | `Schemas.AssignmentFile` | `phoenix_kit_project_assignment_files` (V27 — which task holds which Storage file; `inline` for a description picture) |
 | `Schemas.AssignmentAssignee` | `phoenix_kit_project_assignment_assignees` (V29 — a task's assignees, one person/team/department each; written only through `Assignment.changeset/2`, under the task row's lock) |
-| `Schemas.AssignmentCheck` | `phoenix_kit_project_assignment_checks` (V32 — a task's conditions, before it starts / before it is closed: who ticks each and who ticked it; written only through `Checks`) |
+| `Schemas.AssignmentCheck` | `phoenix_kit_project_assignment_checks` (V33 — a task's conditions, before it starts / before it is closed: who ticks each and who ticked it; written only through `Checks`) |
 | `Schemas.ProjectAssignee` | `phoenix_kit_project_assignees` (V30 — a project's assignees, a sub-project's too; same shape as the task's, written only through `Project.changeset/2`, under the project row's lock) |
 | `Schemas.TaskDefaultAssignee` | `phoenix_kit_project_task_assignees` (V30 — a library task's default assignees; written only through `Task.changeset/2`, under the task row's lock) |
 | (no schema module) | `phoenix_kit_project_task_counters` (V22 — the last task number handed out per project) |
@@ -597,7 +597,7 @@ to `projects:all` and the project's topic from every path that changes an
 assignment's status, and only when the status really moved:
 `update_assignment_status/2`, `update_assignment_form/3`, a sub-project row's
 rollup, and the rows the completion rules tick or reopen (`Outline.settle/3`,
-`settle_tree/2`). `from` is the status the ROW had for the two public update
+`settle_tree/3`). `from` is the status the ROW had for the two public update
 functions: when a write changes the status they read the old one from the row
 (locked `FOR NO KEY UPDATE` in the same transaction), so a caller holding a
 stale struct never makes up a transition. A sub-project rollup reads its link
@@ -616,7 +616,7 @@ changes.
   after its transaction commits; a rollback or an exception drops them, a lock
   nested in another hands them to the outer one. A caller that wraps the lock in
   its own `Repo.transaction` gets them when the lock returns, before that
-  transaction commits. `settle_tree/2` / `settle_placed/1` outside a lock send
+  transaction commits. `settle_tree/3` / `settle_placed/1` outside a lock send
   them at once and leave no key behind.
 - The module's own LiveViews (projects list, overview, project page, calendar,
   Gantt) ignore it (their reload follows `:assignment_updated`); a cascade of N rows is N+1 messages on `projects:all`.
@@ -801,6 +801,10 @@ browsing the public portal is a visitor.
   task named in its primary language)
 - `projects.task_file_added` / `projects.task_file_removed` (a task's own
   files, V27; `resource_uuid` the task)
+- `projects.invoice_generated` / `projects.invoice_released` (the ledger→invoice
+  bridge, `Invoicing`; a release's metadata carries `invoice_uuid`,
+  `entry_uuids`, `minutes`, `reason` `voided` | `missing`, `via` `page` |
+  `billing`)
 - `projects.feature_default_set` (Settings → Project Features;
   `resource_type: "projects_settings"`, `metadata.flag` / `enabled`)
 - `projects.system_check_set` (Settings → Checks, a check switched on or off;
@@ -819,7 +823,7 @@ browsing the public portal is a visitor.
 
 Owns a versioned chain: `PhoenixKitProjects.Migrations.Schema` via
 `migration_module/0`, marker `pkp_schema:<N>` as a `COMMENT ON TABLE` on
-`phoenix_kit_projects`, currently **V32** (V27: `phoenix_kit_project_assignment_files`,
+`phoenix_kit_projects`, currently **V33** (V27: `phoenix_kit_project_assignment_files`,
 a task's own files — `assignment_uuid` / `file_uuid` both `ON DELETE CASCADE`,
 `inline` for an image placed in the description; V28: `repeat_rule JSONB` on
 assignments; V29: `phoenix_kit_project_assignment_assignees`, several
@@ -830,14 +834,16 @@ same for a project — a sub-project is one — and a library task's defaults,
 backfilled from the single columns for a holder with exactly one and none
 otherwise; `down` rebuilds the mirror and refuses while a holder has several;
 V31: `cancelled_at TIMESTAMPTZ` on `phoenix_kit_project_events`, an event
-called off; V32:
+called off; V32: `request_hash VARCHAR(64)` on
+`phoenix_kit_project_api_idempotency`, the request an Idempotency-Key was
+first used for; V33:
 `phoenix_kit_project_assignment_checks`, the conditions of a task, with `mode` /
 `check_key` / `params` and the system's tick and hint for those the application
 answers, `tasks.checks JSONB`, a library task's defaults copied into the tasks
 made from it, and `optional` / `skipped` on assignments, a step that may not be
 needed and one closed that way — `down` refuses rather than lose what people
 entered).
-⚠️ `ExpectedSchema` was extended by hand for V27–V32: core's
+⚠️ `ExpectedSchema` was extended by hand for V27–V33: core's
 generator cannot build this chain without the staff/entities prerequisites —
 regenerate it with core when that is possible. `mix phoenix_kit.update` applies it
 in hosts by comparing `current_version/0` against
@@ -1102,7 +1108,14 @@ for the api permissions" — per project, per area, none / read / write.
   project. `still_allowed` is the backstop, not the plan.
 - **Idempotency is per project**: the stored key is sha256 of
   `project_uuid:Idempotency-Key`, so the same header in two projects is two
-  requests.
+  requests. A stored answer is replayed for 72 hours
+  (`ApiKeys.retention_hours/0`): each idempotent call drops its API key's
+  stored rows past that, so the same header later runs as new. Pending
+  (status 0) rows are never pruned there; one taken over restarts its window.
+  A header is bound to its first request (V32 `request_hash`,
+  `Json.request_hash/1`): the same header with a different request answers
+  409 `idempotency_key_reused` and runs nothing; rows from before V32 replay
+  as before.
 - **Leaving a project** deletes only that project's grant
   (`ApiKeys.revoke_for_user/3` → `delete_grant/3`); the key and its other
   grants live on.
@@ -1319,7 +1332,10 @@ panel the same night (answers in Max's review folder, `subtasks-plan-*`).
   the last subtask ticked ticks its parent unless
   `settings["outline"]["complete_parent"] == false`; reopening a subtask
   reopens every done ancestor (to `in_progress`); unticking a parent touches
-  nothing below. The page asks first when the tick would close other
+  nothing below. After a change of the shape (`settle_tree/3`) only a parent
+  whose subtasks that write changed ticks, so one reopened by hand stays open —
+  or one the conditions or the order held, when the same write frees it by
+  closing another parent. The page asks first when the tick would close other
   people's subtasks (`complete_or_ask/3`).
 - **Held tasks**: `review_status: "removed"`. A line taken out of the typed
   list whose task carries something (`Outline.protected?/2`: hours, notes,
@@ -1779,8 +1795,9 @@ template as a sub-project, its row the last one, with no dependencies. The
 rights are the caller's to ask (`Web.InsertBlock.allowed?/2`). The template's
 `settings` are cut down to how the block works; who may see or do what is the
 new sub-project's default. Every step is copied as waiting, its conditions
-unticked; files, deadlines, own dates, the repeat rule and the description's
-translations stay behind, as in a project made from a template. Nothing is
+unticked, with its description in every language and its priority; files,
+deadlines, own dates and the repeat rule stay behind, as in a project made from
+a template. Nothing is
 released by the insert itself: with `turn_passing` the block's start (or the
 end of what it waits on) lets its first steps go, elsewhere a person does. An
 ongoing block starts at once. A block without a task is never done by itself and
@@ -2044,7 +2061,14 @@ somebody else, or changing another person's entry, `:edit_tasks`; an entry
 already on an invoice is shown and never changed — not there, nor over the
 API: `Ledger.update_time/3`, `update_amount/3` and `delete_entry/2` answer
 `{:error, :invoiced}` (the API's 409 `invoiced_entry`), asked through
-`Invoicing.invoiced?/1`, which fails CLOSED. The chart is server-rendered boxes (no JS, no new hook); its
+`Invoicing.invoiced?/1`, which fails CLOSED. An invoice Billing voided gives
+its hours back (`Invoicing.release/3`, the project page's ⋮ Invoices dialog,
+`:edit_settings`; only void or positively missing in Billing, never a draft in
+Billing's trash — restore and void it there — and never when Billing cannot
+be read), and Billing's durable `:voided` event does it by itself for a
+never-sent effort draft (`billing_invoice_event_handlers/0`,
+`Invoicing.BillingEvents`); a sent invoice's void and a refund are a person's
+call. Each release logs `projects.invoice_released` with the entry uuids. The chart is server-rendered boxes (no JS, no new hook); its
 colours are eight CSS variables on `.pk-hours-viz`. The report replaces the
 page's content rather than opening a dialog (a dialog prints as its box):
 `Hours.Report` builds the text and the CSV (formula-leading cells written as

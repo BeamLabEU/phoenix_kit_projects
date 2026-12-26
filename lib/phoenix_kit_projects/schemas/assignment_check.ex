@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.Schemas.AssignmentCheck do
   @moduledoc """
-  One condition of a task (chain V32): a line a person ticks, in one of two
+  One condition of a task (chain V33): a line a person ticks, in one of two
   phases — `"start"` ("before it starts") and `"finish"` ("before it is
   closed"). `checked_at` says when it was ticked, `checked_by_uuid` who (a
   person) or `checked_by_key_uuid` which API key; both are plain uuids with

@@ -1254,7 +1254,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "GET",
         path: "/events",
         summary:
-          "The project's own calendar events - milestones, reviews, internal dates - in time order, at most 200 (truncated: true when there are more: narrow from/until). An event called off is still listed, with its `cancelled_at` set (null for a live one). A meeting planned with the client is NOT here: it is an interaction with status planned (GET /ext/interactions?status=planned). Needs the events extension on the project.",
+          "The project's own calendar events - milestones, reviews, internal dates - in time order, at most 200 (truncated: true when there are more: narrow from/until). An event called off is still listed, with its `cancelled_at` set (null for a live one), unless cancelled=false. A meeting planned with the client is NOT here: it is an interaction with status planned (GET /ext/interactions?status=planned). Needs the events extension on the project.",
         auth: true,
         scope: "events:read",
         action: "view",
@@ -1276,6 +1276,14 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
             required: false,
             doc:
               "a day (2026-11-30, its start in UTC) or an ISO 8601 datetime (no offset = UTC); events starting strictly before. Anything else is a 422"
+          },
+          %{
+            name: "cancelled",
+            in: :query,
+            type: "boolean",
+            required: false,
+            doc:
+              "false: leave out the events called off (true, the default, lists them with their cancelled_at). Anything else is a 422"
           },
           %{
             name: "project",
@@ -1423,6 +1431,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
      "Title and description of a shared library task are edited in the library, not here."},
     {409, "in_progress",
      "A request with the same Idempotency-Key is still running. Wait a moment, then retry the SAME request; it is replayed once the first finishes."},
+    {409, "idempotency_key_reused",
+     "This Idempotency-Key was already used for a different request (another body, path or method; `details.first_request_at` says when), so nothing was done. A retry must send the first request unchanged. A new write needs a new key. If you meant to correct what the first one recorded, read it back first (GET /entries) and amend it: a second POST under a new key adds to it."},
     {409, "has_subtasks",
      "The task has tasks under it (`details.subtasks`); pass `cascade=true` to delete them with it."},
     {409, "branch_changed",
@@ -1762,6 +1772,10 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
       after a restart or a context reset posts once. `POST /tasks`, `POST /subprojects` and the
       transitions honour the header too; a 409 `refused` or `cycle` changed nothing and is
       not kept, so the same key may be sent again once what held the task is dealt with.
+      A key belongs to ONE request: the same key with a different body, path or method answers
+      409 `idempotency_key_reused` and does nothing, so a retry must send the first request
+      unchanged (keep its `occurred_at`, do not recompute it). A stored answer is replayed for
+      72 hours; after that the same key runs as a new request.
     - **Completing the last open task completes the project** (its `completed_at` is set) — and
       when that project is a sub-project whose row was the parent's last open one, the parent
       completes too; reopening the task reopens them. Mean it: a throwaway task you complete can
@@ -2008,7 +2022,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
                 in: "header",
                 required: mode == :required,
                 description:
-                  "A unique string per attempt; a retry with the same key replays the first response.",
+                  "A unique string per attempt; a retry with the same key within 72 hours replays the first response.",
                 schema: %{type: "string", maxLength: 128}
               }
             ]

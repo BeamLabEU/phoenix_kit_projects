@@ -367,7 +367,7 @@ defmodule PhoenixKitProjects.Repeats do
         {:error, cs} -> repo().rollback(cs)
       end
 
-    # The conditions (V32) come back too, unticked: each occurrence is done
+    # The conditions (V33) come back too, unticked: each occurrence is done
     # on its own.
     :ok = Checks.copy_rows(a.uuid, made.uuid)
 

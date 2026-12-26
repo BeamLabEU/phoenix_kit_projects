@@ -223,7 +223,12 @@ defmodule PhoenixKitProjects.Whiteboards do
   """
   @spec delete(Whiteboard.t(), keyword()) :: :ok | {:error, term()}
   def delete(%Whiteboard{} = board, opts \\ []) do
-    case RepoHelper.repo().delete(board) do
+    # `stale_error_field`: a board somebody else just deleted (two tabs) is
+    # gone, which is what was asked — not a raise into the page.
+    case RepoHelper.repo().delete(board, stale_error_field: :uuid) do
+      {:error, %Ecto.Changeset{errors: [uuid: {_, [stale: true]}]}} ->
+        :ok
+
       {:ok, _} ->
         # A file-less board's shapes are keyed by its uuid — nothing else
         # holds them, so they go with it. A file-backed board's shapes

@@ -43,6 +43,50 @@ defmodule PhoenixKitProjects.Integration.OrderCircleTest do
     {p, s, t}
   end
 
+  # The library says N waits on P, and S (a part of P here) on N. Adding N
+  # draws both edges by itself; S on N would close a circle through P.
+  describe "the library's default dependencies" do
+    defp library_row!(project, title, parent \\ nil) do
+      task = fixture_task(%{"title" => title})
+
+      {:ok, a} =
+        Projects.create_assignment(%{"project_uuid" => project.uuid, "task_uuid" => task.uuid})
+
+      if parent, do: {:ok, _} = put(a, parent)
+      {task, fresh(a)}
+    end
+
+    defp added_second!(project) do
+      {p_task, p} = library_row!(project, "P")
+      {s_task, s} = library_row!(project, "S", p)
+      n_task = fixture_task(%{"title" => "N"})
+      {:ok, _} = Projects.add_task_dependency(n_task.uuid, p_task.uuid)
+      {:ok, _} = Projects.add_task_dependency(s_task.uuid, n_task.uuid)
+
+      {:ok, n} =
+        Projects.create_assignment(%{"project_uuid" => project.uuid, "task_uuid" => n_task.uuid})
+
+      {p, s, n, Projects.apply_template_dependencies(n)}
+    end
+
+    test "leave out the one that closes a circle through a parent, and keep the other", ctx do
+      {p, s, n, result} = added_second!(ctx.project)
+
+      assert {:ok, [dep]} = result
+      assert {dep.assignment_uuid, dep.depends_on_uuid} == {n.uuid, p.uuid}
+      assert Projects.list_dependencies(s.uuid) == []
+    end
+
+    @tag strict: false
+    test "come both where the strict order is off", ctx do
+      {_p, s, n, result} = added_second!(ctx.project)
+
+      assert {:ok, [_, _]} = result
+      assert [%{depends_on_uuid: on}] = Projects.list_dependencies(s.uuid)
+      assert on == n.uuid
+    end
+  end
+
   describe "a dependency" do
     test "of a task on what waits for a part of it is refused", ctx do
       {p, _s, t} = three!(ctx.project)

@@ -49,6 +49,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowEventTablesTest do
     "open_health_modal" => "opens a dialog; `save_health` asks the right",
     "close_log_time" => "closes a dialog",
     "open_log_time" => "opens a dialog; `save_work_entry` asks the right",
+    "close_invoices" => "closes a dialog",
+    "ask_release_invoice" =>
+      "asks first, inside the dialog; `release_invoice_hours` is in the role table",
+    "cancel_release_invoice" => "drops the question",
     "close_start_modal" => "closes a dialog",
     "open_start_modal" => "opens a dialog; `confirm_start_project` is in the role table",
     "close_reopen" => "closes a dialog",

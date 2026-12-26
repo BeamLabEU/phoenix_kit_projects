@@ -874,23 +874,24 @@ defmodule PhoenixKitProjects.Projects do
   @spec apply_template_dependencies(Assignment.t()) ::
           :ok | {:ok, term()} | {:error, term()}
   def apply_template_dependencies(assignment) do
-    case template_dep_targets(assignment) do
-      [] ->
-        :ok
+    targets = template_dep_targets(assignment)
+    dependents = template_dep_dependents(assignment)
 
-      targets ->
-        repo().transaction(fn -> collect_template_deps(assignment, targets) end)
-        |> case do
-          {:ok, deps} ->
-            # Per-edge `:dependency_added` broadcasts were suppressed inside the
-            # transaction; emit them now the batch has committed so a rollback
-            # can't leak an edge that never persisted.
-            Enum.each(deps, &broadcast_dep(&1, :dependency_added))
-            {:ok, deps}
+    if targets == [] and dependents == [] do
+      :ok
+    else
+      repo().transaction(fn -> collect_template_deps(assignment, targets, dependents) end)
+      |> case do
+        {:ok, deps} ->
+          # Per-edge `:dependency_added` broadcasts were suppressed inside the
+          # transaction; emit them now the batch has committed so a rollback
+          # can't leak an edge that never persisted.
+          Enum.each(deps, &broadcast_dep(&1, :dependency_added))
+          {:ok, deps}
 
-          {:error, _reason} = err ->
-            err
-        end
+        {:error, _reason} = err ->
+          err
+      end
     end
   end
 
@@ -898,34 +899,63 @@ defmodule PhoenixKitProjects.Projects do
   # caller's transaction, accumulating the created `Dependency` rows for the
   # post-commit broadcast. A `nil` from `add_template_dep_in_tx/2` is an
   # already-existing edge (idempotent skip).
-  defp collect_template_deps(assignment, targets) do
-    Enum.reduce(targets, [], fn target, acc ->
-      case add_template_dep_in_tx(assignment, target) do
-        nil -> acc
-        dep -> [dep | acc]
+  #
+  # Both ways round: the new row waits on the prerequisites already in the
+  # project (`targets`), and the rows already there whose task waits on this
+  # one (`dependents`) come to wait on it — the rule is "both tasks in the
+  # same project", whichever was added first. A dependent's edge that would
+  # close a loop through edges drawn by hand (or, where the strict order acts,
+  # through a parent) is left out rather than refused, so it does not take the
+  # rest of the batch down with it.
+  defp collect_template_deps(assignment, targets, dependents) do
+    forward =
+      Enum.reduce(targets, [], fn target, acc ->
+        case add_template_dep_in_tx(assignment, target) do
+          nil -> acc
+          dep -> [dep | acc]
+        end
+      end)
+
+    Enum.reduce(dependents, forward, fn dependent, acc ->
+      if closes_circle?(assignment.project_uuid, dependent, assignment.uuid, []) do
+        acc
+      else
+        case add_template_dep_in_tx(%{uuid: dependent}, assignment.uuid) do
+          nil -> acc
+          dep -> [dep | acc]
+        end
       end
     end)
   end
 
   defp template_dep_targets(assignment) do
-    template_task_uuids =
-      TaskDependency
-      |> where([d], d.task_uuid == ^assignment.task_uuid)
-      |> select([d], d.depends_on_task_uuid)
-      |> repo().all()
+    TaskDependency
+    |> where([d], d.task_uuid == ^assignment.task_uuid)
+    |> select([d], d.depends_on_task_uuid)
+    |> repo().all()
+    |> project_assignments_of(assignment)
+  end
 
-    if template_task_uuids == [] do
-      []
-    else
-      from(a in Assignment,
-        where:
-          a.project_uuid == ^assignment.project_uuid and
-            a.task_uuid in ^template_task_uuids and
-            a.uuid != ^assignment.uuid,
-        select: a.uuid
-      )
-      |> repo().all()
-    end
+  # The rows already in the project whose library task waits on this one.
+  defp template_dep_dependents(assignment) do
+    TaskDependency
+    |> where([d], d.depends_on_task_uuid == ^assignment.task_uuid)
+    |> select([d], d.task_uuid)
+    |> repo().all()
+    |> project_assignments_of(assignment)
+  end
+
+  defp project_assignments_of([], _assignment), do: []
+
+  defp project_assignments_of(task_uuids, assignment) do
+    from(a in Assignment,
+      where:
+        a.project_uuid == ^assignment.project_uuid and
+          a.task_uuid in ^task_uuids and
+          a.uuid != ^assignment.uuid,
+      select: a.uuid
+    )
+    |> repo().all()
   end
 
   defp add_template_dep_in_tx(assignment, dep_assignment_uuid) do
@@ -2793,6 +2823,10 @@ defmodule PhoenixKitProjects.Projects do
              "status" => "waiting",
              "position" => a.position,
              "description" => a.description,
+             # The row's own text in every language, and how urgent it is:
+             # both are the template's, like the description beside them.
+             "translations" => a.translations || %{},
+             "priority" => a.priority,
              "estimated_duration" => a.estimated_duration,
              "estimated_duration_unit" => a.estimated_duration_unit,
              "counts_weekends" => a.counts_weekends,
@@ -2803,7 +2837,7 @@ defmodule PhoenixKitProjects.Projects do
            admit: false
          ) do
       {:ok, new_a} ->
-        # The source row's conditions (V32), unticked — a copy starts afresh.
+        # The source row's conditions (V33), unticked — a copy starts afresh.
         :ok = Checks.copy_rows(a.uuid, new_a.uuid)
 
         # Never cast (a place is the outline's to write): set here, the
@@ -3712,7 +3746,7 @@ defmodule PhoenixKitProjects.Projects do
   writes, logs and notifies, none of which belongs inside their
   transaction. `:actor_uuid` names who the admission is logged for.
 
-  `checks: [%{"phase", "title"}]` gives the new row its conditions (V32),
+  `checks: [%{"phase", "title"}]` gives the new row its conditions (V33),
   none of them ticked, in one transaction with the row: a list that is not
   valid (`Checks.limit/0`, a phase, a text) is a changeset error and nothing
   is written. A condition the system answers (`"mode"`, `"check_key"`,
@@ -3917,7 +3951,7 @@ defmodule PhoenixKitProjects.Projects do
   `{:error, :task | :assignment, changeset}` on validation failure, or
   `{:error, :project, :not_found}`.
 
-  `checks: [%{"phase", "title"}]` (V32) gives the new row its conditions, none
+  `checks: [%{"phase", "title"}]` (V33) gives the new row its conditions, none
   ticked, in the same transaction; a library task (not `ad_hoc`) keeps the
   same list as its defaults. `nil` or no option is "no conditions", a value
   that is not a list is refused: a list that is not valid is an `:assignment`
@@ -5023,7 +5057,7 @@ defmodule PhoenixKitProjects.Projects do
           their template-dep edges that touch *kept* tasks are still
           wired (so removing a leaf doesn't break upstream wiring).
           Defaults to `MapSet.new()`.
-        - `:checks` — the conditions (V32) of the root assignment, as for
+        - `:checks` — the conditions (V33) of the root assignment, as for
           `create_assignment/2`; without it the root takes its library
           task's, and pulled-in rows always take their own task's: both only
           where the project's `conditions` switch is on
@@ -5116,7 +5150,7 @@ defmodule PhoenixKitProjects.Projects do
             # `broadcast: false` — created inside the serializable closure
             # transaction; `create_assignments_with_closure/4` emits the
             # `:assignment_created` events after commit.
-            # The conditions (V32) go in `opts`, not in `attrs` — `cast` would
+            # The conditions (V33) go in `opts`, not in `attrs` — `cast` would
             # drop the key: the caller's own list, else the library task's.
             checks = checks_or_library(opts, tree.task, project_uuid)
 
@@ -5323,7 +5357,7 @@ defmodule PhoenixKitProjects.Projects do
 
         merged = Map.merge(defaults, attrs)
 
-        # The library task's conditions (V32) are the new row's, copied
+        # The library task's conditions (V33) are the new row's, copied
         # without ticks — unless the caller names its own, or the project
         # adds none.
         opts =
@@ -5351,7 +5385,7 @@ defmodule PhoenixKitProjects.Projects do
   The `_form` suffix is a deliberate smell: if you reach for this
   function, double-check whether your caller is really a form handler.
 
-  `checks: [%{uuid?, phase, title}]` (V32) sets the task's whole list of
+  `checks: [%{uuid?, phase, title}]` (V33) sets the task's whole list of
   conditions in the same transaction as the row (`Checks.replace/3`; the
   form sends its section with the rest of its fields). A list that is the
   task's own changes nothing and takes no new lock. Otherwise the project

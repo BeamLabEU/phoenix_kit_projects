@@ -281,7 +281,7 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
 
   defp compact_activity("projects.assignment_removed", _), do: gettext("removed the task")
 
-  # The system's own tick and the one a person takes back from it (V32): the
+  # The system's own tick and the one a person takes back from it (V33): the
   # line says who did it, since no person is named.
   defp compact_activity("projects.check_ticked", %{meta: %{"via" => "system"}} = e),
     do: gettext("The system ticked “%{what}”", what: check_title(e.meta))
@@ -511,6 +511,10 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp activity_sentence("projects.event_updated", _), do: gettext("changed an event")
   defp activity_sentence("projects.event_deleted", _), do: gettext("removed an event")
   defp activity_sentence("projects.event_cancelled", _), do: gettext("called off an event")
+  defp activity_sentence("projects.invoice_generated", _), do: gettext("made a draft invoice")
+
+  defp activity_sentence("projects.invoice_released", _),
+    do: gettext("gave back the hours of a voided invoice")
 
   defp activity_sentence("projects.event_restored", _),
     do: gettext("put a called-off event back on")

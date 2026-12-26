@@ -167,6 +167,22 @@ defmodule PhoenixKitProjects.Integration.InsertTemplateCopyTest do
     Repo.all(from(m in ProjectMember, where: m.project_uuid in ^uuids))
   end
 
+  test "every step keeps its text in the other languages and its priority, in a nested block too",
+       %{actor: actor} do
+    %{template: src, install: install} = build_template()
+    words = %{"et" => %{"description" => "Kirjeldus"}}
+
+    for project <- [src, install],
+        do: row!(project, "Fit", %{"translations" => words, "priority" => "urgent"})
+
+    {copy, _link} = copy!(fixture_project(), src, actor_uuid: actor.uuid)
+
+    for project <- [copy, child_of(copy)] do
+      assert [row] = project |> rows_of() |> Enum.filter(&(&1.task.title == "Fit"))
+      assert {row.translations, row.priority} == {words, "urgent"}
+    end
+  end
+
   describe "into a template" do
     test "a copy of the whole block, the original untouched, the link last", %{actor: actor} do
       %{template: src} = build_template()

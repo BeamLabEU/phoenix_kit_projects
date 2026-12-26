@@ -93,6 +93,16 @@ defmodule PhoenixKitProjects.Paths do
   """
   @spec projects() :: String.t()
   def projects, do: Routes.path(@base)
+
+  @doc """
+  A project on the member dashboard (`/dashboard/projects?open=<uuid>`): the
+  way in for a member who cannot reach the admin pages. The page opens it
+  only for a member of it.
+  """
+  @spec member_project(binary()) :: String.t()
+  def member_project(project_uuid) when is_binary(project_uuid),
+    do: Routes.path("/dashboard/projects") <> "?open=" <> project_uuid
+
   @doc "New-project form."
   @spec new_project() :: String.t()
   def new_project, do: Routes.path("#{@base}/new")
@@ -100,13 +110,6 @@ defmodule PhoenixKitProjects.Paths do
   @spec project(project_ref()) :: String.t()
   def project(%{is_template: true, uuid: uuid}) when is_binary(uuid), do: template(uuid)
   def project(id), do: Routes.path("#{@base}/#{seg(id)}")
-
-  @doc """
-  A project on the user dashboard's "My Projects" page: the way in for
-  someone without the `projects` permission.
-  """
-  @spec member_project(binary()) :: String.t()
-  def member_project(uuid), do: Routes.path("/dashboard/projects") <> "?open=" <> uuid
 
   @doc "The Tasks tab of a project (its list view)."
   @spec project_tasks(project_ref()) :: String.t()

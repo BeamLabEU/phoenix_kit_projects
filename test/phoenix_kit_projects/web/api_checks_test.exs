@@ -75,7 +75,7 @@ defmodule PhoenixKitProjects.Web.ApiChecksTest do
     assert first["checked_by"] == ctx.user.uuid
     assert first["checked_by_key"] == nil
 
-    # A manual condition: the system's fields are there, empty (V32).
+    # A manual condition: the system's fields are there, empty (V33).
     assert Map.keys(first) |> Enum.sort() ==
              ~w(check_key checked_at checked_by checked_by_key checked_by_system hint_code mode params phase title uuid)
 

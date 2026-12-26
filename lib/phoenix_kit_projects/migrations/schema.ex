@@ -43,7 +43,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
 
   alias PhoenixKit.Migrations.Postgres.Helpers
 
-  @current_version 32
+  @current_version 33
   @marker_prefix "pkp_schema:"
 
   @doc "Target schema version of the projects module chain."
@@ -140,7 +140,8 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     v29_assignment_assignees(p, prefix)
     v30_holder_assignees(p, prefix)
     v31_event_cancelled(p)
-    v32_conditions_and_optional(p, prefix)
+    v32_idempotency_request_hash(p)
+    v33_conditions_and_optional(p, prefix)
     document_creator_project_fk(p, prefix)
 
     execute("COMMENT ON TABLE #{p}phoenix_kit_projects IS '#{@marker_prefix}#{@current_version}'")
@@ -1153,6 +1154,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # table); newest first.
   defp down_task_columns(p, target) do
     [
+      {33, &down_v33/1},
       {32, &down_v32/1},
       {31, &down_v31/1},
       {30, &down_v30/1},
@@ -1296,6 +1298,25 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     """)
   end
 
+  # V32 — what request an Idempotency-Key was first used for (decided with
+  # the panel, 2026-12-26, D10): the canonical hash of method, path, query
+  # and body. A key sent again with a different request is refused (409
+  # `idempotency_key_reused`) instead of replaying the first answer. NULL on
+  # rows stored before this version: they replay as before and age out with
+  # the 72-hour window.
+  defp v32_idempotency_request_hash(p) do
+    execute("""
+    ALTER TABLE #{p}phoenix_kit_project_api_idempotency
+      ADD COLUMN IF NOT EXISTS request_hash VARCHAR(64)
+    """)
+  end
+
+  defp down_v32(p) do
+    execute(
+      "ALTER TABLE #{p}phoenix_kit_project_api_idempotency DROP COLUMN IF EXISTS request_hash"
+    )
+  end
+
   # V31 — an event can be called off (the panel's next slice for events,
   # 2026-10-05): `cancelled_at` keeps the row — it says the day was planned
   # and did not happen — where a delete would lose that. NULL is a live
@@ -1370,7 +1391,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     end
   end
 
-  # V32 — what a step can hold.
+  # V33 — what a step can hold.
   #
   # Conditions: lines to tick "before it starts" and "before it is closed",
   # remembered with who and when. A row of its own per condition, not a list
@@ -1397,7 +1418,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # A step that may not be needed: `optional` says the task may be closed as
   # not needed; `skipped` marks one closed that way (its status is `done`, so
   # everything that waits on it goes on).
-  defp v32_conditions_and_optional(p, prefix) do
+  defp v33_conditions_and_optional(p, prefix) do
     execute("""
     CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_project_assignment_checks (
       uuid UUID PRIMARY KEY DEFAULT #{prefix}.uuid_generate_v7(),
@@ -1460,7 +1481,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # optional (nothing would say it may be left out): dropping them silently
   # would lose what people entered (the same rule as V29's and V30's). A
   # column that is not there has nothing to lose.
-  defp down_v32(p) do
+  defp down_v33(p) do
     checks = "#{p}phoenix_kit_project_assignment_checks"
 
     execute("""
@@ -1468,7 +1489,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     BEGIN
       IF to_regclass('#{checks}') IS NOT NULL THEN
         IF EXISTS (SELECT 1 FROM #{checks}) THEN
-          RAISE EXCEPTION 'phoenix_kit_projects V32 down: some tasks have conditions; remove them first';
+          RAISE EXCEPTION 'phoenix_kit_projects V33 down: some tasks have conditions; remove them first';
         END IF;
       END IF;
     END $$;
@@ -1490,7 +1511,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
           WHERE attrelid = to_regclass('#{p}#{table}') AND attname = '#{column}' AND NOT attisdropped
         ) THEN
           IF EXISTS (SELECT 1 FROM #{p}#{table} WHERE #{entered}) THEN
-            RAISE EXCEPTION 'phoenix_kit_projects V32 down: #{message}';
+            RAISE EXCEPTION 'phoenix_kit_projects V33 down: #{message}';
           END IF;
         END IF;
       END $$;

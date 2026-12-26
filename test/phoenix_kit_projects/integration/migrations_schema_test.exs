@@ -383,14 +383,9 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
     end
   end
 
-  # V32: what a step can hold: its conditions, a library task's default list,
-  # who answers a condition, and a step that may not be needed. As with V30,
-  # the chain's real `up`/`down` run through Ecto.Migrator inside the test's
-  # sandbox transaction and roll back with it.
-  describe "V32 (conditions of a task, optional and skipped steps)" do
-    alias PhoenixKitProjects.Schemas.Assignment
-    alias PhoenixKitProjects.Schemas.AssignmentCheck
-
+  # V32: the request an Idempotency-Key was first used for. Same sandboxed
+  # up/down as V31.
+  describe "V32 (an idempotency row's request_hash)" do
     defmodule UpV32 do
       @moduledoc false
       use Ecto.Migration
@@ -407,8 +402,69 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
       def down, do: :ok
     end
 
-    defp run32!(module) do
-      version = System.unique_integer([:positive]) + 32_000_000
+    defp run_v32!(module) do
+      TestRepo.query!("SET CONSTRAINTS ALL IMMEDIATE")
+      version = System.unique_integer([:positive]) + 10_000_000
+      Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
+    end
+
+    defp request_hash_column? do
+      TestRepo.query!("""
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'phoenix_kit_project_api_idempotency'
+        AND column_name = 'request_hash'
+      """).num_rows == 1
+    end
+
+    test "up adds the column and keeps a stored hash on a replay; down drops it" do
+      project = fixture_project()
+      {:ok, key, _} = PhoenixKitProjects.ApiKeys.create(project, %{"name" => "k"})
+
+      assert {:ok, 201, _} =
+               PhoenixKitProjects.ApiKeys.idempotent(key, "v32", fn -> {201, %{}} end, "abc")
+
+      assert request_hash_column?()
+
+      run_v32!(UpV32)
+
+      assert TestRepo.query!(
+               "SELECT request_hash FROM phoenix_kit_project_api_idempotency WHERE idempotency_key = 'v32'"
+             ).rows == [["abc"]]
+
+      run_v32!(DownV32)
+      refute request_hash_column?()
+
+      run_v32!(UpV32)
+      assert request_hash_column?()
+    end
+  end
+
+  # V33: what a step can hold: its conditions, a library task's default list,
+  # who answers a condition, and a step that may not be needed. As with V30,
+  # the chain's real `up`/`down` run through Ecto.Migrator inside the test's
+  # sandbox transaction and roll back with it.
+  describe "V33 (conditions of a task, optional and skipped steps)" do
+    alias PhoenixKitProjects.Schemas.Assignment
+    alias PhoenixKitProjects.Schemas.AssignmentCheck
+
+    defmodule UpV33 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.up(prefix: "public")
+      def down, do: :ok
+    end
+
+    defmodule DownV33 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.down(prefix: "public", version: 32)
+      def down, do: :ok
+    end
+
+    defp run33!(module) do
+      version = System.unique_integer([:positive]) + 33_000_000
       Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
     end
 
@@ -426,7 +482,7 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
     defp step_column(name), do: column("phoenix_kit_project_assignments", name)
     defp default_checks_column, do: column("phoenix_kit_project_tasks", "checks")
 
-    defp assert_v32_shape do
+    defp assert_v33_shape do
       assert exists?("phoenix_kit_project_assignment_checks")
       assert exists?("phoenix_kit_project_assignment_checks_order_index")
       assert [["jsonb", "NO", "'[]'::jsonb"]] = default_checks_column()
@@ -484,9 +540,9 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
       )
     end
 
-    test "the chain is at V32 and everything of it is there with its defaults" do
-      assert Schema.current_version() >= 32
-      assert_v32_shape()
+    test "the chain is at V33 and everything of it is there with its defaults" do
+      assert Schema.current_version() >= 33
+      assert_v33_shape()
     end
 
     test "the table refuses a phase, a text and a tick that the rules do not know" do
@@ -626,8 +682,8 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
           })
         )
 
-      run32!(UpV32)
-      run32!(UpV32)
+      run33!(UpV33)
+      run33!(UpV33)
 
       assert %AssignmentCheck{
                mode: "system",
@@ -638,7 +694,7 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
              } = TestRepo.get!(AssignmentCheck, uuid)
 
       assert TestRepo.get!(Assignment, a.uuid).skipped
-      assert_v32_shape()
+      assert_v33_shape()
     end
 
     # `up` runs every step and does not ask the marker: a database whose
@@ -654,37 +710,37 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
       ahead = Schema.current_version() + 1
       TestRepo.query!("COMMENT ON TABLE phoenix_kit_projects IS 'pkp_schema:#{ahead}'")
 
-      run32!(UpV32)
+      run33!(UpV33)
 
-      assert_v32_shape()
+      assert_v33_shape()
       assert Schema.migrated_version_runtime() == Schema.current_version()
     end
 
     test "down with nothing in them drops the table and the columns, up brings them back" do
       task_row()
-      run32!(DownV32)
+      run33!(DownV33)
 
       refute exists?("phoenix_kit_project_assignment_checks")
       assert default_checks_column() == []
       assert step_column("optional") == []
       assert step_column("skipped") == []
-      assert Schema.migrated_version_runtime() == 31
+      assert Schema.migrated_version_runtime() == 32
 
       # Again, with nothing left to drop.
-      run32!(DownV32)
+      run33!(DownV33)
 
-      run32!(UpV32)
-      assert_v32_shape()
+      run33!(UpV33)
+      assert_v33_shape()
     end
 
     test "down refuses while a condition exists" do
       insert_check(task_row().uuid)
 
-      assert_raise Postgrex.Error, ~r/V32 down: some tasks have conditions/, fn ->
-        run32!(DownV32)
+      assert_raise Postgrex.Error, ~r/V33 down: some tasks have conditions/, fn ->
+        run33!(DownV33)
       end
 
-      assert_v32_shape()
+      assert_v33_shape()
     end
 
     test "down refuses while a library task has default conditions" do
@@ -693,31 +749,115 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
         [Ecto.UUID.dump!(fixture_task().uuid)]
       )
 
-      assert_raise Postgrex.Error, ~r/V32 down: some library tasks have default conditions/, fn ->
-        run32!(DownV32)
+      assert_raise Postgrex.Error, ~r/V33 down: some library tasks have default conditions/, fn ->
+        run33!(DownV33)
       end
 
-      assert_v32_shape()
+      assert_v33_shape()
     end
 
     test "down refuses while a step is closed as not needed" do
       set_step!(task_row().uuid, "skipped")
 
-      assert_raise Postgrex.Error, ~r/V32 down: some tasks are marked as not needed/, fn ->
-        run32!(DownV32)
+      assert_raise Postgrex.Error, ~r/V33 down: some tasks are marked as not needed/, fn ->
+        run33!(DownV33)
       end
 
-      assert_v32_shape()
+      assert_v33_shape()
     end
 
     test "down refuses while a step is optional, though nothing is skipped" do
       set_step!(task_row().uuid, "optional")
 
-      assert_raise Postgrex.Error, ~r/V32 down: some tasks are optional/, fn ->
-        run32!(DownV32)
+      assert_raise Postgrex.Error, ~r/V33 down: some tasks are optional/, fn ->
+        run33!(DownV33)
       end
 
-      assert_v32_shape()
+      assert_v33_shape()
     end
+  end
+
+  # Two histories of this chain met: in one, V32 was what a step can hold (V33
+  # above) and nothing had `request_hash`; in the other V32 is `request_hash`.
+  # A database of either is made whole, whatever the number on it says.
+  describe "a database whose V32 was another step" do
+    alias __MODULE__.{DownV32, DownV33, UpV33}
+    alias PhoenixKitProjects.Schemas.Assignment
+    alias PhoenixKitProjects.Schemas.AssignmentCheck
+
+    defp mark!(version),
+      do: TestRepo.query!("COMMENT ON TABLE phoenix_kit_projects IS 'pkp_schema:#{version}'")
+
+    defp assert_whole do
+      assert request_hash_column?()
+      assert_v33_shape()
+      assert Schema.migrated_version_runtime() == Schema.current_version()
+    end
+
+    test "the conditions are there and request_hash is not: up adds it and keeps what was entered" do
+      a = task_row()
+      set_step!(a.uuid, "skipped")
+
+      check =
+        insert_check(
+          a.uuid,
+          system_row(%{checked_at: ~U[2026-12-21 10:00:00Z], checked_by_system: true})
+        )
+
+      {:ok, key, _} = PhoenixKitProjects.ApiKeys.create(fixture_project(), %{"name" => "k"})
+
+      assert {:ok, 201, _} =
+               PhoenixKitProjects.ApiKeys.idempotent(key, "old", fn -> {201, %{"n" => 1}} end)
+
+      TestRepo.query!("ALTER TABLE phoenix_kit_project_api_idempotency DROP COLUMN request_hash")
+      mark!(32)
+      refute request_hash_column?()
+      # What makes the host's updater write a migration at all.
+      assert Schema.migrated_version_runtime() < Schema.current_version()
+
+      run33!(UpV33)
+
+      assert_whole()
+      assert %AssignmentCheck{checked_by_system: true} = TestRepo.get!(AssignmentCheck, check)
+      assert TestRepo.get!(Assignment, a.uuid).skipped
+      # An answer stored before the column replays, whatever is sent now.
+      assert {:replay, 201, %{"n" => 1}} =
+               PhoenixKitProjects.ApiKeys.idempotent(key, "old", &run_again/0, "abc")
+    end
+
+    test "request_hash is there and the conditions are not: up adds them and keeps the hashes" do
+      {:ok, key, _} = PhoenixKitProjects.ApiKeys.create(fixture_project(), %{"name" => "k"})
+
+      assert {:ok, 201, _} =
+               PhoenixKitProjects.ApiKeys.idempotent(key, "h", fn -> {201, %{}} end, "abc")
+
+      run33!(DownV33)
+      refute exists?("phoenix_kit_project_assignment_checks")
+      assert request_hash_column?()
+      assert Schema.migrated_version_runtime() == 32
+
+      run33!(UpV33)
+
+      assert_whole()
+
+      assert {:ok, 409, %{error: %{code: "idempotency_key_reused"}}} =
+               PhoenixKitProjects.ApiKeys.idempotent(key, "h", &run_again/0, "other")
+    end
+
+    test "down to 31 takes both, though request_hash was never there" do
+      TestRepo.query!("ALTER TABLE phoenix_kit_project_api_idempotency DROP COLUMN request_hash")
+      mark!(32)
+
+      run_v32!(DownV32)
+
+      refute request_hash_column?()
+      refute exists?("phoenix_kit_project_assignment_checks")
+      assert Schema.migrated_version_runtime() == 31
+
+      run33!(UpV33)
+      assert_whole()
+    end
+
+    defp run_again, do: flunk("ran again")
   end
 end

@@ -162,7 +162,7 @@ defmodule PhoenixKitProjects.TaskConversion do
 
   defp waited_on([]), do: []
 
-  # A sub-project's row has no conditions (V32); the ones the task holds
+  # A sub-project's row has no conditions (V33); the ones the task holds
   # are the person's to remove first. The rows moved down keep theirs.
   defp no_conditions(%Assignment{uuid: uuid}),
     do: if(Checks.any?(uuid), do: {:error, :has_checks}, else: :ok)
@@ -257,6 +257,7 @@ defmodule PhoenixKitProjects.TaskConversion do
              %Project{} = child <- repo().get(Project, child_uuid),
              rows = project_rows(child.uuid),
              :ok <- no_subprojects(rows) do
+          before = Outline.shape(link.project_uuid)
           task = insert_task!(child)
 
           # Room after the row: what follows it moves down by as many rows
@@ -305,8 +306,8 @@ defmodule PhoenixKitProjects.TaskConversion do
             end
 
           # The rows that came in may tick or reopen the row (the
-          # completion rules); `settle_tree/2` must run under the lock.
-          Outline.settle_tree(link.project_uuid)
+          # completion rules); `settle_tree/3` must run under the lock.
+          Outline.settle_tree(link.project_uuid, nil, before: before)
 
           %{assignment: row, project: archived, moved: n}
         else
@@ -402,6 +403,10 @@ defmodule PhoenixKitProjects.TaskConversion do
 
     from(w in WorkEntry, where: w.assignment_uuid in ^uuids)
     |> repo().update_all(set: [project_uuid: project_uuid])
+
+    # A label belongs to one project: the rows take theirs along as the
+    # destination's labels of the same names (`Labels.rehome_assignment_labels!/2`).
+    PhoenixKitProjects.Labels.rehome_assignment_labels!(uuids, project_uuid)
 
     # A dependency lives in one project (`add_dependency/3` refuses a pair
     # from two). An edge between a row that moved and one that stayed would

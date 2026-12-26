@@ -9,7 +9,7 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
   `key` names the entry in the form (the uuid, or `"n<number>"`), the three
   `checked_*` fields are what the stored one shows.
 
-  What the system answers (V32) rides on the entry: `mode`, `check_key`,
+  What the system answers (V33) rides on the entry: `mode`, `check_key`,
   `params` (what the form holds), `stored_mode` (the mode it was opened
   with, nil for a new one), `checked_by_system` and `system_hint` (what the
   stored one shows). The three events that change them — `"check_mode"`,

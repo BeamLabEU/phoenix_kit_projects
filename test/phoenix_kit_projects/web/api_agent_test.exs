@@ -687,6 +687,16 @@ defmodule PhoenixKitProjects.Web.ApiAgentTest do
              c |> get("#{@base}/events/#{uuid}") |> json_response(200)
 
     assert %{"events" => []} = c |> get("#{@base}/briefing") |> json_response(200)
+
+    # `cancelled=false` leaves it out; `true` is the default; anything else a 422.
+    assert %{"events" => [], "count" => 0} =
+             c |> get("#{@base}/events?cancelled=false") |> json_response(200)
+
+    assert %{"events" => [%{"uuid" => ^uuid}]} =
+             c |> get("#{@base}/events?cancelled=true") |> json_response(200)
+
+    assert %{"error" => %{"code" => "validation_failed"}} =
+             c |> get("#{@base}/events?cancelled=no") |> json_response(422)
   end
 
   test "bad shapes are refused, not dropped: labels, completion, a bad interaction on update",

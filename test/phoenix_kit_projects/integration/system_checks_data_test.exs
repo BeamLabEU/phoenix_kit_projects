@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
   @moduledoc """
-  A condition the system answers (V32), as the writes of conditions treat
+  A condition the system answers (V33), as the writes of conditions treat
   it: the three fields (`mode`, `check_key`, `params`) travel through every
   path that writes or copies a condition, only a person with the right to
   change the settings makes, changes or removes one (fail-closed: no option,

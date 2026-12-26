@@ -44,6 +44,11 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
     %{people: people, project: project}
   end
 
+  # The links below are the admin pages': only a reader who can reach them
+  # gets one (a dashboard-only member gets the member dashboard's).
+  defp admin!(%{user: uuid}),
+    do: PhoenixKitProjects.Test.Access.grant_projects!(Auth.get_user(uuid))
+
   defp person!(name) do
     {:ok, user} =
       Auth.register_user(%{
@@ -61,11 +66,6 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
 
     %{user: user.uuid, person: person.uuid}
   end
-
-  # Someone with the `projects` permission: their notices lead to the admin
-  # page, not to My Projects.
-  defp with_admin_page!(%{user: uuid}),
-    do: PhoenixKitProjects.Test.Access.grant_projects!(Auth.get_user(uuid))
 
   defp task!(project, title, assignee) do
     {:ok, %{assignment: a}} =
@@ -255,7 +255,7 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
   test "a person's note and a new direction tell the task's people; an agent's note does not",
        ctx do
     %{alice: alice, bob: bob} = ctx.people
-    with_admin_page!(bob)
+    admin!(bob)
     a = task!(ctx.project, "Drawings", %{"assigned_person_uuid" => bob.person})
 
     {:ok, fields} = TaskNotes.validate(%{"summary" => "Use the 18 mm board"}, "redirect")
@@ -287,7 +287,7 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
 
   test "a person mentioned from the comments box is told once — by the comment's notice", ctx do
     %{alice: alice, bob: bob, carl: carl} = ctx.people
-    with_admin_page!(carl)
+    admin!(carl)
     {:ok, _} = PhoenixKit.Settings.update_setting("mentions_enabled", "true")
     on_exit(fn -> PhoenixKit.Settings.update_setting("mentions_enabled", "false") end)
     a = task!(ctx.project, "Worktop", %{"assigned_person_uuid" => bob.person})
@@ -321,9 +321,30 @@ defmodule PhoenixKitProjects.Integration.NotificationCoverageTest do
            ) == []
   end
 
+  test "a member who cannot reach the admin pages is linked to the member dashboard", ctx do
+    %{alice: alice, bob: bob, carl: carl} = ctx.people
+    admin!(carl)
+    a = task!(ctx.project, "Doors", %{"assigned_person_uuid" => bob.person})
+
+    {:ok, moved} =
+      Projects.update_assignment_form(a, %{"assigned_person_uuid" => carl.person})
+
+    assert Notices.reassigned(a, moved, alice.user)
+
+    # Bob holds no admin access: the project on /dashboard/projects.
+    assert [old] = notices("projects.assignment_reassigned", bob.user)
+    assert old.metadata["notification_link"] =~ "/dashboard/projects?open=#{ctx.project.uuid}"
+    refute old.metadata["notification_link"] =~ "/admin/"
+
+    # Carl can reach them: the task's own admin link, as before.
+    assert [new] = notices("projects.assignment_reassigned", carl.user)
+    assert new.metadata["notification_link"] =~ "/admin/projects/"
+    assert new.metadata["notification_link"] =~ "task="
+  end
+
   test "a project comment's notice opens the project's Comments tab on the comment", ctx do
     %{alice: alice, carl: carl} = ctx.people
-    with_admin_page!(carl)
+    admin!(carl)
     {:ok, _} = PhoenixKit.Settings.update_setting("mentions_enabled", "true")
     on_exit(fn -> PhoenixKit.Settings.update_setting("mentions_enabled", "false") end)
     {:ok, token} = Token.to_string(:user, "user", carl.user, "Carl")

@@ -463,6 +463,92 @@ defmodule PhoenixKitProjects.Integration.OutlineGateTest do
     end
   end
 
+  # A write ticks only the parents whose subtasks it changed: one reopened by
+  # hand stays open through an unrelated move. What the conditions or the order
+  # hold is another matter: nobody reopened it.
+  describe "a parent whose subtasks the write did not change" do
+    defp skip!(a) do
+      {:ok, _} =
+        Projects.update_assignment_status(fresh(a), %{status: "done", skipped: true})
+    end
+
+    defp move_elsewhere!(t), do: {:ok, _} = Outline.move(fresh(t["X"]), t["B"].uuid, :last)
+
+    test "reopened by hand it stays open, its conditions ticked again or not" do
+      p = project()
+
+      t =
+        outline!(p, [line("Parent"), line("One", 1), line("B"), line("B1", 1), line("X")])
+
+      conditions!(t["Parent"], [c("finish", "Report")])
+      tick_all!(t["Parent"])
+      {:ok, _} = complete(t["One"])
+      assert status(t["Parent"]) == "done"
+
+      {:ok, _} = Projects.reopen_assignment(fresh(t["Parent"]))
+      without_settle_failure(fn -> move_elsewhere!(t) end)
+      assert status(t["Parent"]) != "done"
+
+      tick_all!(t["Parent"])
+      without_settle_failure(fn -> {:ok, _} = Outline.move(fresh(t["X"]), nil, :last) end)
+      assert status(t["Parent"]) != "done"
+    end
+
+    test "a parent closed as not needed and reopened stays open; so does one over a skipped step" do
+      p = project(true)
+
+      t =
+        outline!(p, [
+          line("Skipped"),
+          line("S1", 1),
+          line("Over"),
+          line("O1", 1),
+          line("B"),
+          line("X")
+        ])
+
+      for title <- ["Skipped", "O1"] do
+        {1, _} =
+          Repo.update_all(from(x in Assignment, where: x.uuid == ^t[title].uuid),
+            set: [optional: true]
+          )
+      end
+
+      skip!(t["O1"])
+      assert status(t["Over"]) == "done"
+      done!(t["S1"])
+      skip!(t["Skipped"])
+
+      for title <- ["Skipped", "Over"],
+          do: {:ok, _} = Projects.reopen_assignment(fresh(t[title]))
+
+      without_settle_failure(fn -> move_elsewhere!(t) end)
+
+      assert %{status: status, skipped: false} = fresh(t["Skipped"])
+      assert status != "done"
+      assert status(t["Over"]) != "done"
+      assert %{status: "done", skipped: true} = fresh(t["O1"])
+    end
+
+    for {order, titles} <- [
+          {"before", [{"Q", 0}, {"Q1", 1}, {"R", 0}, {"R1", 1}, {"R2", 1}]},
+          {"after", [{"R", 0}, {"R1", 1}, {"R2", 1}, {"Q", 0}, {"Q1", 1}]}
+        ] do
+      test "held by the order it ticks when the move closes what it waits on (#{order} it in the list)" do
+        p = project(true)
+        t = outline!(p, for({title, depth} <- unquote(titles), do: line(title, depth)))
+        {:ok, _} = Projects.add_dependency(t["Q"].uuid, t["R"].uuid)
+        done!([t["Q1"], t["R1"]])
+
+        # R2 was the last open part of R.
+        without_settle_failure(fn -> {:ok, _} = Outline.move(fresh(t["R2"]), nil, :last) end)
+
+        assert status(t["R"]) == "done"
+        assert status(t["Q"]) == "done"
+      end
+    end
+  end
+
   describe "a new line in the typed list" do
     test "comes ticked only where the strict order does not act" do
       free = project()

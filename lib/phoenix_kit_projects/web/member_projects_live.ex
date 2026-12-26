@@ -116,7 +116,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
      assign(socket,
        page_title: gettext("My Projects"),
        current_user: user,
-       memberships: (user && Members.listed_projects(user.uuid)) || [],
+       memberships: accessible(user),
        my_steps: MySteps.empty(),
        around: nil,
        waiting_open: false,
@@ -129,6 +129,18 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
      )}
   end
 
+  # The module switched off closes this page with every other surface (the
+  # API answers 503, the portal and the admin pages close): core builds the
+  # route from `user_dashboard_tabs/0` at compile time and asks nothing at
+  # mount, so the page asks itself — on mount, on every navigation and when
+  # the list is read anew, like the membership read it sits in front of. No
+  # projects means nothing lists and `?open=` resolves to nothing.
+  defp accessible(%{uuid: uuid}) do
+    if PhoenixKitProjects.enabled?(), do: Members.listed_projects(uuid), else: []
+  end
+
+  defp accessible(_user), do: []
+
   @impl true
   def handle_params(params, uri, socket) do
     # Re-query on EVERY navigation (final panel find): the mount-time list
@@ -136,7 +148,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
     # the project from the cached assign. This is the authorization
     # boundary — it reads the DB, not memory.
     user = socket.assigns.current_user
-    memberships = (user && Members.listed_projects(user.uuid)) || []
+    memberships = accessible(user)
     socket = assign(socket, :memberships, memberships)
 
     open =
@@ -268,7 +280,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
 
     socket
     |> assign(
-      memberships: Members.listed_projects(socket.assigns.current_user.uuid),
+      memberships: accessible(socket.assigns.current_user),
       reload: :fresh
     )
     |> load_steps()

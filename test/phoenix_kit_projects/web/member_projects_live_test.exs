@@ -7,7 +7,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
   use PhoenixKitProjects.LiveCase, async: false
 
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.Members
+  alias PhoenixKitProjects.{AssigneeFixtures, Members, Projects}
 
   defp user_fixture do
     {:ok, user} =
@@ -39,6 +39,27 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
     refute html =~ other.name
     # The badge itself (a bare "member" also matched element ids).
     assert html =~ ~r{<span class="badge badge-ghost badge-sm shrink-0">\s*member\s*</span>}
+  end
+
+  test "the module switched off closes the page like every other surface",
+       %{conn: conn, user: user, mine: mine} do
+    step = AssigneeFixtures.task!(mine, "Step", [{"person", AssigneeFixtures.person!(user).uuid}])
+
+    {:ok, _} = Projects.start_project(mine)
+
+    # The list and the viewer's own steps: the bell names the project too.
+    {:ok, view, _html} = live(conn, "/en/dashboard/projects")
+    assert has_element?(view, "#my-projects", mine.name)
+    assert has_element?(view, "#my-step-#{step.uuid}")
+
+    {:ok, _} = PhoenixKit.Settings.update_boolean_setting("projects_enabled", false)
+
+    {:ok, view, _html} = live(conn, "/en/dashboard/projects")
+    refute has_element?(view, "#my-projects")
+    refute has_element?(view, "#my-step-#{step.uuid}")
+
+    {:ok, _view, html} = live(conn, "/en/dashboard/projects?open=#{mine.uuid}")
+    refute html =~ "member-project-host-"
   end
 
   test "templates never list", %{conn: conn, user: user} do
