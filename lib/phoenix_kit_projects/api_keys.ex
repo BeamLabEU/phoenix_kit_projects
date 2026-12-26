@@ -28,8 +28,9 @@ defmodule PhoenixKitProjects.ApiKeys do
   agent. Keys are managed on Projects → API keys (`Web.ApiKeysLive`): a
   person their own, administrators everyone's.
 
-  `idempotent/3` is the retry guard for the API's appends: a response stored
-  under (key, `Idempotency-Key`) is answered again on replay.
+  `idempotent/4` is the retry guard for the API's appends: a response stored
+  under (key, `Idempotency-Key`) is answered again on replay, and the same
+  header with a different request is refused.
   """
 
   import Ecto.Query
@@ -925,17 +926,28 @@ defmodule PhoenixKitProjects.ApiKeys do
   provably gone, and the retry takes the reservation over and runs the work.
   Never two runs side by side, never a key stuck for ever.
 
+  **One header, one request.** `request_hash` (the canonical hash of the
+  request, `Web.Api.Json.request_hash/1`) is stored with the reservation. The
+  same header sent with a DIFFERENT request — another body, path or method —
+  is refused with 409 `idempotency_key_reused` and runs nothing, whether the
+  first answer is stored or the first request died holding a pending row;
+  replaying the first answer would tell the caller a write it never made
+  went through. A row stored without a hash (before V32) replays as before,
+  and a nil `request_hash` compares with nothing.
+
   What remains is the one window no scheme closes: a request that died
   AFTER its work committed and BEFORE its answer was stored is run again by
   the retry. Needs session-stable connections — a transaction-pooling proxy
   (PgBouncer's transaction mode) between the app and Postgres would make
   the lock meaningless.
   """
-  @spec idempotent(ApiKey.t(), String.t() | nil, (-> {integer(), map()})) ::
+  @spec idempotent(ApiKey.t(), String.t() | nil, (-> {integer(), map()}), String.t() | nil) ::
           {:ok, integer(), map()} | {:replay, integer(), map()}
-  def idempotent(%ApiKey{}, nil, fun), do: wrap(fun.())
+  def idempotent(key, idempotency_key, fun, request_hash \\ nil)
 
-  def idempotent(%ApiKey{uuid: key_uuid}, idempotency_key, fun)
+  def idempotent(%ApiKey{}, nil, fun, _request_hash), do: wrap(fun.())
+
+  def idempotent(%ApiKey{uuid: key_uuid}, idempotency_key, fun, request_hash)
       when is_binary(idempotency_key) do
     # The checkout is the lease: it must outlive any request, and the pool's
     # default 15 s would drop a slow one's connection (and lock) mid-work.
@@ -944,7 +956,7 @@ defmodule PhoenixKitProjects.ApiKeys do
         case advisory_lock(key_uuid, idempotency_key) do
           :locked ->
             try do
-              locked(key_uuid, idempotency_key, fun)
+              locked(key_uuid, idempotency_key, request_hash, fun)
             after
               advisory_unlock(key_uuid, idempotency_key)
             end
@@ -972,14 +984,31 @@ defmodule PhoenixKitProjects.ApiKeys do
   # found here belongs to a request that died (it would hold the lock
   # otherwise), so it is taken over. A 5xx frees the key again so a retry
   # may run the work.
-  defp locked(key_uuid, idempotency_key, fun) do
+  #
+  # A row held for another request (`{:reused, row}`) is answered here and
+  # never reaches `run_reserved/2`, so the refusal is not stored over the
+  # first request's answer.
+  defp locked(key_uuid, idempotency_key, request_hash, fun) do
     prune_expired(key_uuid)
 
-    case reserve(key_uuid, idempotency_key) do
+    case reserve(key_uuid, idempotency_key, request_hash) do
       {:reserved, row} -> run_reserved(row, fun)
       {:stored, %ApiIdempotency{status: status, body: body}} -> {:replay, status, body}
+      {:reused, row} -> reused(row)
       :unavailable -> unavailable()
     end
+  end
+
+  defp reused(%ApiIdempotency{inserted_at: at}) do
+    {:ok, 409,
+     %{
+       error: %{
+         code: "idempotency_key_reused",
+         message:
+           "This Idempotency-Key was already used for a different request, so nothing was done. A retry must send the first request unchanged; a new write needs a new key. If you meant to correct what the first request recorded, read it back first.",
+         details: %{first_request_at: at && DateTime.to_iso8601(at)}
+       }
+     }}
   end
 
   # The lock or the reservation could not be had (the database refused the
@@ -1038,7 +1067,7 @@ defmodule PhoenixKitProjects.ApiKeys do
   # one of those headers runs as new. Only stored answers (status > 0): a
   # pending row belongs to a request that may still hold its lock.
   defp prune_expired(key_uuid) do
-    cutoff = DateTime.add(DateTime.utc_now(), -@retention_hours * 3600, :second)
+    cutoff = retention_cutoff()
 
     RepoHelper.repo().delete_all(
       from(i in ApiIdempotency,
@@ -1051,14 +1080,20 @@ defmodule PhoenixKitProjects.ApiKeys do
     _ -> :ok
   end
 
-  defp reserve(key_uuid, idempotency_key) do
+  defp reserve(key_uuid, idempotency_key, request_hash) do
     # `insert_all` with `on_conflict: :nothing` says how many rows it
     # wrote: one means the key is ours, zero means a row is there already.
-    row = %{api_key_uuid: key_uuid, idempotency_key: idempotency_key, status: 0, body: %{}}
+    row = %{
+      api_key_uuid: key_uuid,
+      idempotency_key: idempotency_key,
+      status: 0,
+      body: %{},
+      request_hash: request_hash
+    }
 
     case RepoHelper.repo().insert_all(ApiIdempotency, [row], on_conflict: :nothing) do
       {1, _} -> {:reserved, pending_row(key_uuid, idempotency_key)}
-      _ -> existing(key_uuid, idempotency_key)
+      _ -> existing(key_uuid, idempotency_key, request_hash)
     end
   rescue
     e ->
@@ -1066,17 +1101,57 @@ defmodule PhoenixKitProjects.ApiKeys do
       :unavailable
   end
 
-  defp existing(key_uuid, idempotency_key) do
+  defp existing(key_uuid, idempotency_key, request_hash) do
     case RepoHelper.repo().get_by(ApiIdempotency,
            api_key_uuid: key_uuid,
            idempotency_key: idempotency_key
          ) do
-      # Pending, and we hold the lock: the request that reserved it is gone.
-      %ApiIdempotency{status: 0} -> {:reserved, pending_row(key_uuid, idempotency_key)}
-      %ApiIdempotency{} = stored -> {:stored, stored}
       # Freed between the conflict and the read (a 5xx released it): ours now.
-      nil -> reserve(key_uuid, idempotency_key)
+      nil ->
+        reserve(key_uuid, idempotency_key, request_hash)
+
+      %ApiIdempotency{} = row ->
+        cond do
+          # Pending, and we hold the lock: the request that reserved it is
+          # gone. Past the window it binds nothing any more (pending rows are
+          # never pruned, so it would otherwise refuse its header for ever).
+          row.status == 0 and expired?(row) -> take_over(%{row | request_hash: nil}, request_hash)
+          other_request?(row, request_hash) -> {:reused, row}
+          # Within the window: taken over by the same request, as its own.
+          row.status == 0 -> take_over(row, request_hash)
+          true -> {:stored, row}
+        end
     end
+  end
+
+  defp expired?(%ApiIdempotency{inserted_at: %DateTime{} = at}),
+    do: DateTime.compare(at, retention_cutoff()) == :lt
+
+  defp expired?(_), do: false
+
+  defp retention_cutoff, do: DateTime.add(DateTime.utc_now(), -@retention_hours * 3600, :second)
+
+  # Both hashes known and different. A row from before V32 (or a caller that
+  # sent none) compares with nothing.
+  defp other_request?(%ApiIdempotency{request_hash: stored}, request_hash),
+    do: is_binary(stored) and is_binary(request_hash) and stored != request_hash
+
+  # The reservation's time restarts with the request that now holds it, so
+  # its answer is kept the whole window (a row reserved days ago and taken
+  # over would otherwise be pruned at once); a reservation made before V32
+  # takes this request's hash.
+  defp take_over(row, request_hash) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    set = [inserted_at: now, request_hash: request_hash || row.request_hash]
+
+    RepoHelper.repo().update_all(
+      from(i in ApiIdempotency,
+        where: i.api_key_uuid == ^row.api_key_uuid and i.idempotency_key == ^row.idempotency_key
+      ),
+      set: set
+    )
+
+    {:reserved, pending_row(row.api_key_uuid, row.idempotency_key)}
   end
 
   defp pending_row(key_uuid, idempotency_key),
