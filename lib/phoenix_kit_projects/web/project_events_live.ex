@@ -20,15 +20,32 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
   import PhoenixKitProjects.Web.Components.TimeInput, only: [clock_input: 1]
   import PhoenixKitProjects.Web.Components.DescriptionEditor, only: [description_editor: 1]
   import PhoenixKitProjects.Web.Components.RichText, only: [rich_text: 1]
+  import PhoenixKitProjects.Web.Components.DurationInput, only: [duration_input: 1]
 
   alias PhoenixKitProjects.Web.Components.DescriptionEditor
 
-  alias PhoenixKitProjects.{CalendarDisplay, Extensions, L10n, Paths, ProjectEvents, Projects}
+  alias PhoenixKit.Users.Auth
+  alias PhoenixKit.Users.Auth.Scope
+
+  alias PhoenixKitProjects.{
+    Authz,
+    CalendarDisplay,
+    Extensions,
+    Features,
+    L10n,
+    Ledger,
+    Paths,
+    ProjectEvents,
+    Projects
+  }
+
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.ProjectEvent
   alias PhoenixKitProjects.Web.Components.ConfirmAction
+  alias PhoenixKitProjects.Web.Components.DurationInput
   alias PhoenixKitProjects.Web.Components.TimeInput
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
+  alias PhoenixKitProjects.Web.ListUi
 
   require Logger
 
@@ -54,9 +71,16 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
        today: L10n.local_date(DateTime.utc_now()),
        selected: nil,
        selected_item: nil,
-       modal_open: false,
-       modal_date: nil
+       # The selected event's "Log what happened" form, and the time already
+       # logged against it (`metadata.event_uuid`).
+       log_open: false,
+       event_entries: [],
+       # A hub's "Add to project… → Event" mounts this tab with the form
+       # open (`"intent" => "add"`, `Extensions.Extension`'s tab contract).
+       modal_open: session["intent"] == "add" and session["can_write"] == true,
+       modal_date: if(session["intent"] == "add", do: L10n.local_date(DateTime.utc_now()))
      )
+     |> assign_log_rights()
      |> load_events()}
   end
 
@@ -74,14 +98,22 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
         _ -> nil
       end
 
-    {:noreply, socket |> load_events() |> assign(selected: selected)}
+    {:noreply, socket |> load_events() |> select_event(selected)}
   end
 
   # Who may do what here changed: the right this tab was handed at mount is
   # asked again (the buttons follow; every write asks for itself anyway).
+  # The project is read again first: its floors and feature flags live on it.
   def handle_info({:projects, event, _payload}, socket)
-      when event in [:project_members_changed, :project_grants_changed, :project_updated] do
-    {:noreply, assign(socket, can_write: may_write?(socket))}
+      when event in [
+             :project_members_changed,
+             :project_grants_changed,
+             :project_updated,
+             :project_features_changed,
+             :project_modules_changed
+           ] do
+    socket = reload_project(socket)
+    {:noreply, socket |> assign(can_write: may_write?(socket)) |> assign_log_rights()}
   end
 
   # An extension's own dated things changed (the CRM planned, moved or
@@ -96,7 +128,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
 
   def handle_info({:calendar_event_click, uuid}, socket) do
     selected = socket.assigns.project && ProjectEvents.get(socket.assigns.project.uuid, uuid)
-    {:noreply, assign(socket, selected: selected)}
+    {:noreply, select_event(socket, selected)}
   end
 
   # A day click opens the new-event form only for someone who may add one
@@ -122,7 +154,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
   # A destructive action asks first through core's confirm modal
   # (`Components.ConfirmAction`); only these events may be put behind it.
   def handle_event("request_confirm", params, socket),
-    do: {:noreply, ConfirmAction.request(socket, params, ~w(delete_event))}
+    do: {:noreply, ConfirmAction.request(socket, params, ~w(delete_event cancel_event))}
 
   def handle_event("confirm_action_cancel", _params, socket),
     do: {:noreply, ConfirmAction.clear(socket)}
@@ -145,7 +177,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
   end
 
   def handle_event("close_detail", _params, socket) do
-    {:noreply, assign(socket, selected: nil, selected_item: nil)}
+    {:noreply, socket |> select_event(nil) |> assign(selected_item: nil)}
   end
 
   def handle_event("select_item", %{"id" => id}, socket),
@@ -153,7 +185,48 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
 
   def handle_event("select_event", %{"uuid" => uuid}, socket) do
     selected = socket.assigns.project && ProjectEvents.get(socket.assigns.project.uuid, uuid)
-    {:noreply, assign(socket, selected: selected)}
+    {:noreply, select_event(socket, selected)}
+  end
+
+  # Called off, and back on. The row stays either way (`ProjectEvents.cancel/2`).
+  def handle_event("cancel_event", %{"uuid" => uuid}, socket),
+    do: set_cancelled(socket, uuid, &ProjectEvents.cancel/2, gettext("Event called off."))
+
+  def handle_event("restore_event", %{"uuid" => uuid}, socket),
+    do: set_cancelled(socket, uuid, &ProjectEvents.restore/2, gettext("Event is back on."))
+
+  # "Log what happened": the time the event took, on the project's ledger,
+  # linked to the event (`metadata.event_uuid`).
+  def handle_event("open_event_log", _params, socket) do
+    if socket.assigns.can_log and loggable?(socket.assigns.selected),
+      do: {:noreply, assign(socket, log_open: true)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event("close_event_log", _params, socket),
+    do: {:noreply, assign(socket, log_open: false)}
+
+  def handle_event("log_event_time", %{"uuid" => uuid} = params, socket) do
+    # The project as stored now: its floors and features may have changed
+    # since the mount.
+    project = socket.assigns.project && Projects.get_project(socket.assigns.project.uuid)
+    socket = socket |> assign(project: project) |> assign_log_rights()
+
+    with true <- socket.assigns.can_log,
+         %ProjectEvent{} = event <- project && ProjectEvents.get(project.uuid, uuid),
+         true <- loggable?(event),
+         {:ok, minutes} <- DurationInput.to_minutes(params["duration"]) do
+      log_event_time(socket, project, event, minutes, params)
+    else
+      :error ->
+        {:noreply, put_flash(socket, :error, gettext("Enter a positive amount of time."))}
+
+      _ ->
+        {:noreply,
+         socket
+         |> assign(log_open: false)
+         |> put_flash(:error, gettext("This event can't have time logged on it."))}
+    end
   end
 
   def handle_event("create_event", params, socket) do
@@ -166,19 +239,25 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
         {:noreply, socket}
 
       {true, project} ->
-        case ProjectEvents.create(project, event_attrs(params),
-               actor_uuid: socket.assigns.current_user_uuid
-             ) do
-          {:ok, event} ->
+        with {:ok, attrs} <- event_attrs(params),
+             {:ok, event} <-
+               ProjectEvents.create(project, attrs, actor_uuid: socket.assigns.current_user_uuid) do
+          {:noreply,
+           socket
+           |> assign(
+             modal_open: false,
+             modal_date: nil,
+             anchor_date: event_date(event, event.starts_at)
+           )
+           |> load_events()
+           |> put_flash(:info, gettext("Event added."))}
+        else
+          {:error, :no_start_time} ->
+            {:noreply, put_flash(socket, :error, gettext("Pick a start time, or tick All day."))}
+
+          {:error, :bad_time} ->
             {:noreply,
-             socket
-             |> assign(
-               modal_open: false,
-               modal_date: nil,
-               anchor_date: event_date(event, event.starts_at)
-             )
-             |> load_events()
-             |> put_flash(:info, gettext("Event added."))}
+             put_flash(socket, :error, gettext("A time could not be read; type it as 09:30."))}
 
           {:error, %Ecto.Changeset{} = changeset} ->
             {:noreply, put_flash(socket, :error, first_error(changeset))}
@@ -197,7 +276,18 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
        |> load_events()
        |> put_flash(:info, gettext("Event removed."))}
     else
-      _ -> {:noreply, socket}
+      # A refusal says so, like cancelling does (a member demoted with the
+      # tab open pressed Delete and nothing happened).
+      false ->
+        {:noreply,
+         put_flash(socket, :error, gettext("You don't have permission to change events."))}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, gettext("Could not remove the event."))}
+
+      # Gone already (another tab): show what is there.
+      _ ->
+        {:noreply, socket |> assign(selected: nil) |> load_events()}
     end
   end
 
@@ -213,6 +303,16 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
 
   # ── Internals ───────────────────────────────────────────────────
 
+  # A project deleted meanwhile keeps the struct the tab was mounted with.
+  defp reload_project(%{assigns: %{project: %{uuid: uuid}}} = socket) do
+    case Projects.get_project(uuid) do
+      %{} = project -> assign(socket, project: project)
+      _ -> socket
+    end
+  end
+
+  defp reload_project(socket), do: socket
+
   # The tab's write right as it stands now (`WebHelpers.tab_write?/5`), not
   # only as the hub handed it at mount.
   defp may_write?(socket) do
@@ -224,6 +324,135 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
       "events"
     )
   end
+
+  defp set_cancelled(socket, uuid, fun, message) do
+    with true <- may_write?(socket),
+         %{} = project <- socket.assigns.project,
+         %ProjectEvent{} = event <- ProjectEvents.get(project.uuid, uuid),
+         {:ok, event} <- fun.(event, actor_uuid: socket.assigns.current_user_uuid) do
+      {:noreply,
+       socket
+       |> load_events()
+       |> select_event(event)
+       |> put_flash(:info, message)}
+    else
+      false ->
+        {:noreply,
+         put_flash(socket, :error, gettext("You don't have permission to change events."))}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  # The event shown in the detail panel, with the time already logged on it.
+  defp select_event(socket, %ProjectEvent{} = event) do
+    keep_form = match?(%ProjectEvent{uuid: uuid} when uuid == event.uuid, socket.assigns.selected)
+
+    assign(socket,
+      selected: event,
+      log_open: keep_form and socket.assigns.log_open and loggable?(event),
+      event_entries: event_entries(socket, event)
+    )
+  end
+
+  defp select_event(socket, _none),
+    do: assign(socket, selected: nil, log_open: false, event_entries: [])
+
+  defp event_entries(%{assigns: %{project: %{uuid: project_uuid}}}, %ProjectEvent{uuid: uuid}) do
+    if Features.on?(project_uuid, "ledger"),
+      do: Ledger.list_entries(project_uuid, metadata: %{"event_uuid" => uuid}, limit: 20),
+      else: []
+  rescue
+    _ -> []
+  end
+
+  defp event_entries(_socket, _event), do: []
+
+  # Who may log the time an event took: the project keeps time on the project
+  # as a whole (`ledger` + `project_time`, as the project page's Log time
+  # asks) and the viewer holds `:log_time` there now. Asked at mount, when the
+  # project, its members, grants, features or modules change, and again on
+  # every save.
+  defp assign_log_rights(socket) do
+    assign(socket,
+      can_log: may_log?(socket.assigns.project, socket.assigns.current_user_uuid),
+      billable?: billable?(socket.assigns.project)
+    )
+  end
+
+  defp may_log?(%{uuid: _} = project, user_uuid) when is_binary(user_uuid) do
+    with true <- Features.on?(project, "ledger") and Features.on?(project, "project_time"),
+         %{is_active: true} = user <- Auth.get_user(user_uuid) do
+      Authz.can?(Scope.for_user(user), project, :log_time)
+    else
+      _ -> false
+    end
+  rescue
+    _ -> false
+  end
+
+  defp may_log?(_project, _user_uuid), do: false
+
+  defp billable?(%{uuid: _} = project), do: Features.on?(project, "billable") == true
+  defp billable?(_project), do: false
+
+  # Time can be logged on an event that took place: not called off, and over
+  # (an all-day one by the viewer's date, as Upcoming judges it).
+  defp loggable?(%ProjectEvent{} = e) do
+    now = DateTime.utc_now()
+    not ProjectEvent.cancelled?(e) and ProjectEvent.over_on?(e, now, L10n.local_date(now))
+  end
+
+  defp loggable?(_event), do: false
+
+  # What the form starts with: the event's own length, else an hour.
+  defp event_minutes(%ProjectEvent{all_day: false, ends_at: %DateTime{} = ends_at} = e) do
+    minutes = div(DateTime.diff(ends_at, e.starts_at), 60)
+    if minutes > 0, do: min(minutes, 24 * 60), else: 60
+  end
+
+  defp event_minutes(_event), do: 60
+
+  defp log_event_time(socket, project, event, minutes, params) do
+    opts =
+      [
+        note: blank_to_nil(params["note"]),
+        billable: socket.assigns.billable? and params["billable"] in ["true", "on"],
+        actor_uuid: socket.assigns.current_user_uuid,
+        metadata: %{"event_uuid" => event.uuid}
+      ] ++ entry_times(event, minutes)
+
+    case Ledger.log_time(project, minutes, opts) do
+      {:ok, _entry} ->
+        {:noreply,
+         socket
+         |> assign(log_open: false)
+         |> select_event(event)
+         |> put_flash(:info, gettext("Time logged."))}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, gettext("Could not log the time."))}
+    end
+  end
+
+  # A timed event's time runs from its start; an all-day one's is dated at
+  # noon of its first day, in the viewer's zone (the Hours page's rule for an
+  # entry with a day only), so it lands on that day.
+  defp entry_times(%ProjectEvent{all_day: true} = e, _minutes) do
+    case L10n.from_wall(NaiveDateTime.new!(DateTime.to_date(e.starts_at), ~T[12:00:00])) do
+      %DateTime{} = noon -> [ended_at: DateTime.truncate(noon, :second)]
+      _ -> []
+    end
+  end
+
+  # Never past now: more time than the event lasted ends no later than now.
+  defp entry_times(%ProjectEvent{starts_at: starts_at}, minutes) do
+    ended_at = starts_at |> DateTime.add(minutes * 60) |> earliest(DateTime.utc_now())
+    [started_at: starts_at, ended_at: DateTime.truncate(ended_at, :second)]
+  end
+
+  defp earliest(a, b), do: if(DateTime.compare(a, b) == :gt, do: b, else: a)
 
   defp load_events(socket) do
     case socket.assigns.project do
@@ -334,6 +563,8 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
   # dropped an all-day event from Upcoming for its ENTIRE active day
   # (panel round, Grok) — compare by date instead; timed events keep the
   # instant comparison.
+  defp still_upcoming?(%ProjectEvent{cancelled_at: %DateTime{}}, _now, _today), do: false
+
   defp still_upcoming?(%ProjectEvent{all_day: true} = e, _now, today) do
     last_day = DateTime.to_date(e.ends_at || e.starts_at)
     Date.compare(last_day, today) != :lt
@@ -363,11 +594,15 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
         "#{L10n.local_time(e.starts_at)} #{e.title}"
       end
 
+    # Called off: kept on the grid, greyed and marked, like an extension's
+    # cancelled item, so the day still explains itself.
+    cancelled = ProjectEvent.cancelled?(e)
+
     PhoenixLiveCalendar.event(e.uuid, start_d,
-      title: title,
+      title: if(cancelled, do: "✕ " <> title, else: title),
       end: end_d,
       all_day: true,
-      color: "bg-info"
+      color: if(cancelled, do: "bg-neutral", else: "bg-info")
     )
   end
 
@@ -379,10 +614,33 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
     socket |> assign(anchor_date: %{shifted | day: 1}) |> load_events()
   end
 
+  # `{:ok, attrs}`, or why the times can't be saved. "All day" comes ticked,
+  # so a start time picked beside it is what was meant: the event is timed (it
+  # used to drop the time without a word). A timed event needs a start time
+  # (it was saved at 00:00), and a time that does not read is refused, never
+  # read as midnight; an explicit 00:00 is a time like any other.
   defp event_attrs(params) do
     # The clock selects post their parts; folded back to "HH:MM" (or "").
     params = TimeInput.normalize(params, ~w(start_time end_time))
-    all_day = params["all_day"] in ["true", "on"]
+    start_time = blank_to_nil(params["start_time"])
+    all_day = params["all_day"] in ["true", "on"] and is_nil(start_time)
+
+    cond do
+      not all_day and is_nil(start_time) -> {:error, :no_start_time}
+      not all_day and not readable_time?(params["end_time"]) -> {:error, :bad_time}
+      not readable_time?(start_time) -> {:error, :bad_time}
+      true -> {:ok, timed_attrs(params, all_day)}
+    end
+  end
+
+  defp readable_time?(value) do
+    case blank_to_nil(value) do
+      nil -> true
+      time -> match?({:ok, _}, Time.from_iso8601("#{time}:00"))
+    end
+  end
+
+  defp timed_attrs(params, all_day) do
     starts_at = parse_moment(params["date"], params["start_time"], all_day)
 
     # A timed end WITHOUT an end date means "same day": the End date is
@@ -601,6 +859,12 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
               <span :if={@selected.all_day} class="badge badge-ghost badge-sm">
                 {gettext("All day")}
               </span>
+              <span
+                :if={ProjectEvent.cancelled?(@selected)}
+                class="badge badge-error badge-outline badge-sm"
+              >
+                {gettext("Cancelled")}
+              </span>
             </div>
             <div :if={@selected.location} class="flex items-center gap-2">
               <.icon name="hero-map-pin" class="w-4 h-4 opacity-60" />
@@ -612,8 +876,93 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
               scope={assigns[:phoenix_kit_current_scope]}
               class="text-base-content/70"
             />
+            <%!-- What was logged against the event ("Log what happened"). --%>
+            <div
+              :if={@event_entries != []}
+              id={"event-logged-#{@selected.uuid}"}
+              class="flex flex-col gap-1 border-t border-base-200 pt-2"
+            >
+              <span class="text-xs font-medium text-base-content/60">{gettext("Logged")}</span>
+              <div :for={entry <- @event_entries} class="flex items-center gap-2 text-xs">
+                <.icon name="hero-clock" class="w-3.5 h-3.5 opacity-60" />
+                <span class="font-medium">{ListUi.format_minutes(Decimal.to_float(entry.amount))}</span>
+                <span :if={entry.note} class="truncate text-base-content/70">{entry.note}</span>
+              </div>
+            </div>
+            <form
+              :if={@log_open}
+              id={"event-log-form-#{@selected.uuid}"}
+              phx-submit="log_event_time"
+              class="flex flex-col gap-3 border-t border-base-200 pt-3"
+            >
+              <input type="hidden" name="uuid" value={@selected.uuid} />
+              <.duration_input
+                id={"event-log-duration-#{@selected.uuid}"}
+                name="duration"
+                label={gettext("How long")}
+                minutes={event_minutes(@selected)}
+                required
+              />
+              <.input
+                id={"event-log-note-#{@selected.uuid}"}
+                name="note"
+                value={@selected.title}
+                label={gettext("Note")}
+                class="input-sm"
+              />
+              <.checkbox
+                :if={@billable?}
+                id={"event-log-billable-#{@selected.uuid}"}
+                name="billable"
+                label={gettext("Billable")}
+                class="checkbox-primary checkbox-sm"
+                wrapper_class="gap-2"
+              />
+              <div class="flex justify-end gap-2">
+                <.button type="button" variant="ghost" size="sm" phx-click="close_event_log">
+                  {gettext("Cancel")}
+                </.button>
+                <.button type="submit" size="sm" phx-disable-with={gettext("Logging…")}>
+                  {gettext("Log time")}
+                </.button>
+              </div>
+            </form>
           </div>
           <:actions>
+            <%!-- Past and not called off: what happened goes on the
+                 project's time, linked to this event. --%>
+            <.button
+              :if={@can_log and not @log_open and loggable?(@selected)}
+              type="button"
+              size="sm"
+              phx-click="open_event_log"
+            >
+              <.icon name="hero-pencil-square" class="w-4 h-4" /> {gettext("Log what happened")}
+            </.button>
+            <.button
+              :if={@can_write and not ProjectEvent.cancelled?(@selected)}
+              type="button"
+              variant="ghost"
+              size="sm"
+              {ConfirmAction.ask("cancel_event",
+                uuid: @selected.uuid,
+                title: gettext("Call off “%{title}”?", title: @selected.title),
+                message: gettext("It stays on the calendar, marked as cancelled."),
+                confirm: gettext("Call off")
+              )}
+            >
+              <.icon name="hero-x-circle" class="w-4 h-4" /> {gettext("Call off")}
+            </.button>
+            <.button
+              :if={@can_write and ProjectEvent.cancelled?(@selected)}
+              type="button"
+              variant="ghost"
+              size="sm"
+              phx-click="restore_event"
+              phx-value-uuid={@selected.uuid}
+            >
+              <.icon name="hero-arrow-uturn-left" class="w-4 h-4" /> {gettext("Back on")}
+            </.button>
             <.button
               :if={@can_write}
               type="button"

@@ -93,6 +93,16 @@ defmodule PhoenixKitProjects.Paths do
   """
   @spec projects() :: String.t()
   def projects, do: Routes.path(@base)
+
+  @doc """
+  A project on the member dashboard (`/dashboard/projects?open=<uuid>`): the
+  way in for a member who cannot reach the admin pages. The page opens it
+  only for a member of it.
+  """
+  @spec member_project(binary()) :: String.t()
+  def member_project(project_uuid) when is_binary(project_uuid),
+    do: Routes.path("/dashboard/projects") <> "?open=" <> project_uuid
+
   @doc "New-project form."
   @spec new_project() :: String.t()
   def new_project, do: Routes.path("#{@base}/new")

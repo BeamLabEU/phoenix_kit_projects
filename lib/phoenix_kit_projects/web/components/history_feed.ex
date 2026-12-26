@@ -445,6 +445,15 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp activity_sentence("projects.event_created", _), do: gettext("added an event")
   defp activity_sentence("projects.event_updated", _), do: gettext("changed an event")
   defp activity_sentence("projects.event_deleted", _), do: gettext("removed an event")
+  defp activity_sentence("projects.event_cancelled", _), do: gettext("called off an event")
+  defp activity_sentence("projects.invoice_generated", _), do: gettext("made a draft invoice")
+
+  defp activity_sentence("projects.invoice_released", _),
+    do: gettext("gave back the hours of a voided invoice")
+
+  defp activity_sentence("projects.event_restored", _),
+    do: gettext("put a called-off event back on")
+
   defp activity_sentence("projects.health_updated", _), do: gettext("set the project's health")
   defp activity_sentence("projects.assignment_reassigned", _), do: gettext("handed")
 
@@ -560,7 +569,7 @@ defmodule PhoenixKitProjects.Web.Components.HistoryFeed do
   defp field_label("priority"), do: gettext("Priority")
   defp field_label("progress_pct"), do: gettext("Progress")
   defp field_label("repeat_rule"), do: gettext("Repeats")
-  defp field_label("counts_weekends"), do: gettext("Count weekends in schedule")
+  defp field_label("counts_weekends"), do: gettext("Count weekends")
   defp field_label("start_mode"), do: gettext("Start")
   defp field_label("scheduled_start_date"), do: gettext("Start date")
   defp field_label("external_url"), do: gettext("Link")

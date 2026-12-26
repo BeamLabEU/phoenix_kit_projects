@@ -19,12 +19,14 @@ defmodule PhoenixKitProjects.Web.Api.EventsController do
          {:ok, conn} <- require_events(conn),
          {:ok, conn} <- Json.require_action(conn, :view),
          {:ok, from} <- bound(params["from"], "from"),
-         {:ok, before} <- bound(params["until"], "until") do
+         {:ok, before} <- bound(params["until"], "until"),
+         {:ok, cancelled} <- cancelled(params["cancelled"]) do
       # One more than the cap, to tell a full page from a cut one.
       events =
         ProjectEvents.list_for_project(conn.assigns.pk_project.uuid,
           from: from,
           before: before,
+          cancelled: cancelled,
           limit: @limit + 1
         )
 
@@ -68,6 +70,7 @@ defmodule PhoenixKitProjects.Web.Api.EventsController do
       ends_at: e.ends_at,
       all_day: e.all_day,
       location: e.location,
+      cancelled_at: Map.get(e, :cancelled_at),
       inserted_at: e.inserted_at,
       updated_at: e.updated_at
     }
@@ -118,6 +121,22 @@ defmodule PhoenixKitProjects.Web.Api.EventsController do
       error ->
         error
     end
+  end
+
+  # `cancelled=false` leaves the events called off out (before the cap, so a
+  # page is never short of live ones); absent or `true` lists them all, as
+  # it always did: an older client that ignores `cancelled_at` keeps its
+  # answer. Anything else is a 422.
+  defp cancelled(nil), do: {:ok, nil}
+  defp cancelled(""), do: {:ok, nil}
+  defp cancelled("true"), do: {:ok, nil}
+  defp cancelled("false"), do: {:ok, false}
+
+  defp cancelled(_value) do
+    why = "must be true or false"
+
+    {:error,
+     Json.error_body(422, "validation_failed", "cancelled #{why}.", %{"cancelled" => [why]})}
   end
 
   defp invalid(field) do

@@ -200,7 +200,18 @@ defmodule PhoenixKitProjects.Web.ProjectWhiteboardsLive do
 
       {:noreply, socket |> reload_boards() |> put_flash(:info, gettext("Whiteboard removed."))}
     else
-      _ -> {:noreply, socket}
+      # A refusal says so, like the create beside it (a member demoted with
+      # the tab open pressed Delete and nothing happened).
+      false ->
+        {:noreply,
+         put_flash(socket, :error, gettext("You don't have permission to change whiteboards."))}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, gettext("Could not remove the whiteboard."))}
+
+      # Gone already (another tab), or no user to act as: show what is there.
+      _ ->
+        {:noreply, reload_boards(socket)}
     end
   end
 

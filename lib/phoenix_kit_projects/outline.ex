@@ -282,7 +282,8 @@ defmodule PhoenixKitProjects.Outline do
   `with_project_lock/2`; outside one the status events are sent at once.
   """
   @spec settle_placed(Assignment.t()) :: [binary()]
-  def settle_placed(%Assignment{} = a), do: settle_tree(a.project_uuid)
+  def settle_placed(%Assignment{} = a),
+    do: settle_tree(a.project_uuid, nil, touched: [a.parent_uuid])
 
   @doc """
   Brings every task that has subtasks in line with them, after the shape
@@ -293,38 +294,100 @@ defmodule PhoenixKitProjects.Outline do
   business. Must run inside the project lock (`with_project_lock/2`), which
   announces the status changes after commit (outside one they are sent at
   once). Returns the uuids it changed.
+
+  Only the parents whose subtasks the write changed tick themselves (one
+  reopened by hand stays open through an unrelated move): pass `before:`,
+  the `shape/1` read before the write, or `touched:`, the parents it
+  changed. With neither, every parent may tick.
   """
-  @spec settle_tree(binary(), binary() | nil) :: [binary()]
-  def settle_tree(project_uuid, actor_uuid \\ nil) do
+  @spec settle_tree(binary(), binary() | nil, keyword()) :: [binary()]
+  def settle_tree(project_uuid, actor_uuid \\ nil, opts \\ []) do
     rows = shape(project_uuid)
     auto? = parent_auto?(project_uuid)
     tasks = Enum.filter(rows, &is_nil(&1.child_project_uuid))
     by_parent = Enum.group_by(tasks, & &1.parent_uuid)
     depths = depths(rows)
+    by_uuid = Map.new(tasks, &{&1.uuid, &1})
+    touched = touched_parents(opts, by_parent)
 
-    {_status, changed} =
+    {_status, changed, _touched} =
       tasks
       |> Enum.filter(&Map.has_key?(by_parent, &1.uuid))
       |> Enum.sort_by(&(-Map.get(depths, &1.uuid, 0)))
-      |> Enum.reduce({Map.new(tasks, &{&1.uuid, &1.status}), []}, fn parent, {status, changed} ->
+      |> Enum.reduce({Map.new(tasks, &{&1.uuid, &1.status}), [], touched}, fn parent,
+                                                                              {status, changed,
+                                                                               touched} ->
         kids = Enum.map(Map.fetch!(by_parent, parent.uuid), &Map.fetch!(status, &1.uuid))
         all_done? = Enum.all?(kids, &(&1 == "done"))
 
         cond do
           status[parent.uuid] == "done" and not all_done? ->
             reopen(project_uuid, [parent])
-            {Map.put(status, parent.uuid, "in_progress"), [parent.uuid | changed]}
 
-          status[parent.uuid] != "done" and all_done? and auto? ->
+            {Map.put(status, parent.uuid, "in_progress"), [parent.uuid | changed],
+             touch(touched, by_uuid, parent)}
+
+          status[parent.uuid] != "done" and all_done? and auto? and
+              touched?(touched, parent.uuid) ->
             mark_done(project_uuid, [parent], actor_uuid)
-            {Map.put(status, parent.uuid, "done"), [parent.uuid | changed]}
+
+            {Map.put(status, parent.uuid, "done"), [parent.uuid | changed],
+             touch(touched, by_uuid, parent)}
 
           true ->
-            {status, changed}
+            {status, changed, touched}
         end
       end)
 
     changed
+  end
+
+  # Which parents' subtasks this write changed (gained, lost, or a status):
+  # only those tick themselves. A done task with an open subtask reopens
+  # wherever it is, but an open one whose subtasks are all done may be one
+  # somebody reopened by hand, and an unrelated move must not tick it again.
+  # `before:` is the `shape/1` taken before the write, `touched:` the parents
+  # named outright; neither means every parent (the old whole-project pass).
+  defp touched_parents(opts, by_parent) do
+    cond do
+      Keyword.has_key?(opts, :touched) ->
+        opts |> Keyword.fetch!(:touched) |> Enum.reject(&is_nil/1) |> MapSet.new()
+
+      is_list(opts[:before]) ->
+        before =
+          opts[:before]
+          |> Enum.filter(&is_nil(&1.child_project_uuid))
+          |> Enum.group_by(& &1.parent_uuid)
+          |> kid_sets()
+
+        now = kid_sets(by_parent)
+
+        (Map.keys(before) ++ Map.keys(now))
+        |> Enum.reject(&(is_nil(&1) or Map.get(before, &1) == Map.get(now, &1)))
+        |> MapSet.new()
+
+      true ->
+        :all
+    end
+  end
+
+  defp kid_sets(by_parent),
+    do:
+      Map.new(by_parent, fn {p, kids} ->
+        {p, kids |> Enum.map(&{&1.uuid, &1.status}) |> Enum.sort()}
+      end)
+
+  defp touched?(:all, _uuid), do: true
+  defp touched?(touched, uuid), do: MapSet.member?(touched, uuid)
+
+  # A parent this pass changed changes its own parent's subtasks.
+  defp touch(:all, _by_uuid, _parent), do: :all
+
+  defp touch(touched, by_uuid, parent) do
+    case by_uuid[parent.uuid] do
+      %{parent_uuid: up} when is_binary(up) -> MapSet.put(touched, up)
+      _ -> touched
+    end
   end
 
   defp tick_below(%Assignment{} = a, actor_uuid) do
@@ -645,7 +708,7 @@ defmodule PhoenixKitProjects.Outline do
         case move_error(by_uuid, branch, a.uuid, parent_uuid, after_uuid) do
           nil ->
             place_branch(a, rows, by_uuid, branch, parent_uuid, after_uuid)
-            settle_tree(a.project_uuid)
+            settle_tree(a.project_uuid, nil, before: rows)
             repo().get!(Assignment, a.uuid)
 
           error ->
@@ -791,6 +854,9 @@ defmodule PhoenixKitProjects.Outline do
   end
 
   defp do_sync(project, lines, known, opts) do
+    # What the tree was, so only the parents this sync changes tick.
+    before = shape(project.uuid)
+
     rows =
       from(a in Assignment,
         where: a.project_uuid == ^project.uuid and a.review_status in ["accepted", "removed"],
@@ -835,7 +901,7 @@ defmodule PhoenixKitProjects.Outline do
 
     order = lines |> nest(subproject_rows(rows)) |> weave(unlisted, rows)
     write_order(project.uuid, order)
-    settle_tree(project.uuid, Keyword.get(opts, :actor_uuid))
+    settle_tree(project.uuid, Keyword.get(opts, :actor_uuid), before: before)
 
     %{
       created: created,
@@ -1244,6 +1310,8 @@ defmodule PhoenixKitProjects.Outline do
   def restore(%Assignment{review_status: "removed"} = a) do
     result =
       with_project_lock(a.project_uuid, fn _project ->
+        before = shape(a.project_uuid)
+
         rows =
           from(x in Assignment,
             where: x.project_uuid == ^a.project_uuid and x.review_status == "removed",
@@ -1263,7 +1331,7 @@ defmodule PhoenixKitProjects.Outline do
         # list read by position).
         restore_order(a.project_uuid)
 
-        settle_tree(a.project_uuid)
+        settle_tree(a.project_uuid, nil, before: before)
         repo().get!(Assignment, a.uuid)
       end)
 

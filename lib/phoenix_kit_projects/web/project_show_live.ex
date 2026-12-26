@@ -102,6 +102,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias PhoenixKitProjects.Web.Crumbs
 
   alias PhoenixKitProjects.Extensions.Registry, as: ExtRegistry
+  alias PhoenixKitProjects.Hours.Format, as: HoursFormat
   alias PhoenixKitProjects.Outline
   alias PhoenixKitProjects.ProjectMove
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
@@ -370,6 +371,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               fx_files: fx_files,
               ext_tabs: ext_tabs,
               ext_mounted: ext_initial_mounted(active_tab),
+              # "Add to project…" re-mounts a tab with its add form open: a
+              # count per tab id, part of the tab's `live_render` id.
+              ext_intent: %{},
               health: Health.get(project),
               health_modal_open: false,
               is_template: is_template,
@@ -448,7 +452,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               reopen_task: nil,
               next_up: nil,
               assignment_labels: %{},
-              invoice_ready?: false
+              invoice_ready?: false,
+              invoices_menu?: false,
+              invoices_open: false,
+              invoices_rows: [],
+              invoice_confirm: nil
             )
             |> WebHelpers.attach_open_embed_hook()
 
@@ -549,6 +557,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       fx_files: true,
       ext_tabs: [],
       ext_mounted: MapSet.new(),
+      ext_intent: %{},
       health: nil,
       health_modal_open: false,
       # The not-found branch still renders the page shell, so every assign
@@ -624,7 +633,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       reopen_task: nil,
       next_up: nil,
       assignment_labels: %{},
-      invoice_ready?: false
+      invoice_ready?: false,
+      invoices_menu?: false,
+      invoices_open: false,
+      invoices_rows: [],
+      invoice_confirm: nil
     ]
   end
 
@@ -740,6 +753,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         fx: fx,
         fx_files: Extensions.enabled?(project, "files"),
         ext_tabs: ext_tabs,
+        # A tab switched off forgets its "Add to project…" pick: switched on
+        # again it mounts plain, never with the form it once opened.
+        ext_intent: Map.take(socket.assigns.ext_intent, Enum.map(ext_tabs, & &1.id)),
         comments_enabled: comments?,
         project_thread?: thread?,
         all_comments?: all?
@@ -1357,6 +1373,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             icon="hero-banknotes"
             label={gettext("Invoice effort")}
           />
+          <.table_row_menu_button
+            :if={assigns[:invoices_menu?]}
+            phx-click="open_invoices"
+            icon="hero-document-text"
+            label={gettext("Invoices")}
+          />
           <MoveProject.locked_menu_item
             :if={is_nil(@project.archived_at) and @move_locks[@project.uuid]}
             reason={@move_locks[@project.uuid]}
@@ -1392,6 +1414,57 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <% end %>
         </.table_row_menu>
         </div>
+    """
+  end
+
+  attr(:project, :map, required: true)
+  attr(:fx, :map, required: true)
+  attr(:embed_mode, :atom, default: :navigate)
+  attr(:add_tabs, :list, default: [])
+
+  # The "Add to project…" menu beside "Add task". Rendered only when it has
+  # something to offer; each pick runs the flow it always had (the sub-project
+  # form, the log-time modal, the tab's own add form).
+  defp add_to_project_menu(assigns) do
+    assigns =
+      assign(assigns,
+        log_time?: assigns.fx[:ledger] == true and assigns.fx[:project_time] == true
+      )
+
+    ~H"""
+    <.table_row_menu
+      :if={@fx.subprojects or @log_time? or @add_tabs != []}
+      id={"project-add-menu-#{@project.uuid}"}
+      label={gettext("Add to project…")}
+      trigger_size="sm"
+      trigger_class="btn btn-outline btn-sm gap-1"
+    >
+      <:trigger>
+        <.icon name="hero-plus" class="w-4 h-4" />
+        <span>{gettext("Add to project…")}</span>
+      </:trigger>
+      <.smart_menu_link
+        :if={@fx.subprojects}
+        navigate={Paths.new_assignment(@project.uuid) <> "?kind=subproject"}
+        emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid, "kind" => "subproject"}}}
+        embed_mode={@embed_mode}
+        icon="hero-folder-plus"
+        label={gettext("Sub-project")}
+      />
+      <.table_row_menu_button
+        :for={tab <- @add_tabs}
+        phx-click="add_via_tab"
+        phx-value-tab={tab.id}
+        icon={tab.add.icon || tab.icon}
+        label={WebHelpers.translate_catalog(tab.add.label)}
+      />
+      <.table_row_menu_button
+        :if={@log_time?}
+        phx-click="open_log_time"
+        icon="hero-clock"
+        label={gettext("Time on the project")}
+      />
+    </.table_row_menu>
     """
   end
 
@@ -2218,7 +2291,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           {:ok, _},
           "assignment"
           |> PhoenixKitComments.create_comment(a.uuid, actor, %{
-            content: note,
+            content: PhoenixKitProjects.RefText.expand(note),
             metadata: %{"handoff_note" => true}
           })
           |> notify_mentions(actor)
@@ -2431,7 +2504,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             {:ok, _},
             "assignment"
             |> PhoenixKitComments.create_comment(uuid, actor, %{
-              content: text,
+              content: PhoenixKitProjects.RefText.expand(text),
               metadata: %{"handoff_note" => true}
             })
             |> notify_mentions(actor)
@@ -3397,6 +3470,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             <.live_component
               module={PhoenixKitComments.Web.CommentsComponent}
               id={"side-panel-comments-#{@project.uuid}"}
+              text_transform={&PhoenixKitProjects.RefText.comment_text/2}
               composer_start_open={true}
               resource_type="project"
               resource_uuid={@project.uuid}
@@ -3630,7 +3704,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     "confirm_start_project" => :lifecycle,
     "open_log_time" => :ledger,
     "save_work_entry" => :ledger,
-    "generate_invoice" => :ledger
+    "generate_invoice" => :ledger,
+    "open_invoices" => :ledger,
+    "release_invoice_hours" => :ledger
   }
 
   # ── Hub permission gating ────────────────────────────────────────
@@ -3690,7 +3766,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # so the lifecycle FLAG was the only thing between a viewer and starting
     # somebody else's project. Same floor as archiving — the other
     # irreversible thing that happens to the container rather than to a task.
-    "confirm_start_project" => :edit_settings
+    "confirm_start_project" => :edit_settings,
+    # Giving hours back from a voided invoice makes them billable and
+    # editable again: the right that billed them (`generate_invoice`).
+    "open_invoices" => :edit_settings,
+    "release_invoice_hours" => :edit_settings
   }
 
   # Task-scoped events carry the task's uuid, and the task is what makes
@@ -3783,6 +3863,27 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # first — it then takes its tick back until that is answered.
   # The side panel beside the list (the boss, 2026-11-18): the viewer's own
   # choice, kept on their account; nothing about the project changes.
+  # "Add to project… → <an extension's add>": its tab, mounted afresh with
+  # `"intent" => "add"` (see `Extensions.Extension`). Only a tab that offers
+  # one, and only for a viewer its write right holds for — the tab asks
+  # again for itself on save.
+  def handle_event("add_via_tab", %{"tab" => id}, socket) when is_binary(id) do
+    case Enum.find(socket.assigns.ext_tabs, &(&1.id == id)) do
+      %{add: %{}} = tab ->
+        if ext_tab_can_write(socket.assigns, tab) do
+          intents = Map.update(socket.assigns.ext_intent, id, 1, &(&1 + 1))
+          {:noreply, socket |> assign(ext_intent: intents) |> activate_tab(id)}
+        else
+          {:noreply, socket}
+        end
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("add_via_tab", _params, socket), do: {:noreply, socket}
+
   def handle_event("side_panel_toggle", _params, socket) do
     panel = socket.assigns[:side_panel] || %{}
     {:noreply, put_side_panel(socket, Map.put(panel, "open", panel["open"] != true))}
@@ -4879,6 +4980,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     {:noreply, assign(socket, health_modal_open: true)}
   end
 
+  defp gated_handle_event("close_invoices", _params, socket),
+    do: {:noreply, assign(socket, invoices_open: false, invoice_confirm: nil)}
+
+  defp gated_handle_event("ask_release_invoice", %{"invoice" => uuid}, socket)
+       when is_binary(uuid),
+       do: {:noreply, assign(socket, invoice_confirm: uuid)}
+
+  defp gated_handle_event("cancel_release_invoice", _params, socket),
+    do: {:noreply, assign(socket, invoice_confirm: nil)}
+
   defp gated_handle_event("close_health_modal", _params, socket) do
     {:noreply, assign(socket, health_modal_open: false)}
   end
@@ -5001,6 +5112,44 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       {:noreply,
        put_flash(socket, :error, gettext("You don't have permission to invoice this project."))}
     end
+  end
+
+  # The invoices this project's refs point at, each with what Billing says
+  # of it now (one read per invoice, on open only), and "Release hours"
+  # where Billing says it is void or has no such invoice (D11).
+  defp gated_handle_event("open_invoices", _params, socket) do
+    {:noreply,
+     assign(socket,
+       invoices_open: true,
+       invoice_confirm: nil,
+       invoices_rows: invoice_rows(socket.assigns.project)
+     )}
+  end
+
+  defp gated_handle_event("release_invoice_hours", %{"invoice" => invoice_uuid}, socket)
+       when is_binary(invoice_uuid) do
+    project = socket.assigns.project
+
+    socket =
+      case Invoicing.release(project, invoice_uuid, actor_uuid: Activity.actor_uuid(socket)) do
+        {:ok, %{entries: count, minutes: minutes}} ->
+          socket
+          |> put_flash(
+            :info,
+            ngettext(
+              "1 entry (%{time}) is billable again.",
+              "%{count} entries (%{time}) are billable again.",
+              count,
+              time: HoursFormat.duration(minutes)
+            )
+          )
+          |> load_ledger()
+
+        {:error, reason} ->
+          put_flash(socket, :error, release_error(reason))
+      end
+
+    {:noreply, assign(socket, invoice_confirm: nil, invoices_rows: invoice_rows(project))}
   end
 
   defp gated_handle_event("open_start_modal", _params, socket) do
@@ -5320,7 +5469,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          ) do
       case "assignment"
            |> PhoenixKitComments.create_comment(a.uuid, actor, %{
-             content: reason,
+             content: PhoenixKitProjects.RefText.expand(reason),
              metadata: %{"reopen_reason" => true}
            })
            |> notify_mentions(actor) do
@@ -5486,6 +5635,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            |> Enum.map(& &1.uuid))
 
       per_task = Ledger.totals_for_assignments(displayed)
+      owner? = Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :edit_settings)
+      billing_on? = Extensions.enabled?(project, "billing_customer")
 
       assign(socket,
         ledger_totals: Ledger.totals_for_project(project.uuid),
@@ -5495,9 +5646,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         ledger_tokens: Map.new(per_task, fn {uuid, t} -> {uuid, t.tokens} end),
         # Cheap availability probe for the Invoice-effort button — the
         # click re-runs the FULL guard chain (authz + profile + rate).
-        invoice_ready?:
-          Extensions.enabled?(project, "billing_customer") and
-            Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :edit_settings)
+        invoice_ready?: billing_on? and owner?,
+        # The Invoices dialog stays reachable while any ref names the
+        # project, so hours on a voided invoice can be given back after
+        # the billing extension was switched off.
+        invoices_menu?: owner? and (billing_on? or Invoicing.any_invoiced?(project.uuid))
       )
     else
       assign(socket,
@@ -5505,7 +5658,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         ledger_minutes: %{},
         ledger_ai_minutes: %{},
         ledger_tokens: %{},
-        invoice_ready?: false
+        invoice_ready?: false,
+        invoices_menu?: false
       )
     end
   end
@@ -5595,7 +5749,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           lv: tab.lv,
           ext_key: ext.key,
           config: (row && row.config) || %{},
-          write_action: write_action(ext)
+          write_action: write_action(ext),
+          # Its entry in "Add to project…", if it offers one.
+          add: Map.get(tab, :add)
         }
       end)
     end)
@@ -6399,6 +6555,75 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp invoice_error(_), do: gettext("Could not create the draft invoice.")
 
+  defp release_error(:trashed),
+    do: gettext("The invoice is in Billing's trash. Restore it there, then void it.")
+
+  defp release_error(:open), do: gettext("The invoice is not void. Void it in Billing first.")
+
+  defp release_error(:billing_unavailable),
+    do: gettext("Billing could not be asked about the invoice, so nothing was changed.")
+
+  defp release_error(:nothing_to_release), do: gettext("Those hours were already given back.")
+  defp release_error(_), do: gettext("Could not give the hours back.")
+
+  # One line per invoice: the refs' figures and Billing's word on it.
+  defp invoice_rows(project) do
+    project.uuid
+    |> Invoicing.invoices()
+    |> Enum.map(fn row ->
+      state =
+        case Invoicing.invoice_state(row.invoice_uuid) do
+          {:ok, state} -> state
+          {:error, _} -> :unknown
+        end
+
+      Map.merge(row, %{
+        state: state,
+        releasable?: state != :unknown and match?({:ok, _}, Invoicing.releasable(state))
+      })
+    end)
+  end
+
+  defp invoice_state_label(:missing), do: gettext("Not found in Billing")
+  defp invoice_state_label(:unknown), do: gettext("Billing unavailable")
+  defp invoice_state_label(%{trashed?: true}), do: gettext("In Billing's trash")
+  defp invoice_state_label(%{status: "draft"}), do: gettext("Draft")
+  defp invoice_state_label(%{status: "sent"}), do: gettext("Sent")
+  defp invoice_state_label(%{status: "overdue"}), do: gettext("Overdue")
+  defp invoice_state_label(%{status: "paid"}), do: gettext("Paid")
+  defp invoice_state_label(%{status: "void"}), do: gettext("Void")
+  defp invoice_state_label(%{status: other}), do: other
+
+  defp invoice_hint(:missing),
+    do: gettext("Billing has no such invoice. Its hours can be given back.")
+
+  defp invoice_hint(:unknown), do: gettext("Billing could not be asked. Try again later.")
+
+  defp invoice_hint(%{trashed?: true}),
+    do: gettext("Restore it in Billing, then void it: voiding gives its hours back.")
+
+  defp invoice_hint(%{status: "void"}),
+    do: gettext("Void. Its hours can be billed again.")
+
+  defp invoice_hint(_),
+    do: gettext("Its hours stay invoiced. Void it in Billing to give them back.")
+
+  defp invoice_title(%{state: %{number: number}}) when is_binary(number) and number != "",
+    do: number
+
+  defp invoice_title(row), do: gettext("Invoice %{id}", id: String.slice(row.invoice_uuid, 0, 8))
+
+  defp billing_invoice_path(uuid) do
+    paths = Module.concat(Invoicing.billing_module(), Paths)
+
+    if Code.ensure_loaded?(paths) and function_exported?(paths, :invoice_detail, 1) do
+      # credo:disable-for-next-line Credo.Check.Refactor.Apply
+      apply(paths, :invoice_detail, [uuid])
+    end
+  rescue
+    _ -> nil
+  end
+
   # This project moved: its trail and its place changed, so the page is
   # opened afresh (an embed just reloads its plan). A sub-project moved
   # out of this one: its row is gone.
@@ -6564,30 +6789,69 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # project itself.
     target_project_uuid = if record, do: record.project_uuid, else: socket.assigns.project.uuid
 
-    case parse_total_minutes(params) do
-      {:ok, minutes} ->
-        target_project_uuid
-        |> Ledger.log_time(minutes,
+    with {:ok, minutes} <- parse_total_minutes(params),
+         {:ok, times} <- work_entry_times(params["date"]) do
+      target_project_uuid
+      |> Ledger.log_time(
+        minutes,
+        [
           assignment_uuid: record && record.uuid,
           note: blank_to_nil(params["note"]),
           # Off, nothing is marked billable — whatever a stale form sends.
           billable: socket.assigns.fx[:billable] == true and params["billable"] in ["true", "on"],
           actor_uuid: Activity.actor_uuid(socket)
-        )
-        |> case do
-          {:ok, _entry} ->
-            {:noreply,
-             socket
-             |> assign(log_time_open: false, log_time_uuid: nil)
-             |> load_ledger()
-             |> put_flash(:info, gettext("Time logged."))}
+        ] ++ times
+      )
+      |> case do
+        {:ok, _entry} ->
+          {:noreply,
+           socket
+           |> assign(log_time_open: false, log_time_uuid: nil)
+           |> load_ledger()
+           |> put_flash(:info, gettext("Time logged."))}
 
-          {:error, _} ->
-            {:noreply, put_flash(socket, :error, gettext("Could not log the time."))}
-        end
+        {:error, _} ->
+          {:noreply, put_flash(socket, :error, gettext("Could not log the time."))}
+      end
+    else
+      {:error, :future} ->
+        {:noreply, put_flash(socket, :error, gettext("The day cannot be in the future."))}
+
+      {:error, :date} ->
+        {:noreply, put_flash(socket, :error, gettext("Pick the day the work was done."))}
 
       :error ->
         {:noreply, put_flash(socket, :error, gettext("Enter a positive amount of time."))}
+    end
+  end
+
+  # The day the work was done (the modal's date, the viewer's own calendar).
+  # Today — or a form without the field — is "now", as before; an earlier day
+  # is stamped at that day's noon in the viewer's zone, the Hours page's rule
+  # for an entry with a day only, so it lands on the day meant.
+  defp work_entry_times(value) when value in [nil, ""], do: {:ok, []}
+
+  defp work_entry_times(value) when is_binary(value) do
+    today = L10n.local_date(DateTime.utc_now())
+
+    with {:ok, date} <- Date.from_iso8601(value),
+         :ok <- not_future(date, today) do
+      if date == today, do: {:ok, []}, else: noon_of(date)
+    else
+      {:error, :future} -> {:error, :future}
+      _ -> {:error, :date}
+    end
+  end
+
+  defp work_entry_times(_value), do: {:error, :date}
+
+  defp not_future(date, today),
+    do: if(Date.compare(date, today) == :gt, do: {:error, :future}, else: :ok)
+
+  defp noon_of(date) do
+    case L10n.from_wall(NaiveDateTime.new!(date, ~T[12:00:00])) do
+      %DateTime{} = noon -> {:ok, [ended_at: DateTime.truncate(noon, :second)]}
+      _ -> {:error, :date}
     end
   end
 
@@ -6917,6 +7181,75 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             </form>
       </.modal>
 
+      <%!-- Invoices (D11): the drafts "Invoice effort" made from this
+           project, what Billing says of each, and "Release hours" for one
+           Billing voided (or has no record of). A draft in Billing's trash
+           is restored and voided there first: trash can be undone. --%>
+      <.modal :if={@invoices_open and @fx.ledger} show on_close="close_invoices" id={"project-invoices-#{@project.uuid}"} max_width="lg">
+        <:title>{gettext("Invoices")}</:title>
+        <p class="text-sm text-base-content/70 mt-1">
+          {gettext("Drafts made from this project's billable time. Hours on an invoice stay locked until the invoice is voided in Billing.")}
+        </p>
+        <p :if={@invoices_rows == []} class="text-sm text-base-content/60 mt-4">
+          {gettext("No hours of this project are on an invoice.")}
+        </p>
+        <ul :if={@invoices_rows != []} class="flex flex-col gap-2 mt-4">
+          <li
+            :for={row <- @invoices_rows}
+            id={"project-invoice-#{@project.uuid}-#{row.invoice_uuid}"}
+            class="rounded-lg border border-base-200 px-3 py-2"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <%= if path = billing_invoice_path(row.invoice_uuid) do %>
+                <.link navigate={path} class="link link-hover font-medium">{invoice_title(row)}</.link>
+              <% else %>
+                <span class="font-medium">{invoice_title(row)}</span>
+              <% end %>
+              <span class="badge badge-ghost badge-sm">{invoice_state_label(row.state)}</span>
+              <span class="text-sm text-base-content/70 tabular-nums ml-auto">
+                {HoursFormat.duration(row.minutes)} ·
+                {ngettext("1 entry", "%{count} entries", row.entries)}
+              </span>
+            </div>
+            <p class="text-xs text-base-content/60 mt-1">{invoice_hint(row.state)}</p>
+            <div :if={row.releasable? and @invoice_confirm != row.invoice_uuid} class="mt-2">
+              <button
+                type="button"
+                phx-click="ask_release_invoice"
+                phx-value-invoice={row.invoice_uuid}
+                class="btn btn-outline btn-xs"
+              >
+                {gettext("Release hours")}
+              </button>
+            </div>
+            <div :if={row.releasable? and @invoice_confirm == row.invoice_uuid} role="alert" class="alert alert-warning alert-soft mt-2 flex flex-col items-start gap-2">
+              <p class="text-sm">
+                {gettext("Its hours become billable and editable again, and the next “Invoice effort” bills them. Use this when the work should be billed again.")}
+              </p>
+              <div class="flex gap-2">
+                <button type="button" phx-click="cancel_release_invoice" class="btn btn-ghost btn-xs">
+                  {gettext("Cancel")}
+                </button>
+                <button
+                  type="button"
+                  phx-click="release_invoice_hours"
+                  phx-value-invoice={row.invoice_uuid}
+                  phx-disable-with={gettext("Saving…")}
+                  class="btn btn-warning btn-xs"
+                >
+                  {gettext("Release hours")}
+                </button>
+              </div>
+            </div>
+          </li>
+        </ul>
+        <div class="modal-action">
+          <button type="button" phx-click="close_invoices" class="btn btn-ghost btn-sm">
+            {gettext("Close")}
+          </button>
+        </div>
+      </.modal>
+
       <%!-- Log-time modal (Step 10). Render-gated on the same flag the
            events check; @log_time_uuid scopes the entry to a task. --%>
       <.modal :if={@log_time_open and @fx.ledger} show on_close="close_log_time" id={"project-log-time-#{@project.uuid}"} max_width="sm" close_guard={:input}>
@@ -6934,6 +7267,19 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 name="duration"
                 label={gettext("How long")}
                 minutes={30}
+                required
+              />
+              <%!-- The day the work was done: today unless changed, never
+                   later (the viewer's own calendar). --%>
+              <% today = L10n.local_date(DateTime.utc_now()) |> Date.to_iso8601() %>
+              <.input
+                id={"log-time-date-#{@project.uuid}"}
+                type="date"
+                name="date"
+                value={today}
+                max={today}
+                label={gettext("Day")}
+                class="input-sm"
                 required
               />
               <.input
@@ -7198,15 +7544,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                  (`AssignmentFormLive` in sub-project mode, V127) — name +
                  assignee + dependencies. Template sub-projects deep-clone on
                  instantiation. --%>
-            <.smart_link
-              :if={@fx.subprojects}
-              navigate={Paths.new_assignment(@project.uuid) <> "?kind=subproject"}
-              emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid, "kind" => "subproject"}}}
+            <%!-- "Add to project…" (the panel's next slice, 2026-10-05):
+                 everything else a project takes, in one menu — a
+                 sub-project, an event, time on the project, and whatever an
+                 extension's tab offers (`add:` on the tab). --%>
+            <.add_to_project_menu
+              project={@project}
+              fx={@fx}
               embed_mode={@embed_mode}
-              class="btn btn-outline btn-sm gap-1"
-            >
-              <.icon name="hero-folder-plus" class="w-4 h-4" /> {gettext("Add sub-project")}
-            </.smart_link>
+              add_tabs={Enum.filter(@ext_tabs, &(is_map(&1[:add]) and ext_tab_can_write(assigns, &1)))}
+            />
         </div>
       </div>
       </div>
@@ -8224,9 +8571,13 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           phx-hook="PkpTabScroll" data-pkp-fill data-active="1"
           class={["min-h-0 overflow-y-auto overscroll-contain", @active_tab != tab.id && "hidden"]}
         >
+          <%!-- An "Add to project…" pick changes the id, so the tab mounts
+               again with the intent in its session (read only at mount). --%>
+          <% intent = Map.get(@ext_intent, tab.id) %>
           {live_render(@socket, tab.lv,
-            id: "ext-tab-#{tab.id}-#{@project.uuid}",
+            id: "ext-tab-#{tab.id}-#{@project.uuid}" <> if(intent, do: "-add#{intent}", else: ""),
             session: PhoenixKitProjects.Web.CSP.nested_session(%{
+              "intent" => if(intent, do: "add"),
               "project_uuid" => @project.uuid,
               "ext_key" => tab.ext_key,
               "instance_key" => "default",
@@ -8260,6 +8611,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           <.live_component
             module={PhoenixKitComments.Web.CommentsComponent}
             id={"comments-tab-project-#{@project.uuid}"}
+            text_transform={&PhoenixKitProjects.RefText.comment_text/2}
             composer_start_open={true}
             resource_type="project"
             resource_uuid={@project.uuid}

@@ -772,6 +772,10 @@ browsing the public portal is a visitor.
   task named in its primary language)
 - `projects.task_file_added` / `projects.task_file_removed` (a task's own
   files, V27; `resource_uuid` the task)
+- `projects.invoice_generated` / `projects.invoice_released` (the ledger→invoice
+  bridge, `Invoicing`; a release's metadata carries `invoice_uuid`,
+  `entry_uuids`, `minutes`, `reason` `voided` | `missing`, `via` `page` |
+  `billing`)
 - `projects.feature_default_set` (Settings → Project Features;
   `resource_type: "projects_settings"`, `metadata.flag` / `enabled`)
 - a repeating task's next occurrence is a `projects.assignment_created` with
@@ -780,7 +784,7 @@ browsing the public portal is a visitor.
 - `projects.staff_person_created` (a staff record made from the assignee
   picker), `projects.project_access_updated`
 - `projects.member_added/role_changed/removed`, `projects.health_updated`,
-  `projects.event_created/updated/deleted` — the four notification sub-types
+  `projects.event_created/updated/cancelled/restored/deleted` — the four notification sub-types
   fan out through core's activity→notification bridge whenever their entries
   carry a `target_uuid` (the affected user).
 
@@ -788,7 +792,7 @@ browsing the public portal is a visitor.
 
 Owns a versioned chain: `PhoenixKitProjects.Migrations.Schema` via
 `migration_module/0`, marker `pkp_schema:<N>` as a `COMMENT ON TABLE` on
-`phoenix_kit_projects`, currently **V30** (V27: `phoenix_kit_project_assignment_files`,
+`phoenix_kit_projects`, currently **V32** (V27: `phoenix_kit_project_assignment_files`,
 a task's own files — `assignment_uuid` / `file_uuid` both `ON DELETE CASCADE`,
 `inline` for an image placed in the description; V28: `repeat_rule JSONB` on
 assignments; V29: `phoenix_kit_project_assignment_assignees`, several
@@ -797,8 +801,12 @@ mirror, and `down` refuses while a task has several; V30:
 `phoenix_kit_project_assignees` and `phoenix_kit_project_task_assignees`, the
 same for a project — a sub-project is one — and a library task's defaults,
 backfilled from the single columns for a holder with exactly one and none
-otherwise; `down` rebuilds the mirror and refuses while a holder has several).
-⚠️ `ExpectedSchema` was extended by hand for V27–V30: core's
+otherwise; `down` rebuilds the mirror and refuses while a holder has several;
+V31: `cancelled_at TIMESTAMPTZ` on `phoenix_kit_project_events`, an event
+called off; V32: `request_hash VARCHAR(64)` on
+`phoenix_kit_project_api_idempotency`, the request an Idempotency-Key was
+first used for).
+⚠️ `ExpectedSchema` was extended by hand for V27–V32: core's
 generator cannot build this chain without the staff/entities prerequisites —
 regenerate it with core when that is possible. `mix phoenix_kit.update` applies it
 in hosts by comparing `current_version/0` against
@@ -1063,7 +1071,14 @@ for the api permissions" — per project, per area, none / read / write.
   project. `still_allowed` is the backstop, not the plan.
 - **Idempotency is per project**: the stored key is sha256 of
   `project_uuid:Idempotency-Key`, so the same header in two projects is two
-  requests.
+  requests. A stored answer is replayed for 72 hours
+  (`ApiKeys.retention_hours/0`): each idempotent call drops its API key's
+  stored rows past that, so the same header later runs as new. Pending
+  (status 0) rows are never pruned there; one taken over restarts its window.
+  A header is bound to its first request (V32 `request_hash`,
+  `Json.request_hash/1`): the same header with a different request answers
+  409 `idempotency_key_reused` and runs nothing; rows from before V32 replay
+  as before.
 - **Leaving a project** deletes only that project's grant
   (`ApiKeys.revoke_for_user/3` → `delete_grant/3`); the key and its other
   grants live on.
@@ -1360,8 +1375,15 @@ agreed on is what is built, and where they corrected it is marked.
   is no change. `Web.Mentions` replaces `use PhoenixKit.Mentions.Live` in
   the two forms: the same typeahead, but a picked project or task inserts
   `#KEY-42`. Neither direction asks who is looking — see the moduledoc for
-  why that leaks nothing. A comment typed in the comments module's own box
-  does not pass through here and keeps the long token.
+  why that leaks nothing. The comments module's box does the same through
+  its `text_transform` attr (comments ≥ the release carrying it; an older
+  one ignores the attr: a picked ref keeps the long token and a typed `#ACME-42` stays plain text): every thread this module
+  embeds, except the public portal's, passes `&RefText.comment_text/2`
+  (`:write` expands, `:edit` collapses the edit box and a `#` picked in the
+  rich editor; a pick in the plain textarea still inserts the token, which is
+  stored as is). The reopen reason and the hand-off notes the page writes
+  through `create_comment/4` (and the API's reopen reason) are expanded
+  where they are written.
 - **One key per project, sub-projects included** (all four seats): a
   sub-project can be moved out or under another project, and its refs must
   not change when it does. A sub-project's row on the parent's list is
@@ -1827,6 +1849,43 @@ extension calls `Extensions.calendar_changed/1`
 briefing gained `client.planned` (the provider's list with
 `status=planned`); `GET /events` stays the project's own events.
 
+### The events slice: called off, what happened, "Add to project…" (2026-12-22)
+
+The panel's next slice from 2026-10-05, built:
+
+- **Called off** (V31 `cancelled_at`): `ProjectEvents.cancel/2` / `restore/2`
+  keep the row (the day was planned and did not happen) and log
+  `projects.event_cancelled` / `_restored` to every member like any event
+  change. On the Events tab and the project Calendar a called-off event is
+  greyed and marked ✕, and it leaves Upcoming; the briefing's events skip it
+  (`list_for_project(…, cancelled: false)`); `GET /events` carries
+  `cancelled_at`.
+- **Log what happened**: an event that is over (`ProjectEvent.over_at/1`)
+  and not called off offers it in its detail, for a viewer with `:log_time`
+  on a project that keeps time on itself (`ledger` + `project_time`). The
+  form is prefilled with the event's length (an hour without an end) and its
+  title; the entry is `Ledger.log_time/3` with `metadata.event_uuid`, dated
+  from the event's start (an all-day one at noon of its first day; an end
+  never later than now), and the
+  detail lists what was logged against the event. Events stay the plan:
+  nothing turns an event into a record.
+- **"Add to project…"** beside "Add task" on the project page, in place of
+  the "Add sub-project" button: Sub-project, every contributed tab that
+  declares `add:` (the Events tab's "Event"; see `Extensions.Extension`),
+  and "Time on the project". A tab pick re-mounts that tab under a new
+  `live_render` id with `"intent" => "add"` in its session.
+- **Log time takes a day**: the project page's Log time has a date (the
+  viewer's today by default, never later); an earlier day is stamped
+  `ended_at` at its noon in the viewer's zone, the Hours page's rule.
+- **Legacy timed events** (typed before 0.32.0 read times in the viewer's
+  zone, stored as if typed in UTC): never a migration — a site's operator
+  runs `mix phoenix_kit_projects.shift_legacy_event_times --tz <zone>
+  --before <when the fix went live there>` (dry run; `--apply` to move;
+  `--except` for rows made right). `LegacyEventTimes` holds the rules; the
+  run is recorded in the setting `projects_legacy_event_times_shifted`, and
+  a `--force`d run leaves alone every row a recorded run moved or spared
+  (the record keeps the runs before it under `earlier_runs`).
+
 ## Hours (2026-10-10)
 
 `Ledger` writes, `Hours` reads. `PhoenixKitProjects.Hours` takes one filter
@@ -1868,7 +1927,14 @@ somebody else, or changing another person's entry, `:edit_tasks`; an entry
 already on an invoice is shown and never changed — not there, nor over the
 API: `Ledger.update_time/3`, `update_amount/3` and `delete_entry/2` answer
 `{:error, :invoiced}` (the API's 409 `invoiced_entry`), asked through
-`Invoicing.invoiced?/1`, which fails CLOSED. The chart is server-rendered boxes (no JS, no new hook); its
+`Invoicing.invoiced?/1`, which fails CLOSED. An invoice Billing voided gives
+its hours back (`Invoicing.release/3`, the project page's ⋮ Invoices dialog,
+`:edit_settings`; only void or positively missing in Billing, never a draft in
+Billing's trash — restore and void it there — and never when Billing cannot
+be read), and Billing's durable `:voided` event does it by itself for a
+never-sent effort draft (`billing_invoice_event_handlers/0`,
+`Invoicing.BillingEvents`); a sent invoice's void and a refund are a person's
+call. Each release logs `projects.invoice_released` with the entry uuids. The chart is server-rendered boxes (no JS, no new hook); its
 colours are eight CSS variables on `.pk-hours-viz`. The report replaces the
 page's content rather than opening a dialog (a dialog prints as its box):
 `Hours.Report` builds the text and the CSV (formula-leading cells written as

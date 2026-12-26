@@ -175,6 +175,8 @@ defmodule PhoenixKitProjects do
             actions: [
               "projects.event_created",
               "projects.event_updated",
+              "projects.event_cancelled",
+              "projects.event_restored",
               "projects.event_deleted"
             ],
             default: true
@@ -582,6 +584,13 @@ defmodule PhoenixKitProjects do
     ]
   end
 
+  @doc """
+  Billing's durable invoice-event handlers (`PhoenixKitBilling.InvoiceEvents`,
+  duck-typed like `ai_translatables/0`): a never-sent effort draft that
+  Billing voids gives its hours back (`Invoicing.BillingEvents`).
+  """
+  def billing_invoice_event_handlers, do: [PhoenixKitProjects.Invoicing.BillingEvents]
+
   # Dashboard widgets contributed to `phoenix_kit_dashboards` (duck-typed contract
   # discovered by its Registry — no dependency on that package, no `@impl`).
   def phoenix_kit_widgets, do: PhoenixKitProjects.DashboardWidgets.all()
@@ -787,7 +796,9 @@ defmodule PhoenixKitProjects do
             key: "events",
             label: gettext_noop("Events"),
             icon: "hero-calendar-days",
-            lv: PhoenixKitProjects.Web.ProjectEventsLive
+            lv: PhoenixKitProjects.Web.ProjectEventsLive,
+            # "Add to project… → Event" opens this tab's new-event form.
+            add: %{label: gettext_noop("Event"), icon: "hero-calendar"}
           }
         ]
       },

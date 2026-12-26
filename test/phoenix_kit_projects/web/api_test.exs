@@ -661,9 +661,15 @@ defmodule PhoenixKitProjects.Web.ApiTest do
 
     assert task_uuid == a.uuid
 
-    # Same key, same answer, no second row.
+    # Same key, same request, same answer, no second row. (The same key
+    # with another body is refused: `idempotency_fingerprint_test.exs`.)
     replay =
-      c |> post_json("#{@base}/tasks/#{a.uuid}/time", %{minutes: 12, note: "tests"}, headers)
+      c
+      |> post_json(
+        "#{@base}/tasks/#{a.uuid}/time",
+        %{minutes: 12, note: "tests", billable: true},
+        headers
+      )
 
     assert json_response(replay, 201)["entry"]["minutes"] == 12
     assert get_resp_header(replay, "idempotent-replayed") == ["true"]

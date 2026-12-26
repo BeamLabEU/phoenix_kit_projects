@@ -17,7 +17,7 @@ defmodule PhoenixKitProjects.MixProject do
         "Projects module for PhoenixKit — projects, reusable tasks, assignments, and dependencies.",
       package: package(),
       dialyzer: [
-        plt_add_apps: [:phoenix_kit, :phoenix_kit_staff],
+        plt_add_apps: [:phoenix_kit, :phoenix_kit_staff, :mix],
         ignore_warnings: ".dialyzer_ignore.exs"
       ],
       name: "PhoenixKitProjects",

@@ -80,6 +80,36 @@ defmodule PhoenixKitProjects.Web.ProjectHubPagesTest do
       assert listed_folder(listed, folder_uuid)
     end
 
+    test "a selection after Files was switched off, or of nothing real, adds nothing",
+         %{conn: conn, project: project} do
+      {:ok, actor} =
+        Auth.register_user(%{
+          email: "actor-#{System.unique_integer([:positive])}@example.com",
+          password: "ValidPassword123!"
+        })
+
+      conn = put_test_scope(conn, fake_scope(user_uuid: actor.uuid))
+      {:ok, view, _} = live(conn, "/en/admin/projects/#{project.uuid}/files")
+      render_click(view, "open_picker", %{})
+
+      # A file that is not there: no green "Files added.", no activity row.
+      send(view.pid, {:media_selected, [Ecto.UUID.generate()]})
+      html = render(view)
+      assert html =~ "Could not add the files."
+      refute html =~ "Files added."
+
+      # The picker open while Files is switched off for the project.
+      {:ok, _} = Extensions.disable(project, "files")
+      send(view.pid, {:media_selected, [Ecto.UUID.generate()]})
+      assert render(view) =~ "permission to manage files here"
+
+      refute PhoenixKit.RepoHelper.repo().exists?(
+               from(e in PhoenixKit.Activity.Entry,
+                 where: e.action == "projects.file_added" and e.resource_uuid == ^project.uuid
+               )
+             )
+    end
+
     test "the files extension off bounces the page", %{conn: conn, project: project} do
       {:ok, _} = Extensions.disable(project, "files")
 
