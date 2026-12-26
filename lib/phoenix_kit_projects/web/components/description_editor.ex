@@ -52,8 +52,10 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
   dash), and `<base>--<lang>--<scope>` for a form that can be stacked twice
   on one page (two task forms in a popup): Leaf's commands go out on
   `window` by this id, so a shared one reached both editors (grok,
-  2026-11-26). The scope must survive a reconnect (a record's uuid, not a
-  per-mount key), or the restore after it cannot find the editor.
+  2026-11-26). A saved record's scope must survive a reconnect (its uuid, not
+  a per-mount key), or the restore after it cannot find the editor. A new
+  record has none to keep: after a reconnect the form posts the number its
+  editor had, and a popup finds the editor by the name of its field.
   """
   @spec editor_id(String.t(), String.t() | nil, String.t() | nil) :: String.t()
   def editor_id(base, lang, scope \\ nil)

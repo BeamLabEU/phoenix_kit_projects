@@ -2438,6 +2438,7 @@
         var markdown = sync ? sync.value : md ? md.value : null;
         return {
           id: id,
+          name: (sync && sync.name) || null,
           markdown: markdown,
           html: visual ? visual.innerHTML : null,
           server: sync ? serverOf(sync) : null
@@ -2449,9 +2450,19 @@
       });
   }
 
+  // "Add & next" and a library task picked give a new record's description an
+  // editor of its own, and a window that is back counts from the start again:
+  // the same field of its form, by another id.
+  function findAgain(dialog, e) {
+    if (!e.name || dialog.querySelector('[data-editor-id="' + e.id + '"]') || versionOf(dialog.querySelector("form[phx-change]"))) return;
+    var same = Array.prototype.filter.call(dialog.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { return sync.name === e.name; });
+    if (same.length === 1) e.id = same[0].dataset.leafSyncInput;
+  }
+
   // Every kept editor of the frame is back (its sync input rendered).
   function richReady(dialog, kept) {
     return kept.every(function (e) {
+      findAgain(dialog, e);
       return !!dialog.querySelector('[data-editor-id="' + e.id + '"]') &&
         !!dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + e.id + '"]');
     });
@@ -2459,13 +2470,17 @@
 
   // Puts the kept text back through Leaf's own command (its hook listens
   // for `phx:leaf-command:<id>` on window), only while the server's value is
-  // still the one the page had. Answers the last sync input it filled, or
-  // null when it restored nothing.
+  // still the one the page had (or the kept text itself, recovered by
+  // LiveView, which the new editor does not show) and nothing has been typed
+  // since. Answers the last sync input it filled, or null when it restored
+  // nothing.
   function restoreRich(dialog, kept, force) {
     var last = null;
     kept.forEach(function (e) {
       var sync = dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + e.id + '"]');
-      if (!sync || (!force && serverOf(sync) !== e.server)) return;
+      if (!sync) return;
+      var now = serverOf(sync);
+      if (!force && (sync.value !== now || (now !== e.server && now !== e.markdown))) return;
       window.dispatchEvent(new CustomEvent("phx:leaf-command:" + e.id, {
         detail: { action: "set_content", content: e.markdown, html: e.html || "" }
       }));
