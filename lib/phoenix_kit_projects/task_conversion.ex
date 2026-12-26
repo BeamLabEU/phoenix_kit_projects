@@ -211,6 +211,7 @@ defmodule PhoenixKitProjects.TaskConversion do
              %Project{} = child <- repo().get(Project, child_uuid),
              rows = project_rows(child.uuid),
              :ok <- no_subprojects(rows) do
+          before = Outline.shape(link.project_uuid)
           task = insert_task!(child)
 
           # Room after the row: what follows it moves down by as many rows
@@ -260,7 +261,7 @@ defmodule PhoenixKitProjects.TaskConversion do
 
           # The rows that came in may tick or reopen the row (the
           # completion rules); `settle_tree/2` must run under the lock.
-          Outline.settle_tree(link.project_uuid)
+          Outline.settle_tree(link.project_uuid, nil, before: before)
 
           %{assignment: row, project: archived, moved: n}
         else
