@@ -772,6 +772,10 @@ browsing the public portal is a visitor.
   task named in its primary language)
 - `projects.task_file_added` / `projects.task_file_removed` (a task's own
   files, V27; `resource_uuid` the task)
+- `projects.invoice_generated` / `projects.invoice_released` (the ledger→invoice
+  bridge, `Invoicing`; a release's metadata carries `invoice_uuid`,
+  `entry_uuids`, `minutes`, `reason` `voided` | `missing`, `via` `page` |
+  `billing`)
 - `projects.feature_default_set` (Settings → Project Features;
   `resource_type: "projects_settings"`, `metadata.flag` / `enabled`)
 - a repeating task's next occurrence is a `projects.assignment_created` with
@@ -1923,7 +1927,14 @@ somebody else, or changing another person's entry, `:edit_tasks`; an entry
 already on an invoice is shown and never changed — not there, nor over the
 API: `Ledger.update_time/3`, `update_amount/3` and `delete_entry/2` answer
 `{:error, :invoiced}` (the API's 409 `invoiced_entry`), asked through
-`Invoicing.invoiced?/1`, which fails CLOSED. The chart is server-rendered boxes (no JS, no new hook); its
+`Invoicing.invoiced?/1`, which fails CLOSED. An invoice Billing voided gives
+its hours back (`Invoicing.release/3`, the project page's ⋮ Invoices dialog,
+`:edit_settings`; only void or positively missing in Billing, never a draft in
+Billing's trash — restore and void it there — and never when Billing cannot
+be read), and Billing's durable `:voided` event does it by itself for a
+never-sent effort draft (`billing_invoice_event_handlers/0`,
+`Invoicing.BillingEvents`); a sent invoice's void and a refund are a person's
+call. Each release logs `projects.invoice_released` with the entry uuids. The chart is server-rendered boxes (no JS, no new hook); its
 colours are eight CSS variables on `.pk-hours-viz`. The report replaces the
 page's content rather than opening a dialog (a dialog prints as its box):
 `Hours.Report` builds the text and the CSV (formula-leading cells written as

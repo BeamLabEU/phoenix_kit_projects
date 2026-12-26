@@ -79,9 +79,101 @@ money attached, and the Billing side is cross-repo. A read-time join on
 Billing's table (b) couples the modules; an FK (c) is a schema change.
 **Escalated**, nothing built.
 
+## D10. Idempotency-Key reused for a different request — built (D6 (b))
+
+Escalated in D6, then delegated back by Max and put to the panel again
+(codex, agy, grok, vibe, kimi; one brief for D10 and D11 that showed what
+the agent sees: status, body, `Idempotent-Replayed`). All five: build it.
+
+- **Column, not body or key.** V32 `request_hash VARCHAR(64)`, nullable, on
+  `phoenix_kit_project_api_idempotency`. Tucking the hash into the stored
+  `body` puts internal data into the replayed answer; mixing it into the
+  stored key turns a reused key into a NEW request, the double-write the
+  header exists to stop.
+- **The hash** (`Json.request_hash/1`): core's `PhoenixKit.API.Canonical` over
+  method + path, with the body AND the query params (four seats: an
+  `?flag=` on an idempotent write would otherwise collide; grok would leave
+  the query out, but including it costs a true retry nothing). Nothing is
+  excluded: `occurred_at` stays in (two real entries can differ only there);
+  a client that recomputes it on a retry gets the 409 and the message says
+  to send the first request unchanged.
+- **409 `idempotency_key_reused`**, not 422 — core's machine API already
+  answers that code and status, and in this contract 422 means "fix the
+  shape, do not retry", which would push the agent to mint a new key and
+  append again. `details.first_request_at`; no replay header; answered
+  before `run_reserved/2`, so it never overwrites the stored answer.
+- **Pending rows too** (all five): a dead request's reservation is taken
+  over only by the SAME request (A may have committed 30 minutes before
+  dying; running B's 45 would record both). A takeover restarts the row's
+  72-hour window (codex: an old reservation's answer would be pruned at
+  once), and a pending row past the window binds nothing any more (agy,
+  grok: pending rows are never pruned, so it would refuse its header for
+  ever).
+- **Rolling deploy**: migrate before the new code (new code against a
+  missing column answers 503 `idempotency_unavailable`, the safe side); an
+  old instance still replays on reuse, as today, until it is gone; rows
+  without a hash replay as before and age out in 72 hours.
+- The docs said "any unique string per attempt" in the 422 for a missing
+  header, which contradicts the contract; it now says one key per write,
+  the same on every retry.
+
+## D11. Hours on a voided Billing invoice — built (a) + a narrow (c) (D9)
+
+Escalated in D9, delegated back, same panel; the brief described the
+project page's "Invoice effort", the Hours "invoiced" badge and lock, and
+Billing's Void / Move to trash / Restore. Found while writing it: Billing
+already has a durable hook for other modules (`InvoiceEvents`, since 0.17.0:
+`:paid | :refunded | :voided`, at-least-once, enqueued in the same
+transaction), so the void half needs no Billing change.
+
+- **Which states free the hours.** Void, by a person: all five. A draft in
+  Billing's trash: **no** — four seats (codex, agy, grok, kimi): trash is
+  reversible and the effort drafts carry no order, so Billing's
+  `:order_has_open_invoices` guard never applies; released, re-billed and
+  then restored by someone who never saw a warning, the customer is billed
+  twice. Restore → Void in Billing is the path, and nobody is stranded.
+  vibe wanted a warning only, on the belief that the order guard covers it;
+  it does not. An invoice Billing positively has no record of: released by
+  a person (agy, grok, vibe, kimi; codex would refuse). Anything Billing
+  cannot answer — off, raising, an unexpected shape — refuses (all five).
+  Refunded to void: a person, never automatic (all five).
+- **Automatic.** Split three ways: none (codex: a void can be a goodwill
+  write-off, and the next "Invoice effort" bills every free hour), every
+  void (vibe, kimi), or only a never-sent draft (agy, grok). Built the
+  middle: Billing's `:voided` releases an effort draft (`metadata.source_type
+  == "phoenix_kit_projects"`) whose `sent_at` is nil — a customer never saw
+  it, so it cannot be a write-off. A sent invoice's void stays a person's
+  call (the button). Void keeps `sent_at` (checked in Billing's
+  `status_changeset/2`).
+- **Who.** `:edit_settings` on the project, the right that generated the
+  draft (all five): Billing's people decide the void, the project owner
+  decides whether the hours go back into the pool. The automatic path logs
+  no actor and `via: "billing"`.
+- **Record.** Delete the refs (the `entry_uuid` PK stays the one-invoice
+  rule; a `released_at` would block the re-bill's insert) and write
+  `projects.invoice_released` with the entry uuids, minutes, count, reason
+  and `via`, in the SAME transaction, under the invoicing lock of the
+  project and of any project an entry has since moved to (codex, grok).
+  Idempotent: a second click or delivery deletes nothing and logs nothing.
+  It is part of History (`projects.invoice_` is a history prefix, so the row
+  is permanent), with a sentence for it and for `invoice_generated`.
+- **UI.** The project's ⋮ **Invoices** dialog (all five): each invoice its
+  hours are on, Billing's word on it, a link to it in Billing, and **Release
+  hours** behind an inline confirm on a void or unknown one; a trashed draft
+  says "Restore it in Billing, then void it". It shows while any ref names
+  the project even with the billing extension switched off (agy, grok,
+  codex), so a cleared rate cannot strand hours. The Hours page keeps its
+  ref-based badge (no Billing read per row; it clears by itself after a
+  release).
+- **Not built.** A per-entry release (an invoice is released whole); a link
+  from the Hours badge to the dialog; asking for a right in the project an
+  entry has moved to (it is locked, not authorised there).
+- **Billing follow-up** (cross-repo, not edited): a durable `:trashed` /
+  `:restored` event, or better a synchronous refusal to restore an invoice
+  whose source module released its hours — then a trashed draft could be
+  released from Projects too.
+
 ## Escalated to Max
 
-- **D6 (b)** request fingerprint for Idempotency-Key: a new column (or hash in
-  the stored body) and a new 422 answer for clients reusing a key.
-- **D9** releasing invoiced hours when a Billing draft is voided or discarded:
-  eligible states, permission, audit, and the Billing hook (cross-repo).
+Nothing open from this PR's review. D6 (b) and D9 were decided with the
+panel after Max delegated them (D10, D11).
