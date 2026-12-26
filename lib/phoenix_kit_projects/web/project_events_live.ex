@@ -239,19 +239,26 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
         {:noreply, socket}
 
       {true, project} ->
-        case ProjectEvents.create(project, event_attrs(params),
-               actor_uuid: socket.assigns.current_user_uuid
-             ) do
-          {:ok, event} ->
+        with {:ok, attrs} <- event_attrs(params),
+             {:ok, event} <-
+               ProjectEvents.create(project, attrs, actor_uuid: socket.assigns.current_user_uuid) do
+          {:noreply,
+           socket
+           |> assign(
+             modal_open: false,
+             modal_date: nil,
+             anchor_date: event_date(event, event.starts_at)
+           )
+           |> load_events()
+           |> put_flash(:info, gettext("Event added."))}
+        else
+          {:error, :no_start_time} ->
             {:noreply,
-             socket
-             |> assign(
-               modal_open: false,
-               modal_date: nil,
-               anchor_date: event_date(event, event.starts_at)
-             )
-             |> load_events()
-             |> put_flash(:info, gettext("Event added."))}
+             put_flash(socket, :error, gettext("Pick a start time, or tick All day."))}
+
+          {:error, :bad_time} ->
+            {:noreply,
+             put_flash(socket, :error, gettext("A time could not be read; type it as 09:30."))}
 
           {:error, %Ecto.Changeset{} = changeset} ->
             {:noreply, put_flash(socket, :error, first_error(changeset))}
@@ -608,10 +615,33 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
     socket |> assign(anchor_date: %{shifted | day: 1}) |> load_events()
   end
 
+  # `{:ok, attrs}`, or why the times can't be saved. "All day" comes ticked,
+  # so a start time picked beside it is what was meant: the event is timed (it
+  # used to drop the time without a word). A timed event needs a start time
+  # (it was saved at 00:00), and a time that does not read is refused, never
+  # read as midnight; an explicit 00:00 is a time like any other.
   defp event_attrs(params) do
     # The clock selects post their parts; folded back to "HH:MM" (or "").
     params = TimeInput.normalize(params, ~w(start_time end_time))
-    all_day = params["all_day"] in ["true", "on"]
+    start_time = blank_to_nil(params["start_time"])
+    all_day = params["all_day"] in ["true", "on"] and is_nil(start_time)
+
+    cond do
+      not all_day and is_nil(start_time) -> {:error, :no_start_time}
+      not all_day and not readable_time?(params["end_time"]) -> {:error, :bad_time}
+      not readable_time?(start_time) -> {:error, :bad_time}
+      true -> {:ok, timed_attrs(params, all_day)}
+    end
+  end
+
+  defp readable_time?(value) do
+    case blank_to_nil(value) do
+      nil -> true
+      time -> match?({:ok, _}, Time.from_iso8601("#{time}:00"))
+    end
+  end
+
+  defp timed_attrs(params, all_day) do
     starts_at = parse_moment(params["date"], params["start_time"], all_day)
 
     # A timed end WITHOUT an end date means "same day": the End date is
