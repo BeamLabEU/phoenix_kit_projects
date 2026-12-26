@@ -809,7 +809,7 @@ defmodule PhoenixKitProjects.Notices do
   # answered them with a refusal. Its page opens the project, not the task
   # or the comment, so those anchors are left out.
   defp recipient_link(%User{} = recipient, action, subject, meta) do
-    if Authz.module_reacher?(Scope.for_user(recipient)),
+    if Authz.module_reacher?(recipient.uuid),
       do: link(action, subject, meta),
       else: member_link(subject) || link(action, subject, meta)
   end
