@@ -53,6 +53,29 @@ defmodule PhoenixKitProjects.IdempotencyRetentionTest do
     assert {:replay, 201, %{"n" => 2}} = ApiKeys.idempotent(key, "old", fun)
   end
 
+  # Expired answers are deleted only on that API key's next write (no sweep:
+  # deleting is left as it is). Whether or not the delete happened, an
+  # expired answer must never be replayed.
+  test "an expired answer still in the table is not replayed", %{key: key, fun: fun} do
+    repo = PhoenixKit.RepoHelper.repo()
+    assert {:ok, 201, %{"n" => 1}} = ApiKeys.idempotent(key, "kept", fun)
+    age!(key, "kept", 73)
+
+    # The prune does not get to the row (rolled back with the test).
+    repo.query!("""
+    CREATE FUNCTION pk_test_keep_idempotency() RETURNS trigger AS $$
+    BEGIN RETURN NULL; END $$ LANGUAGE plpgsql
+    """)
+
+    repo.query!("""
+    CREATE TRIGGER pk_test_keep_idempotency BEFORE DELETE ON phoenix_kit_project_api_idempotency
+    FOR EACH ROW EXECUTE FUNCTION pk_test_keep_idempotency()
+    """)
+
+    assert {:ok, 201, %{"n" => 2}} = ApiKeys.idempotent(key, "kept", fun)
+    assert {:replay, 201, %{"n" => 2}} = ApiKeys.idempotent(key, "kept", fun)
+  end
+
   test "a pending reservation is never pruned, however old", %{key: key, fun: fun} do
     PhoenixKit.RepoHelper.repo().insert_all(ApiIdempotency, [
       %{api_key_uuid: key.uuid, idempotency_key: "pending", status: 0, body: %{}}
