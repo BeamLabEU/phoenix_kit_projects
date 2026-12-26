@@ -151,6 +151,8 @@ defmodule PhoenixKitProjects.Integration.HandoffsTest do
 
     test "the task waiting on a finished one tells its assignee, with a line and a link", ctx do
       %{alice: alice, bob: bob} = ctx.people
+      # The admin link goes to a reader who can reach the admin pages.
+      PhoenixKitProjects.Test.Access.grant_projects!(Auth.get_user(bob.user))
       measure = task!(ctx.project, "Measure the room", alice)
       model = task!(ctx.project, "3D model", bob)
       {:ok, _} = Projects.add_dependency(model.uuid, measure.uuid)
