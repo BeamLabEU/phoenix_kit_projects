@@ -21,6 +21,12 @@ defmodule PhoenixKitProjects.Web.TemplateFormLiveTest do
       assert html =~ "New template"
     end
 
+    test "the weekends box reads 'Count weekends', as on the project form", %{conn: conn} do
+      {:ok, _view, html} = live(conn, "/en/admin/projects/templates/new")
+      assert html =~ "Count weekends"
+      refute html =~ "Count weekends in schedule"
+    end
+
     test "submit button has phx-disable-with", %{conn: conn} do
       {:ok, _view, html} = live(conn, "/en/admin/projects/templates/new")
       assert html =~ ~r/phx-disable-with=/

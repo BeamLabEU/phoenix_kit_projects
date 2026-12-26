@@ -264,7 +264,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
              :project_started,
              :project_status_changed,
              :project_archived,
-             :project_unarchived
+             :project_unarchived,
+             :project_event_created,
+             :project_event_updated,
+             :project_event_deleted
            ] do
     reload(socket)
   end
@@ -656,17 +659,25 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
     last = if e.ends_at, do: DateTime.to_date(e.ends_at), else: start_d
 
     PhoenixLiveCalendar.event("event:" <> e.uuid, start_d,
-      title: e.title,
+      title: event_title(e),
       end: Date.add(Enum.max([last, start_d], Date), 1),
       all_day: true,
-      color: "bg-info",
+      color: event_color(e),
       extra: %{kind: :event}
     )
   end
 
   defp happening(%ProjectEvent{} = e) do
-    timed_happening("event:" <> e.uuid, e.title, e.starts_at, e.ends_at, "bg-info")
+    timed_happening("event:" <> e.uuid, event_title(e), e.starts_at, e.ends_at, event_color(e))
   end
+
+  # An event called off stays on the calendar, greyed and marked, as an
+  # extension's cancelled item does.
+  defp event_title(%ProjectEvent{} = e),
+    do: if(ProjectEvent.cancelled?(e), do: "✕ " <> e.title, else: e.title)
+
+  defp event_color(%ProjectEvent{} = e),
+    do: if(ProjectEvent.cancelled?(e), do: "bg-neutral", else: "bg-info")
 
   defp ext_happening(item) do
     cancelled? = Map.get(item, :status) == "cancelled"

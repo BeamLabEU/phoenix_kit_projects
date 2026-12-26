@@ -2052,6 +2052,22 @@ defmodule PhoenixKitProjects.ExpectedSchema do
         backfill: :default
       },
       %{
+        id: "column:phoenix_kit_project_api_idempotency.request_hash",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{table: "phoenix_kit_project_api_idempotency", column: "request_hash", kind: :column}},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_api_idempotency ADD COLUMN IF NOT EXISTS \"request_hash\" character varying(64)",
+        since: 1,
+        class: :column,
+        revisions: [
+          {1, %{default: nil, type: "character varying(64)", pos: 6, not_null: false}}
+        ],
+        presence: :required,
+        backfill: nil
+      },
+      %{
         id: "column:phoenix_kit_project_api_idempotency.status",
         owner: :phoenix_kit_projects,
         check:
@@ -3339,6 +3355,22 @@ defmodule PhoenixKitProjects.ExpectedSchema do
         revisions: [{1, %{default: "true", type: "boolean", pos: 7, not_null: true}}],
         presence: :required,
         backfill: :default
+      },
+      %{
+        id: "column:phoenix_kit_project_events.cancelled_at",
+        owner: :phoenix_kit_projects,
+        check:
+          {:catalog,
+           %{table: "phoenix_kit_project_events", column: "cancelled_at", kind: :column}},
+        create:
+          "ALTER TABLE __SCHEMA__.phoenix_kit_project_events ADD COLUMN IF NOT EXISTS \"cancelled_at\" timestamp with time zone",
+        since: 1,
+        class: :column,
+        revisions: [
+          {1, %{default: nil, type: "timestamp with time zone", pos: 12, not_null: false}}
+        ],
+        presence: :required,
+        backfill: nil
       },
       %{
         id: "column:phoenix_kit_project_events.created_by_uuid",

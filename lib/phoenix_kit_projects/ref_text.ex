@@ -290,6 +290,21 @@ defmodule PhoenixKitProjects.RefText do
   end
 
   @doc """
+  The comments module's `text_transform` for a thread on these pages
+  (`CommentsComponent`, attr `text_transform`): `:write` expands what a
+  comment, a reply or an edit was typed with, `:edit` collapses the stored
+  text an edit box opens on and a picked `#` suggestion. The comment box then
+  works like the description boxes: people type and read `#ACME-42`, the
+  stored text keeps the token. Runs in the page's process, whose writer
+  `Web.Helpers.assign_embed_user/2` declared; anything else is passed back
+  unchanged.
+  """
+  @spec comment_text(atom(), term()) :: term()
+  def comment_text(:write, text), do: expand(text)
+  def comment_text(:edit, text), do: collapse(text)
+  def comment_text(_stage, text), do: text
+
+  @doc """
   The short ref a `#` pick should put in the text for `type` and `uuid`
   (`"#ACME-42"`), or nil when it has none and the token is what goes in.
   """

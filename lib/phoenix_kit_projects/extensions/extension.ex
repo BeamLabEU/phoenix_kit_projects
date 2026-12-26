@@ -58,6 +58,15 @@ defmodule PhoenixKitProjects.Extensions.Extension do
       `nil`. A tab that never navigates or opens a dialog ignores all three.
     * `"host_paths"` — `%{"new_task" => path}`: the hub's own pages, so a tab
       can link to them without naming this module's routes.
+    * `"intent"` — `"add"` when the tab was opened from the "Add to
+      project…" menu (below), otherwise `nil`. Read it only at mount.
+
+  A tab may offer a way to add something from the project page's "Add to
+  project…" menu (`add: %{label: "Interaction", icon: "hero-chat-bubble-left"}`,
+  the label a msgid like the tab's): picking it opens the tab, mounted afresh
+  with `"intent" => "add"` in its session, for a viewer the tab's
+  `"can_write"` holds for. The tab then opens its own add form; a tab that
+  ignores the key just opens. The Events tab's `add` opens its new-event form.
 
   A tab may name a feature flag it depends on (`requires_flag: "ledger"`):
   the hub then offers the tab only while that flag resolves on for the
@@ -137,7 +146,8 @@ defmodule PhoenixKitProjects.Extensions.Extension do
           label: String.t(),
           icon: String.t() | nil,
           lv: module(),
-          requires_flag: String.t() | nil
+          requires_flag: String.t() | nil,
+          add: %{label: String.t(), icon: String.t() | nil} | nil
         }
 
   @type t :: %__MODULE__{
@@ -218,6 +228,18 @@ defmodule PhoenixKitProjects.Extensions.Extension do
   @spec reserved_tab_keys() :: [String.t()]
   def reserved_tab_keys, do: @reserved_tab_keys
 
+  # A tab's entry in the project page's "Add to project…" menu: a label (a
+  # msgid, like the tab's) and an icon. Anything else is no entry.
+  defp normalize_add(%{} = add) do
+    add = Map.new(add, fn {k, v} -> {to_atom_key(k), v} end)
+
+    if valid_key?(add[:label]),
+      do: %{label: to_string(add[:label]), icon: add[:icon] && to_string(add[:icon])},
+      else: nil
+  end
+
+  defp normalize_add(_add), do: nil
+
   defp normalize_tabs(tabs, source) do
     Enum.flat_map(tabs, fn tab ->
       tab = if is_map(tab), do: Map.new(tab, fn {k, v} -> {to_atom_key(k), v} end), else: tab
@@ -233,7 +255,8 @@ defmodule PhoenixKitProjects.Extensions.Extension do
             label: to_string(tab[:label]),
             icon: tab[:icon],
             lv: lv,
-            requires_flag: tab[:requires_flag] && to_string(tab[:requires_flag])
+            requires_flag: tab[:requires_flag] && to_string(tab[:requires_flag]),
+            add: normalize_add(tab[:add])
           }
         ]
       else

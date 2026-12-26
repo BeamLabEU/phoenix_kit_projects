@@ -43,7 +43,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
 
   alias PhoenixKit.Migrations.Postgres.Helpers
 
-  @current_version 30
+  @current_version 32
   @marker_prefix "pkp_schema:"
 
   @doc "Target schema version of the projects module chain."
@@ -139,6 +139,8 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     v28_repeating_tasks(p)
     v29_assignment_assignees(p, prefix)
     v30_holder_assignees(p, prefix)
+    v31_event_cancelled(p)
+    v32_idempotency_request_hash(p)
     document_creator_project_fk(p, prefix)
 
     execute("COMMENT ON TABLE #{p}phoenix_kit_projects IS '#{@marker_prefix}#{@current_version}'")
@@ -1151,6 +1153,8 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # table); newest first.
   defp down_task_columns(p, target) do
     [
+      {32, &down_v32/1},
+      {31, &down_v31/1},
       {30, &down_v30/1},
       {29, &down_v29/1},
       {28, &down_v28/1},
@@ -1290,6 +1294,40 @@ defmodule PhoenixKitProjects.Migrations.Schema do
         WHERE x.assignment_uuid = a.uuid
       )
     """)
+  end
+
+  # V32 — what request an Idempotency-Key was first used for (decided with
+  # the panel, 2026-12-26, D10): the canonical hash of method, path, query
+  # and body. A key sent again with a different request is refused (409
+  # `idempotency_key_reused`) instead of replaying the first answer. NULL on
+  # rows stored before this version: they replay as before and age out with
+  # the 72-hour window.
+  defp v32_idempotency_request_hash(p) do
+    execute("""
+    ALTER TABLE #{p}phoenix_kit_project_api_idempotency
+      ADD COLUMN IF NOT EXISTS request_hash VARCHAR(64)
+    """)
+  end
+
+  defp down_v32(p) do
+    execute(
+      "ALTER TABLE #{p}phoenix_kit_project_api_idempotency DROP COLUMN IF EXISTS request_hash"
+    )
+  end
+
+  # V31 — an event can be called off (the panel's next slice for events,
+  # 2026-10-05): `cancelled_at` keeps the row — it says the day was planned
+  # and did not happen — where a delete would lose that. NULL is a live
+  # event; every event before this version is one.
+  defp v31_event_cancelled(p) do
+    execute("""
+    ALTER TABLE #{p}phoenix_kit_project_events
+      ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ
+    """)
+  end
+
+  defp down_v31(p) do
+    execute("ALTER TABLE #{p}phoenix_kit_project_events DROP COLUMN IF EXISTS cancelled_at")
   end
 
   # V30 — several assignees everywhere (the boss, 2026-11-03, via Max:

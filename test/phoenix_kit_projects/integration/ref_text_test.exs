@@ -188,4 +188,36 @@ defmodule PhoenixKitProjects.Integration.RefTextTest do
       assert cs.changes == %{}
     end
   end
+
+  # The comments module's `text_transform` (the comment box on a task and on
+  # the project): the same two directions as a description.
+  describe "comment_text/2" do
+    test ":write links a typed ref, :edit shows the token as the ref again", ctx do
+      token = "#[project_task:#{ctx.task.uuid}|#{ctx.ref}]"
+
+      assert RefText.comment_text(:write, "Done in ##{ctx.ref}.") == "Done in #{token}."
+      assert RefText.comment_text(:edit, "Done in #{token}.") == "Done in ##{ctx.ref}."
+      # What the edit box shows saves back to the very text stored.
+      assert RefText.comment_text(:write, RefText.comment_text(:edit, "Done in #{token}.")) ==
+               "Done in #{token}."
+    end
+
+    test "a picked suggestion (a lone token) is shown as the ref", ctx do
+      token = "#[project_task:#{ctx.task.uuid}|#{ctx.ref}]"
+      assert RefText.comment_text(:edit, token) == "##{ctx.ref}"
+    end
+
+    test "a process that declared no writer links nothing and shows tokens as stored", ctx do
+      token = "#[project_task:#{ctx.task.uuid}|#{ctx.ref}]"
+      RefText.put_writer(nil)
+
+      assert RefText.comment_text(:write, "##{ctx.ref}") == "##{ctx.ref}"
+      assert RefText.comment_text(:edit, token) == token
+    end
+
+    test "any other stage, or no text, is passed back as it is" do
+      assert RefText.comment_text(:other, "#X-1") == "#X-1"
+      assert RefText.comment_text(:write, nil) == nil
+    end
+  end
 end

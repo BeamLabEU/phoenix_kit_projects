@@ -156,6 +156,62 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLiveTest do
     assert html =~ "09:30 Standup"
   end
 
+  # "All day" comes ticked: a start time picked beside it was dropped in
+  # silence, a timed event with no start time saved at 00:00, and a time that
+  # did not read became midnight.
+  describe "the event form's times" do
+    defp submit_event(view, extra) do
+      render_submit(
+        view,
+        "create_event",
+        Map.merge(
+          %{
+            "title" => "Planning",
+            "date" => "2026-08-22",
+            "end_date" => "",
+            "start_time" => "",
+            "end_time" => "",
+            "location" => "",
+            "description" => ""
+          },
+          extra
+        )
+      )
+    end
+
+    test "a start time picked while All day is ticked makes the event timed",
+         %{conn: conn, project: project} do
+      {:ok, view, _} = mount_tab(conn, project)
+      submit_event(view, %{"all_day" => "true", "start_time" => "09:30"})
+
+      assert [event] = ProjectEvents.list_for_project(project.uuid)
+      refute event.all_day
+      assert event.starts_at == elem(DateTime.from_iso8601("2026-08-22T09:30:00Z"), 1)
+    end
+
+    test "a timed event without a start time is refused, not saved at midnight",
+         %{conn: conn, project: project} do
+      {:ok, view, _} = mount_tab(conn, project)
+      html = submit_event(view, %{"all_day" => "false"})
+
+      assert html =~ "Pick a start time, or tick All day."
+      assert ProjectEvents.list_for_project(project.uuid) == []
+    end
+
+    test "a time that does not read is refused; an explicit 00:00 is a time",
+         %{conn: conn, project: project} do
+      {:ok, view, _} = mount_tab(conn, project)
+
+      html = submit_event(view, %{"all_day" => "false", "start_time" => "27:00"})
+      assert html =~ "A time could not be read; type it as 09:30."
+      assert ProjectEvents.list_for_project(project.uuid) == []
+
+      submit_event(view, %{"all_day" => "false", "start_time" => "00:00"})
+      assert [event] = ProjectEvents.list_for_project(project.uuid)
+      refute event.all_day
+    end
+  end
+
   test "the times are the site's clock, typed, and their parts are saved",
        %{conn: conn, project: project} do
     {:ok, view, _} = mount_tab(conn, project)
@@ -278,8 +334,10 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLiveTest do
 
     assert html =~ "permission to change events"
 
-    render_click(view, "delete_event", %{"uuid" => event.uuid})
+    # A refused delete says so (it used to do nothing at all).
+    html = render_click(view, "delete_event", %{"uuid" => event.uuid})
     assert length(ProjectEvents.list_for_project(project.uuid)) == 1
+    assert html =~ "permission to change events"
   end
 
   test "detail panel opens from the upcoming list and delete removes the event",

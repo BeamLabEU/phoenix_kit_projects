@@ -317,7 +317,7 @@ defmodule PhoenixKitProjects.Notices do
               # otherwise be the sender's (the dialect of their page).
               "notification_text" => line(action, subject, actor, meta, lang),
               "notification_icon" => icon(action),
-              "notification_link" => link(action, subject, meta),
+              "notification_link" => recipient_link(recipient, action, subject, meta),
               # Item 20 (2026-11-20): the email's subject and Telegram's
               # first line, and the button's label. A label, never a
               # sentence built from pieces.
@@ -803,6 +803,25 @@ defmodule PhoenixKitProjects.Notices do
   end
 
   defp link(action, subject, _meta), do: link(action, subject)
+
+  # A reader who cannot reach the admin pages (a member who uses only the
+  # dashboard) gets the project on the member dashboard: the admin link
+  # answered them with a refusal. Its page opens the project, not the task
+  # or the comment, so those anchors are left out.
+  defp recipient_link(%User{} = recipient, action, subject, meta) do
+    if Authz.module_reacher?(recipient.uuid),
+      do: link(action, subject, meta),
+      else: member_link(subject) || link(action, subject, meta)
+  end
+
+  defp recipient_link(_recipient, action, subject, meta), do: link(action, subject, meta)
+
+  defp member_link(%Project{uuid: uuid}) when is_binary(uuid), do: Paths.member_project(uuid)
+
+  defp member_link(%Assignment{project_uuid: uuid}) when is_binary(uuid),
+    do: Paths.member_project(uuid)
+
+  defp member_link(_subject), do: nil
 
   defp without_fragment(url), do: url |> String.split("#", parts: 2) |> hd()
 

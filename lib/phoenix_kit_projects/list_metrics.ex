@@ -138,7 +138,7 @@ defmodule PhoenixKitProjects.ListMetrics do
     now = Keyword.get(opts, :now, DateTime.utc_now())
 
     from(e in ProjectEvent,
-      where: e.project_uuid in ^uuids and e.starts_at >= ^now,
+      where: e.project_uuid in ^uuids and e.starts_at >= ^now and is_nil(e.cancelled_at),
       group_by: e.project_uuid,
       select: {e.project_uuid, min(e.starts_at)}
     )

@@ -515,25 +515,23 @@ defmodule PhoenixKitProjects.Members do
   def change_role(project_uuid, %ProjectMember{} = member, new_role, actor_uuid) do
     new_role = to_string(new_role)
 
-    cond do
-      member.role == new_role ->
-        {:ok, member}
-
-      member.role == "owner" and new_role != "owner" and owner_count(project_uuid) <= 1 ->
-        {:error, :last_owner}
-
-      true ->
+    if member.role == new_role do
+      {:ok, member}
+    else
+      project_uuid
+      |> keeping_an_owner(member, new_role == "owner", fn ->
         member
         |> ProjectMember.changeset(%{role: new_role})
         |> RepoHelper.repo().update()
-        |> tap_ok(fn updated ->
-          log_member("projects.member_role_changed", project_uuid, updated, actor_uuid, %{
-            "from" => member.role,
-            "to" => updated.role
-          })
+      end)
+      |> tap_ok(fn updated ->
+        log_member("projects.member_role_changed", project_uuid, updated, actor_uuid, %{
+          "from" => member.role,
+          "to" => updated.role
+        })
 
-          PubSub.broadcast_project(:project_members_changed, %{uuid: project_uuid})
-        end)
+        PubSub.broadcast_project(:project_members_changed, %{uuid: project_uuid})
+      end)
     end
   end
 
@@ -550,13 +548,6 @@ defmodule PhoenixKitProjects.Members do
     case get_member(project_uuid, user_uuid) do
       nil ->
         {:error, :not_a_member}
-
-      %ProjectMember{role: "owner"} = member ->
-        if owner_count(project_uuid) <= 1 do
-          {:error, :last_owner}
-        else
-          delete_member(project_uuid, member, actor_uuid)
-        end
 
       member ->
         delete_member(project_uuid, member, actor_uuid)
@@ -599,18 +590,48 @@ defmodule PhoenixKitProjects.Members do
 
   # ── Internals ───────────────────────────────────────────────────────
 
-  defp owner_count(project_uuid) do
-    RepoHelper.repo().one(
-      from(m in ProjectMember,
-        where: m.project_uuid == ^project_uuid and m.role == "owner",
-        select: count(m.uuid)
-      )
-    ) || 0
+  # The last-owner rule and the write it guards, in one transaction with
+  # the project's owner rows locked: counted first and written after, two
+  # owners demoting or removing each other at the same moment both saw two
+  # owners and left the project with none. The second now waits, reads one
+  # owner — itself — and is refused. Asked of the rows as stored, so a
+  # member struct read before somebody else's change cannot slip past.
+  # `stays_owner?` — the write keeps the seat (a no-op promotion).
+  defp keeping_an_owner(project_uuid, %ProjectMember{} = member, stays_owner?, write) do
+    repo = RepoHelper.repo()
+
+    repo.transaction(fn ->
+      owners =
+        repo.all(
+          from(m in ProjectMember,
+            where: m.project_uuid == ^project_uuid and m.role == "owner",
+            select: m.uuid,
+            lock: "FOR UPDATE"
+          )
+        )
+
+      if not stays_owner? and owners == [member.uuid] do
+        repo.rollback(:last_owner)
+      else
+        case write.() do
+          {:ok, row} -> row
+          {:error, reason} -> repo.rollback(reason)
+        end
+      end
+    end)
   end
 
   defp delete_member(project_uuid, member, actor_uuid) do
-    member
-    |> RepoHelper.repo().delete()
+    # `stale_error_field`: a member somebody else just removed (two tabs)
+    # is not a member any more — an answer, not a raise into the page.
+    project_uuid
+    |> keeping_an_owner(member, false, fn ->
+      RepoHelper.repo().delete(member, stale_error_field: :uuid)
+    end)
+    |> case do
+      {:error, %Ecto.Changeset{errors: [uuid: {_, [stale: true]}]}} -> {:error, :not_a_member}
+      other -> other
+    end
     |> tap_ok(fn removed ->
       log_member("projects.member_removed", project_uuid, removed, actor_uuid, %{
         "role" => removed.role

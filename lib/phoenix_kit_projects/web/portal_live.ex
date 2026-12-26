@@ -408,7 +408,7 @@ defmodule PhoenixKitProjects.Web.PortalLive do
         icon="hero-lock-closed"
         title={gettext("Reporting is closed here")}
         description={
-          if @view.capabilities.submit,
+          if @view.submit_needs_sign_in,
             do: gettext("This board takes reports from signed-in people."),
             else: gettext("This board isn't taking new reports right now.")
         }
@@ -588,9 +588,11 @@ defmodule PhoenixKitProjects.Web.PortalLive do
         />
 
         <%!-- Not a disabled textarea: a greyed-out box reads as broken
-             rather than as a rule. --%>
+             rather than as a rule. Only where signing in is what opens
+             replies: with the policy at "nobody" the line would send
+             people to sign in for nothing. --%>
         <p
-          :if={not @view.may_comment}
+          :if={@view.comment_needs_sign_in}
           class="rounded-box bg-base-200 px-4 py-3 text-center text-sm opacity-70"
         >
           {gettext("Only signed-in people can reply here.")}
@@ -627,7 +629,7 @@ defmodule PhoenixKitProjects.Web.PortalLive do
         </div>
       </header>
 
-      <p :if={@view.capabilities.submit and not @view.may_submit} class="text-sm opacity-60">
+      <p :if={@view.submit_needs_sign_in} class="text-sm opacity-60">
         {gettext("Sign in to report an issue here.")}
       </p>
 

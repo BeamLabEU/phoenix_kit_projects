@@ -309,6 +309,11 @@ defmodule PhoenixKitProjects.Portal do
          # the server would refuse.
          may_submit: may_submit?(portal, project, viewer),
          may_comment: may_comment?(portal, project, viewer),
+         # Whether signing in is what stands between this viewer and the
+         # control: only then does the page say so. With the policy at
+         # "nobody" (the default for comments) signing in opens nothing.
+         submit_needs_sign_in: needs_sign_in?(:submit, portal, project, viewer),
+         comment_needs_sign_in: needs_sign_in?(:comment, portal, project, viewer),
          issue_counts: Enum.frequencies_by(issues, & &1.status),
          issues: issues
        }}
@@ -625,6 +630,10 @@ defmodule PhoenixKitProjects.Portal do
     # That is also who it genuinely belongs to: it arrived on their portal,
     # into their project, and their retention and quota should carry it.
     # `metadata.source` records that a stranger produced it.
+    #
+    # Every way out removes the copies: they were taken out of LiveView's
+    # ownership to win the race in `take_screenshots`, so nobody else will
+    # clean them up — a refusal (no owner, too many) included.
     owner = project_owner_uuid(project_uuid)
 
     cond do
@@ -636,30 +645,26 @@ defmodule PhoenixKitProjects.Portal do
         {:error, :invalid}
 
       true ->
-        try do
-          Enum.reduce_while(files, {:ok, []}, fn file, {:ok, acc} ->
-            case store_one_attachment(file, owner, project_uuid) do
-              {:ok, uuid} ->
-                {:cont, {:ok, acc ++ [uuid]}}
+        Enum.reduce_while(files, {:ok, []}, fn file, {:ok, acc} ->
+          case store_one_attachment(file, owner, project_uuid) do
+            {:ok, uuid} ->
+              {:cont, {:ok, acc ++ [uuid]}}
 
-              :error ->
-                # All-or-nothing has to mean it. Dropping `acc` on the floor
-                # leaves the files that already landed stored and referenced
-                # by nothing — an orphan per failed attempt, from a caller
-                # who needs no account to retry.
-                discard_stored(acc)
-                {:halt, {:error, :invalid}}
-            end
-          end)
-        after
-          # We copied these out of LiveView's ownership to win the race in
-          # `take_screenshots`, so nobody else will clean them up.
-          Enum.each(files, fn
-            %{path: path} -> File.rm(path)
-            _ -> :ok
-          end)
-        end
+            :error ->
+              # All-or-nothing has to mean it. Dropping `acc` on the floor
+              # leaves the files that already landed stored and referenced
+              # by nothing — an orphan per failed attempt, from a caller
+              # who needs no account to retry.
+              discard_stored(acc)
+              {:halt, {:error, :invalid}}
+          end
+        end)
     end
+  after
+    Enum.each(files, fn
+      %{path: path} when is_binary(path) -> File.rm(path)
+      _ -> :ok
+    end)
   end
 
   def store_attachments(_files, _project_uuid), do: {:error, :invalid}
@@ -932,6 +937,18 @@ defmodule PhoenixKitProjects.Portal do
     gettext(
       "Anonymous commenting needs a guest identity model (a verified name and a way to moderate) that isn't built yet. Until then this behaves as “signed-in users”."
     )
+  end
+
+  # An anonymous viewer the policy would admit once signed in. (`anyone`
+  # for comments resolves to signed-in, see `may_comment?/3`; for
+  # submissions it admits everybody already.)
+  defp needs_sign_in?(:submit, portal, project, viewer) do
+    capability?(project, :submit) and portal.submit_access == "members" and
+      not signed_in?(viewer)
+  end
+
+  defp needs_sign_in?(:comment, portal, _project, viewer) do
+    portal.comment_access in ["members", "anyone"] and not signed_in?(viewer)
   end
 
   defp allows?("anyone", _viewer), do: true
@@ -1538,13 +1555,19 @@ defmodule PhoenixKitProjects.Portal do
     title = attrs |> field_value("title") |> String.trim()
     description = attrs |> field_value("description") |> String.trim()
 
-    if title != "" and String.length(title) <= @title_max and
+    # Text the database would refuse (a NUL byte, bytes that are not UTF-8)
+    # is refused here, before the screenshots are stored: left to the
+    # insert it raised, after the files had landed.
+    if title != "" and storable?(title) and storable?(description) and
+         String.length(title) <= @title_max and
          String.length(description) <= @description_max do
       {:ok, title, description}
     else
       {:error, :invalid}
     end
   end
+
+  defp storable?(text), do: String.valid?(text) and not String.contains?(text, <<0>>)
 
   defp field_value(attrs, key) do
     case Map.get(attrs, key) do
@@ -1568,7 +1591,27 @@ defmodule PhoenixKitProjects.Portal do
     _ -> {:error, :invalid}
   end
 
+  # The screenshots are stored before this runs (they are the costly step
+  # and come last in the guard chain), so a report that is not written —
+  # refused or raised — takes them back out: nothing else would ever point
+  # at them.
   defp create_submission(portal, project, title, description, meta, file_uuids) do
+    case insert_submission(portal, project, title, description, meta, file_uuids) do
+      {:ok, :submitted} ->
+        {:ok, :submitted}
+
+      _ ->
+        discard_stored(file_uuids)
+        :error
+    end
+  rescue
+    e ->
+      Logger.error("[Projects.Portal] submission raised: #{Exception.message(e)}")
+      discard_stored(file_uuids)
+      :error
+  end
+
+  defp insert_submission(portal, project, title, description, meta, file_uuids) do
     result =
       RepoHelper.repo().transaction(fn ->
         with {:ok, task} <-

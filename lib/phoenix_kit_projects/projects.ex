@@ -861,23 +861,24 @@ defmodule PhoenixKitProjects.Projects do
   @spec apply_template_dependencies(Assignment.t()) ::
           :ok | {:ok, term()} | {:error, term()}
   def apply_template_dependencies(assignment) do
-    case template_dep_targets(assignment) do
-      [] ->
-        :ok
+    targets = template_dep_targets(assignment)
+    dependents = template_dep_dependents(assignment)
 
-      targets ->
-        repo().transaction(fn -> collect_template_deps(assignment, targets) end)
-        |> case do
-          {:ok, deps} ->
-            # Per-edge `:dependency_added` broadcasts were suppressed inside the
-            # transaction; emit them now the batch has committed so a rollback
-            # can't leak an edge that never persisted.
-            Enum.each(deps, &broadcast_dep(&1, :dependency_added))
-            {:ok, deps}
+    if targets == [] and dependents == [] do
+      :ok
+    else
+      repo().transaction(fn -> collect_template_deps(assignment, targets, dependents) end)
+      |> case do
+        {:ok, deps} ->
+          # Per-edge `:dependency_added` broadcasts were suppressed inside the
+          # transaction; emit them now the batch has committed so a rollback
+          # can't leak an edge that never persisted.
+          Enum.each(deps, &broadcast_dep(&1, :dependency_added))
+          {:ok, deps}
 
-          {:error, _reason} = err ->
-            err
-        end
+        {:error, _reason} = err ->
+          err
+      end
     end
   end
 
@@ -885,34 +886,62 @@ defmodule PhoenixKitProjects.Projects do
   # caller's transaction, accumulating the created `Dependency` rows for the
   # post-commit broadcast. A `nil` from `add_template_dep_in_tx/2` is an
   # already-existing edge (idempotent skip).
-  defp collect_template_deps(assignment, targets) do
-    Enum.reduce(targets, [], fn target, acc ->
-      case add_template_dep_in_tx(assignment, target) do
-        nil -> acc
-        dep -> [dep | acc]
+  #
+  # Both ways round: the new row waits on the prerequisites already in the
+  # project (`targets`), and the rows already there whose task waits on this
+  # one (`dependents`) come to wait on it — the rule is "both tasks in the
+  # same project", whichever was added first. A dependent's edge that would
+  # close a loop through edges drawn by hand is left out rather than
+  # refused, so it does not take the rest of the batch down with it.
+  defp collect_template_deps(assignment, targets, dependents) do
+    forward =
+      Enum.reduce(targets, [], fn target, acc ->
+        case add_template_dep_in_tx(assignment, target) do
+          nil -> acc
+          dep -> [dep | acc]
+        end
+      end)
+
+    Enum.reduce(dependents, forward, fn dependent, acc ->
+      if would_create_cycle?(dependent, assignment.uuid) do
+        acc
+      else
+        case add_template_dep_in_tx(%{uuid: dependent}, assignment.uuid) do
+          nil -> acc
+          dep -> [dep | acc]
+        end
       end
     end)
   end
 
   defp template_dep_targets(assignment) do
-    template_task_uuids =
-      TaskDependency
-      |> where([d], d.task_uuid == ^assignment.task_uuid)
-      |> select([d], d.depends_on_task_uuid)
-      |> repo().all()
+    TaskDependency
+    |> where([d], d.task_uuid == ^assignment.task_uuid)
+    |> select([d], d.depends_on_task_uuid)
+    |> repo().all()
+    |> project_assignments_of(assignment)
+  end
 
-    if template_task_uuids == [] do
-      []
-    else
-      from(a in Assignment,
-        where:
-          a.project_uuid == ^assignment.project_uuid and
-            a.task_uuid in ^template_task_uuids and
-            a.uuid != ^assignment.uuid,
-        select: a.uuid
-      )
-      |> repo().all()
-    end
+  # The rows already in the project whose library task waits on this one.
+  defp template_dep_dependents(assignment) do
+    TaskDependency
+    |> where([d], d.depends_on_task_uuid == ^assignment.task_uuid)
+    |> select([d], d.task_uuid)
+    |> repo().all()
+    |> project_assignments_of(assignment)
+  end
+
+  defp project_assignments_of([], _assignment), do: []
+
+  defp project_assignments_of(task_uuids, assignment) do
+    from(a in Assignment,
+      where:
+        a.project_uuid == ^assignment.project_uuid and
+          a.task_uuid in ^task_uuids and
+          a.uuid != ^assignment.uuid,
+      select: a.uuid
+    )
+    |> repo().all()
   end
 
   defp add_template_dep_in_tx(assignment, dep_assignment_uuid) do
@@ -2764,6 +2793,10 @@ defmodule PhoenixKitProjects.Projects do
              "status" => "waiting",
              "position" => a.position,
              "description" => a.description,
+             # The row's own text in every language, and how urgent it is:
+             # both are the template's, like the description beside them.
+             "translations" => a.translations || %{},
+             "priority" => a.priority,
              "estimated_duration" => a.estimated_duration,
              "estimated_duration_unit" => a.estimated_duration_unit,
              "counts_weekends" => a.counts_weekends,

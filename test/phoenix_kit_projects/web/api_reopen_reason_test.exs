@@ -13,6 +13,7 @@ defmodule PhoenixKitProjects.Web.ApiReopenReasonTest do
   alias PhoenixKit.Settings
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{ApiKeys, Projects}
+  alias PhoenixKitProjects.Schemas.Assignment
   alias PhoenixKitProjects.Test.Repo
 
   @base "/api/projects/v1"
@@ -86,6 +87,19 @@ defmodule PhoenixKitProjects.Web.ApiReopenReasonTest do
     assert [c] = reason_comments(ctx.a.uuid)
     assert c.content == "Wall A again."
     assert c.metadata["reopen_reason"] == true
+  end
+
+  test "a task's short ref in the reason is a link in the comment", ctx do
+    token = key!(ctx.project, ctx.user, ["tasks:read", "status:write", "comments:write"])
+    ref = Assignment.ref(Projects.get_assignment(ctx.a.uuid))
+    assert is_binary(ref)
+
+    ctx.conn
+    |> reopen(token, ctx.a.uuid, %{reason: "Same fault as ##{ref}."})
+    |> json_response(200)
+
+    assert [c] = reason_comments(ctx.a.uuid)
+    assert c.content == "Same fault as #[project_task:#{ctx.a.uuid}|#{ref}]."
   end
 
   test "a key without comments:write reopens with the reason on the row, and posts no comment",

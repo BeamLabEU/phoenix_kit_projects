@@ -39,16 +39,23 @@ defmodule PhoenixKitProjects.Web.ProjectShowSubprojectsTest do
     refute html =~ child.uuid <> "/edit"
   end
 
-  test "Add sub-project links to the shared add form in sub-project mode", %{conn: conn} do
+  test "the Add to project menu's Sub-project entry opens the shared add form in sub-project mode",
+       %{conn: conn} do
     parent = fixture_project()
-    {:ok, _view, html} = live(conn, path(parent))
+    {:ok, view, _html} = live(conn, path(parent))
 
-    # The button opens AssignmentFormLive in sub-project mode (the same
-    # form tasks use) in the page's drawer — a popup button carrying the
-    # form's session, not a page link and not a bespoke modal.
-    assert html =~ "Add sub-project"
-    assert html =~ ~s(phx-value-lv="Elixir.PhoenixKitProjects.Web.AssignmentFormLive")
-    assert html =~ "&quot;kind&quot;:&quot;subproject&quot;"
+    # The entry opens AssignmentFormLive in sub-project mode (the same form
+    # tasks use) — not a bespoke modal.
+    entry =
+      view
+      |> element(
+        ~s(#project-add-menu-#{parent.uuid} [role="menuitem"][phx-value-lv="Elixir.PhoenixKitProjects.Web.AssignmentFormLive"]),
+        "Sub-project"
+      )
+      |> render()
+
+    assert entry =~ "&quot;kind&quot;:&quot;subproject&quot;"
+    assert entry =~ "&quot;project_id&quot;:&quot;#{parent.uuid}&quot;"
   end
 
   test "the add form in sub-project mode creates a sub-project", %{conn: conn} do

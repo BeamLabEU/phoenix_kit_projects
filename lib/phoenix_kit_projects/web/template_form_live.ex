@@ -556,7 +556,7 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
           <div class="card-body flex flex-col gap-3">
             <.checkbox
               field={@form[:counts_weekends]}
-              label={gettext("Count weekends in schedule")}
+              label={gettext("Count weekends")}
               class="checkbox-primary checkbox-sm"
             />
 

@@ -373,15 +373,33 @@ defmodule PhoenixKitProjects.Web.PortalLiveTest do
 
     test "an anonymous reader is told how to take part, not given a box", %{
       conn: conn,
+      project: project,
       portal: portal,
       assignment: assignment
     } do
+      {:ok, _} =
+        PhoenixKitProjects.Portal.set_participation(project.uuid, %{
+          "comment_access" => "members"
+        })
+
       # The composer must never render for someone the server would refuse:
       # `false` where the comments component expects a user is also how this
       # page 500'd the first time it was wired.
       {:ok, _view, html} = live(conn, issue_path(portal, assignment))
 
       assert html =~ "Only signed-in people can reply"
+    end
+
+    test "with replies closed to everyone, nobody is sent to sign in", %{
+      conn: conn,
+      portal: portal,
+      assignment: assignment
+    } do
+      # The default: signing in would open nothing.
+      assert portal.comment_access == "nobody"
+      {:ok, _view, html} = live(conn, issue_path(portal, assignment))
+
+      refute html =~ "Only signed-in people can reply"
     end
 
     test "an unpublished issue falls back to the board rather than erroring", %{
@@ -493,6 +511,20 @@ defmodule PhoenixKitProjects.Web.PortalLiveTest do
 
       refute html =~ "/report"
       assert html =~ "Sign in to report an issue"
+    end
+
+    test "reporting closed to everyone does not send a visitor to sign in", %{
+      conn: conn,
+      project: project,
+      portal: portal
+    } do
+      {:ok, _} =
+        PhoenixKitProjects.Portal.set_participation(project.uuid, %{"submit_access" => "nobody"})
+
+      {:ok, _view, html} = live(conn, "/portal/#{portal.slug}")
+
+      refute html =~ "/report"
+      refute html =~ "Sign in to report an issue"
     end
 
     test "an open board follows participation policy changes", %{

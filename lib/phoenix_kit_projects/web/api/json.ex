@@ -12,6 +12,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
   import Plug.Conn
   import Phoenix.Controller, only: [json: 2]
 
+  alias PhoenixKit.API.Canonical
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
 
@@ -281,12 +282,12 @@ defmodule PhoenixKitProjects.Web.Api.Json do
         conn,
         :unprocessable_entity,
         "idempotency_key_required",
-        "Send an Idempotency-Key header (any unique string per attempt), so a retry cannot record this twice."
+        "Send an Idempotency-Key header: one key per write, the same on every retry of it, so a retry cannot record this twice."
       )
     else
       # The same header on another project is another request (V24: one
       # key, many projects) — never a replay of the first one's answer.
-      case ApiKeys.idempotent(key, scoped_header(header, conn), fun) do
+      case ApiKeys.idempotent(key, scoped_header(header, conn), fun, request_hash(conn)) do
         {:ok, status, body} ->
           conn |> put_status(status) |> json(body)
 
@@ -298,6 +299,28 @@ defmodule PhoenixKitProjects.Web.Api.Json do
       end
     end
   end
+
+  @doc """
+  What request an `Idempotency-Key` is bound to (V32): the SHA-256 of the
+  method and path with the canonical JSON of the query and body parameters
+  (`PhoenixKit.API.Canonical`: object keys sorted, so key order and
+  whitespace do not count; a different value, type or list order does).
+  The project is already in the stored key (`idempotency_scope/2`). Nil
+  when the parameters cannot be put in that form (never for a JSON body):
+  such a request is not compared.
+  """
+  @spec request_hash(Plug.Conn.t()) :: String.t() | nil
+  def request_hash(conn) do
+    Canonical.hash(conn.method <> " " <> conn.request_path, %{
+      "body" => plain_params(conn.body_params),
+      "query" => plain_params(conn.query_params)
+    })
+  rescue
+    _ -> nil
+  end
+
+  defp plain_params(params) when is_map(params) and not is_struct(params), do: params
+  defp plain_params(_), do: %{}
 
   defp scoped_header(nil, _conn), do: nil
 

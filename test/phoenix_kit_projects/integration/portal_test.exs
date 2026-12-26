@@ -98,7 +98,8 @@ defmodule PhoenixKitProjects.Integration.PortalTest do
       assert {:ok, view} = Portal.public_view(portal.slug)
 
       # Widening this list is a deliberate act, which is the point of
-      # asserting it exactly. `access_mode` and the two `may_*` booleans
+      # asserting it exactly. `access_mode`, the two `may_*` booleans and the
+      # two `*_needs_sign_in` ones
       # describe the page and the viewer's own permissions — not project
       # data — and the template needs them to avoid offering a control the
       # server would refuse.
@@ -106,6 +107,7 @@ defmodule PhoenixKitProjects.Integration.PortalTest do
                [
                  :access_mode,
                  :capabilities,
+                 :comment_needs_sign_in,
                  :completed_at,
                  :issue_counts,
                  :issues,
@@ -113,7 +115,8 @@ defmodule PhoenixKitProjects.Integration.PortalTest do
                  :may_submit,
                  :project_name,
                  :project_status,
-                 :started_at
+                 :started_at,
+                 :submit_needs_sign_in
                ]
     end
 

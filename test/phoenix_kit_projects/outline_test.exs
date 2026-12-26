@@ -339,6 +339,43 @@ defmodule PhoenixKitProjects.OutlineTest do
       assert Projects.get_assignment(t["Parent"].uuid).status == "done"
     end
 
+    test "a parent reopened by hand stays open through a change elsewhere in the tree" do
+      p = project()
+
+      {:ok, _} =
+        Outline.sync(p.uuid, [line("Parent"), line("One", 1), line("Two", 1), line("B")], [])
+
+      t = Map.new(Projects.list_assignments(p.uuid), &{&1.task.title, &1})
+      for title <- ["One", "Two"], do: {:ok, _} = Projects.complete_assignment(t[title], nil)
+      assert Projects.get_assignment(t["Parent"].uuid).status == "done"
+
+      {:ok, _} = Projects.reopen_assignment(Projects.get_assignment(t["Parent"].uuid))
+      assert Projects.get_assignment(t["Parent"].uuid).status != "done"
+
+      # A move in another branch, then a typed list that only adds a line.
+      x = task(p, "X")
+      {:ok, _} = Outline.move(x, t["B"].uuid, :last)
+      assert Projects.get_assignment(t["Parent"].uuid).status != "done"
+
+      lines = [
+        line("Parent", 0, t["Parent"].uuid),
+        line("One", 1, t["One"].uuid),
+        line("Two", 1, t["Two"].uuid),
+        line("B", 0, t["B"].uuid),
+        line("X", 1, x.uuid),
+        line("New")
+      ]
+
+      {:ok, _} =
+        Outline.sync(
+          p.uuid,
+          lines,
+          Enum.map([t["Parent"], t["One"], t["Two"], t["B"], x], & &1.uuid)
+        )
+
+      assert Projects.get_assignment(t["Parent"].uuid).status != "done"
+    end
+
     test "deleting a task deletes what is under it" do
       p = project()
 
