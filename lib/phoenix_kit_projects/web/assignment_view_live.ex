@@ -114,7 +114,14 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       end
 
       socket
+      |> WebHelpers.lift_refusal()
       |> assign(subscribed: true, project: project, assignment: assignment, not_found?: false)
+      # Kept through a refusal, so that the next change asks again.
+      |> assign(ids: {project.uuid, assignment.uuid})
+      |> WebHelpers.comment_boxes([
+        "task-view-comments-#{assignment.uuid}",
+        "task-view-notes-#{assignment.uuid}"
+      ])
       |> assign_view(scope)
       |> assign_title(project, assignment, scope)
     else
@@ -146,17 +153,17 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       else: WebHelpers.keep_host_title(socket)
   end
 
+  # Still refused at a later change: said and closed already.
+  defp not_found(%{assigns: %{not_found?: true}} = socket), do: socket
+
   defp not_found(socket) do
     socket
     |> assign(not_found?: true, project: nil, assignment: nil, page_title: gettext("Task"))
-    |> put_flash(:error, gettext("Task not found."))
-    |> WebHelpers.close_or_navigate(Paths.projects())
+    |> WebHelpers.close_refused(gettext("Task not found."), Paths.projects())
   end
 
-  defp reload(
-         %{assigns: %{project: %Project{uuid: p}, assignment: %Assignment{uuid: a}}} = socket
-       ),
-       do: load(socket, p, a)
+  # No ids: refused at mount, which is final.
+  defp reload(%{assigns: %{ids: {p, a}}} = socket), do: load(socket, p, a)
 
   defp reload(socket), do: socket
 
@@ -543,7 +550,10 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
              :dependency_removed,
              :project_updated,
              :project_labels_changed,
-             :work_logged
+             :work_logged,
+             # The viewer's own seat may be the one that changed.
+             :project_members_changed,
+             :project_grants_changed
            ] do
     {:noreply, reload(socket)}
   end
@@ -577,11 +587,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   # ── Render ──────────────────────────────────────────────────────────
 
   @impl true
-  def render(%{not_found?: true} = assigns) do
-    ~H"""
-    <div class={@wrapper_class}></div>
-    """
-  end
+  def render(%{not_found?: true} = assigns), do: WebHelpers.refused_frame(assigns)
 
   def render(assigns) do
     assigns = assign(assigns, :lang, L10n.current_content_lang())

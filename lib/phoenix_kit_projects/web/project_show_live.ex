@@ -234,8 +234,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          wrapper_class: Map.get(session, "wrapper_class", @default_wrapper_class)
        )
      )
-     |> put_flash(:error, gettext("Project not found."))
-     |> WebHelpers.close_or_navigate(Paths.projects())}
+     |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
   end
 
   def mount(%{"id" => id} = params, session, socket) do
@@ -267,8 +266,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {:ok,
          socket
          |> assign(not_found_assigns())
-         |> put_flash(:error, gettext("Project not found."))
-         |> WebHelpers.close_or_navigate(Paths.projects())}
+         |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
 
       project ->
         # The :view gate. It was missing: this page relied on the admin
@@ -293,6 +291,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(project.uuid))
             ProjectsPubSub.subscribe(ProjectsPubSub.topic_tasks())
           end
+
+          socket =
+            WebHelpers.comment_boxes(socket, [
+              "side-panel-comments-#{project.uuid}",
+              "comments-tab-project-#{project.uuid}"
+            ])
 
           is_template = project.is_template
 
@@ -465,8 +469,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           {:ok,
            socket
            |> assign(not_found_assigns())
-           |> put_flash(:error, gettext("Project not found."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
+           |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
         end
     end
   end
@@ -551,8 +554,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       ext_mounted: MapSet.new(),
       health: nil,
       health_modal_open: false,
-      # The not-found branch still renders the page shell, so every assign
-      # the template reads has to exist here too.
+      # A refused page renders its reason alone; these are for the rest of
+      # the mount.
       pending_reviews: [],
       review_details: %{},
       review_open?: false,
@@ -630,8 +633,28 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # ── PubSub reactivity ─────────────────────────────────────────
   # Catch-all handle_info avoids crashes on unexpected messages.
+  #
+  # `:view` is asked again before the page is loaded again (`reload/2`): the
+  # mount's answer does not outlive the seat it was given for.
 
+  # Refused while it was open: the seal stops events, not messages. Only what
+  # this project says about its seats is looked at. No uuid: refused at mount,
+  # which is final.
   @impl true
+  def handle_info(
+        {:projects, event, _payload},
+        %{assigns: %{refused?: true, project: %Project{uuid: uuid}}} = socket
+      )
+      when is_binary(uuid) and
+             event in [:project_members_changed, :project_grants_changed, :project_updated] do
+    case Projects.get_project_with_assignee(uuid) do
+      nil -> {:noreply, socket}
+      project -> socket |> assign(project: project) |> reload(&reopen/1)
+    end
+  end
+
+  def handle_info(_msg, %{assigns: %{refused?: true}} = socket), do: {:noreply, socket}
+
   def handle_info({:projects, event, _payload}, socket)
       when event in [
              :assignment_created,
@@ -642,7 +665,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
              :dependency_removed
            ] do
     drain_list_changes()
-    {:noreply, socket |> load_assignments() |> load_labels()}
+    reload(socket, &(&1 |> load_assignments() |> load_labels()))
   end
 
   # Task renames arrive on the site-wide tasks topic — every rename of any
@@ -653,7 +676,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   def handle_info({:projects, event, %{uuid: task_uuid}}, socket)
       when event in [:task_updated, :task_deleted] do
     if shows_task?(socket, task_uuid),
-      do: {:noreply, socket |> load_assignments() |> load_labels()},
+      do: reload(socket, &(&1 |> load_assignments() |> load_labels())),
       else: {:noreply, socket}
   end
 
@@ -662,7 +685,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # list's, the comment boxes' — are recomputed from the live scope.
   def handle_info({:projects, event, _payload}, socket)
       when event in [:project_members_changed, :project_grants_changed] do
-    {:noreply, socket |> assign_comment_right() |> load_assignments()}
+    reload(socket, &(&1 |> assign_comment_right() |> load_assignments()))
   end
 
   def handle_info({:projects, event, _payload}, socket)
@@ -683,12 +706,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         {:noreply, socket}
 
       p ->
-        {:noreply,
-         socket
-         |> assign(project: p, health: Health.get(p))
-         |> refresh_status_state()
-         |> assign_comment_right()
-         |> load_assignments()}
+        socket
+        |> assign(project: p)
+        |> reload(&(&1 |> load_project_state() |> load_assignments()))
     end
   end
 
@@ -750,7 +770,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # populate the totals; flipping it off clears them. The rows, the typed
     # list's face and the labels read the gates too (`outline_fx`), so they
     # are rebuilt from the new map rather than left showing the old one.
-    {:noreply, socket |> load_ledger() |> load_assignments() |> load_labels()}
+    reload(socket, &(&1 |> load_ledger() |> load_assignments() |> load_labels()))
   end
 
   # Only THIS project's deletion leaves the page. An open sub-project's
@@ -760,7 +780,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         %{assigns: %{project: %{uuid: own}}} = socket
       )
       when uuid != own do
-    {:noreply, load_assignments(socket)}
+    reload(socket, &load_assignments/1)
   end
 
   def handle_info({:projects, :project_deleted, _payload}, socket) do
@@ -781,26 +801,25 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # rows' comment counts follow.
   def handle_info({:projects, event, _payload}, socket)
       when event in [:comment_added, :comment_deleted] do
-    {:noreply, load_comment_counts(socket)}
+    reload(socket, &load_comment_counts/1)
   end
 
   def handle_info({:comments_updated, _payload}, socket) do
-    socket = load_comment_counts(socket)
+    reload(socket, fn socket ->
+      socket = load_comment_counts(socket)
 
-    socket =
       if socket.assigns[:active_tab] == :all_comments, do: load_all_comments(socket), else: socket
-
-    {:noreply, socket}
+    end)
   end
 
   # Ledger writes — this session's or anyone's (the AI attribution seam
   # records through the same context) — refresh the effort totals.
   def handle_info({:projects, :work_logged, _payload}, socket) do
-    {:noreply, load_ledger(socket)}
+    reload(socket, &load_ledger/1)
   end
 
   def handle_info({:projects, :project_labels_changed, _payload}, socket) do
-    {:noreply, load_labels(socket)}
+    reload(socket, &load_labels/1)
   end
 
   # Announced for consumers outside the page; its own reloads follow
@@ -903,6 +922,25 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   def handle_info(msg, socket) do
     Logger.debug("[ProjectShowLive] unexpected handle_info: #{inspect(msg)}")
     {:noreply, socket}
+  end
+
+  defp reload(socket, load),
+    do: {:noreply, WebHelpers.while_viewable(socket, socket.assigns.project, load)}
+
+  defp load_project_state(socket) do
+    socket
+    |> assign(health: Health.get(socket.assigns.project))
+    |> refresh_status_state()
+    |> assign_comment_right()
+  end
+
+  # The right is back. Nothing was followed meanwhile, so all of it is read:
+  # the list first, which the time log and "All comments" are read for.
+  defp reopen(socket) do
+    socket = socket |> load_project_state() |> load_assignments()
+    {:noreply, socket} = handle_info({:projects, :project_features_changed, %{}}, socket)
+
+    load_comment_counts(socket)
   end
 
   # A picked account (`{"user", uuid}`) becomes its staff person here, once
@@ -3697,8 +3735,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # a relationship grant work: the person a task is assigned to may move
   # their own task even when the floor is higher. Resolving the record
   # here (rather than passing nil) is what keeps "assignees can update
-  # their own status" true through the interceptor.
-  @record_param_events ~w(set_status complete next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen change_workflow_status
+  # their own status" true through the interceptor. The project's own
+  # workflow status is not a task's to give: not here, whatever uuid its
+  # event carries.
+  @record_param_events ~w(set_status complete next_up_confirm make_ready ask_ready make_idle start_task reopen ask_reopen
                           update_progress toggle_tracking remove_assignment save_duration save_deadline
                           detach_subproject)
 
@@ -6652,6 +6692,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # ── Render ──────────────────────────────────────────────────────
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>

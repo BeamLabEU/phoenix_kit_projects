@@ -88,8 +88,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
         {:ok,
          socket
          |> assign(default_assigns(session))
-         |> put_flash(:error, gettext("Project not found."))
-         |> WebHelpers.close_or_navigate(Paths.projects())}
+         |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
 
       project ->
         # Same :view gate as the show page, and for the same reason: this
@@ -126,8 +125,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
           {:ok,
            socket
            |> assign(default_assigns(session))
-           |> put_flash(:error, gettext("Project not found."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
+           |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
         end
     end
   end
@@ -264,7 +262,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
              :project_started,
              :project_status_changed,
              :project_archived,
-             :project_unarchived
+             :project_unarchived,
+             # The viewer's own seat may be the one that changed.
+             :project_members_changed,
+             :project_grants_changed
            ] do
     reload(socket)
   end
@@ -753,6 +754,8 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
   # ── Render ──────────────────────────────────────────────────────
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>
@@ -933,14 +936,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
         {:noreply, socket}
 
       project ->
-        if WebHelpers.template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]) do
-          {:noreply, socket |> assign(project: project) |> load_calendar()}
-        else
-          {:noreply,
-           socket
-           |> put_flash(:error, gettext("You no longer have access to this project."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
-        end
+        {:noreply,
+         WebHelpers.while_viewable(socket, project, fn socket ->
+           socket |> assign(project: project) |> load_calendar()
+         end)}
     end
   end
 end
