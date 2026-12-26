@@ -382,4 +382,60 @@ defmodule PhoenixKitProjects.Integration.MigrationsSchemaTest do
       assert cancelled_column?()
     end
   end
+
+  # V32: the request an Idempotency-Key was first used for. Same sandboxed
+  # up/down as V31.
+  describe "V32 (an idempotency row's request_hash)" do
+    defmodule UpV32 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.up(prefix: "public")
+      def down, do: :ok
+    end
+
+    defmodule DownV32 do
+      @moduledoc false
+      use Ecto.Migration
+      alias PhoenixKitProjects.Migrations.Schema
+      def up, do: Schema.down(prefix: "public", version: 31)
+      def down, do: :ok
+    end
+
+    defp run_v32!(module) do
+      TestRepo.query!("SET CONSTRAINTS ALL IMMEDIATE")
+      version = System.unique_integer([:positive]) + 10_000_000
+      Ecto.Migrator.up(TestRepo, version, module, log: false, migration_lock: false)
+    end
+
+    defp request_hash_column? do
+      TestRepo.query!("""
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'phoenix_kit_project_api_idempotency'
+        AND column_name = 'request_hash'
+      """).num_rows == 1
+    end
+
+    test "up adds the column and keeps a stored hash on a replay; down drops it" do
+      project = fixture_project()
+      {:ok, key, _} = PhoenixKitProjects.ApiKeys.create(project, %{"name" => "k"})
+
+      assert {:ok, 201, _} =
+               PhoenixKitProjects.ApiKeys.idempotent(key, "v32", fn -> {201, %{}} end, "abc")
+
+      assert request_hash_column?()
+
+      run_v32!(UpV32)
+
+      assert TestRepo.query!(
+               "SELECT request_hash FROM phoenix_kit_project_api_idempotency WHERE idempotency_key = 'v32'"
+             ).rows == [["abc"]]
+
+      run_v32!(DownV32)
+      refute request_hash_column?()
+
+      run_v32!(UpV32)
+      assert request_hash_column?()
+    end
+  end
 end
