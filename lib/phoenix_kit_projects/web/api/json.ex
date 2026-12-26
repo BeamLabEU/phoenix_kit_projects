@@ -12,6 +12,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
   import Plug.Conn
   import Phoenix.Controller, only: [json: 2]
 
+  alias PhoenixKit.API.Canonical
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
 
@@ -310,7 +311,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
   """
   @spec request_hash(Plug.Conn.t()) :: String.t() | nil
   def request_hash(conn) do
-    PhoenixKit.API.Canonical.hash(conn.method <> " " <> conn.request_path, %{
+    Canonical.hash(conn.method <> " " <> conn.request_path, %{
       "body" => plain_params(conn.body_params),
       "query" => plain_params(conn.query_params)
     })

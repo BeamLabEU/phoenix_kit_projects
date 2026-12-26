@@ -9,7 +9,8 @@ defmodule PhoenixKitProjects.Web.ProjectInvoicesLiveTest do
   use PhoenixKitProjects.LiveCase, async: false
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.{Features, Invoicing, Ledger}
+  alias PhoenixKit.Users.Auth
+  alias PhoenixKitProjects.{Features, Invoicing, Ledger, Members}
   alias PhoenixKitProjects.Test.FakeBilling
 
   setup do
@@ -82,12 +83,12 @@ defmodule PhoenixKitProjects.Web.ProjectInvoicesLiveTest do
     inv = bill!(project, [entry], %{status: "void"})
 
     {:ok, user} =
-      PhoenixKit.Users.Auth.register_user(%{
+      Auth.register_user(%{
         email: "member-#{System.unique_integer([:positive])}@example.com",
         password: "ValidPassword123!"
       })
 
-    {:ok, _} = PhoenixKitProjects.Members.add_member(project, user.uuid, role: "member")
+    {:ok, _} = Members.add_member(project, user.uuid, role: "member")
     scope = fake_scope(user_uuid: user.uuid, roles: [], permissions: ["projects"])
 
     {:ok, view, html} = live(put_test_scope(conn, scope), "/en/admin/projects/#{project.uuid}")

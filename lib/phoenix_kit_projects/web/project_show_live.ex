@@ -102,6 +102,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   alias PhoenixKitProjects.Web.Crumbs
 
   alias PhoenixKitProjects.Extensions.Registry, as: ExtRegistry
+  alias PhoenixKitProjects.Hours.Format, as: HoursFormat
   alias PhoenixKitProjects.Outline
   alias PhoenixKitProjects.ProjectMove
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
@@ -5139,7 +5140,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               "1 entry (%{time}) is billable again.",
               "%{count} entries (%{time}) are billable again.",
               count,
-              time: PhoenixKitProjects.Hours.Format.duration(minutes)
+              time: HoursFormat.duration(minutes)
             )
           )
           |> load_ledger()
@@ -7206,7 +7207,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               <% end %>
               <span class="badge badge-ghost badge-sm">{invoice_state_label(row.state)}</span>
               <span class="text-sm text-base-content/70 tabular-nums ml-auto">
-                {PhoenixKitProjects.Hours.Format.duration(row.minutes)} ·
+                {HoursFormat.duration(row.minutes)} ·
                 {ngettext("1 entry", "%{count} entries", row.entries)}
               </span>
             </div>
