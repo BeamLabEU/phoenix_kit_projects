@@ -13,6 +13,7 @@ defmodule PhoenixKitProjects.Web.RefTextLiveWritesTest do
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.Projects
   alias PhoenixKitProjects.Schemas.Assignment
+  alias PhoenixKitProjects.Test.Repo
 
   setup %{conn: conn} do
     {:ok, _} = Settings.update_setting("comments_enabled", "true")
@@ -89,7 +90,7 @@ defmodule PhoenixKitProjects.Web.RefTextLiveWritesTest do
     {:ok, _} =
       ctx.consult
       |> Ecto.Changeset.change(status: "done")
-      |> PhoenixKitProjects.Test.Repo.update()
+      |> Repo.update()
 
     {:ok, view, _html} = show(ctx)
 
