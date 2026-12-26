@@ -22,6 +22,26 @@ defmodule PhoenixKitProjects.Invoicing do
   v2. Minutes price via the `rate_cents_per_hour` config on the
   `billing_customer` extension (one money-settings home), snapshotted
   onto the line items at generation. Lines group by task.
+
+  ## Hours back from a voided invoice (D11, 2026-12-26)
+
+  A ref is the only thing that says an entry is billed, so an invoice
+  Billing voided kept its hours "invoiced" — locked, never billed again —
+  for good. `release/3` deletes one invoice's refs for a project, and only
+  when Billing says the invoice is **void** or positively has no such
+  invoice; a draft, sent, overdue or paid invoice is voided in Billing
+  first, and a draft in Billing's trash is restored and voided there
+  (trash is reversible, so hours released from a trashed draft could be
+  billed twice once someone restores it). A failed or unavailable read
+  refuses. Who: `:edit_settings`, the right that generated the draft; the
+  project page's ⋮ Invoices dialog. Automatically: Billing's durable
+  `:voided` event (`billing_invoice_event_handlers/0`,
+  `Invoicing.BillingEvents`) releases an invoice that was NEVER SENT — a
+  customer never saw it, so the void cannot be a write-off. A void of a
+  sent invoice, or a refund, is left to a person: the next "Invoice effort"
+  bills every uninvoiced hour, and whether written-off hours are billed
+  again is theirs to say. Each release writes `projects.invoice_released`
+  (the entry uuids, minutes, reason, `via`) in the same transaction.
   """
 
   use Gettext, backend: PhoenixKitProjects.Gettext
@@ -215,12 +235,296 @@ defmodule PhoenixKitProjects.Invoicing do
       {:error, :billing_write_failed}
   end
 
+  @doc """
+  The invoices this project's refs point at, newest first: `invoice_uuid`,
+  `entries`, `minutes` and `billed_at` (when the refs were written). One
+  read; says nothing about the invoice's state in Billing
+  (`invoice_state/1`).
+  """
+  @spec invoices(binary()) :: [map()]
+  def invoices(project_uuid) when is_binary(project_uuid) do
+    from(r in @refs_table,
+      join: e in WorkEntry,
+      on: e.uuid == r.entry_uuid,
+      where: r.project_uuid == type(^project_uuid, Ecto.UUID),
+      group_by: r.invoice_uuid,
+      order_by: [desc: max(r.inserted_at)],
+      select: %{
+        invoice_uuid: type(r.invoice_uuid, Ecto.UUID),
+        entries: count(r.entry_uuid),
+        minutes: sum(e.amount),
+        billed_at: max(r.inserted_at)
+      }
+    )
+    |> with_prefix()
+    |> RepoHelper.repo().all()
+    |> Enum.map(fn row -> %{row | minutes: decimal_minutes(row.minutes)} end)
+  rescue
+    _ -> []
+  end
+
+  @doc "Does any ref name this project? The ⋮ Invoices item's probe: one read."
+  @spec any_invoiced?(binary()) :: boolean()
+  def any_invoiced?(project_uuid) when is_binary(project_uuid) do
+    from(r in @refs_table, where: r.project_uuid == type(^project_uuid, Ecto.UUID), select: 1)
+    |> with_prefix()
+    |> RepoHelper.repo().exists?()
+  rescue
+    _ -> false
+  end
+
+  @doc """
+  What Billing says about an invoice: `{:ok, %{status:, trashed?:, sent?:,
+  number:}}`, `{:ok, :missing}` when Billing answers that it has no such
+  invoice, or `{:error, :billing_unavailable}` when it cannot be asked or
+  the read fails — never read as "missing".
+  """
+  @spec invoice_state(binary()) :: {:ok, map() | :missing} | {:error, :billing_unavailable}
+  def invoice_state(invoice_uuid) when is_binary(invoice_uuid) do
+    billing = billing_module()
+
+    if billing_available?() and function_exported?(billing, :get_invoice, 2) do
+      # credo:disable-for-next-line Credo.Check.Refactor.Apply
+      case apply(billing, :get_invoice, [invoice_uuid, [preload: []]]) do
+        nil -> {:ok, :missing}
+        %{status: status} = invoice when is_binary(status) -> {:ok, describe(invoice)}
+        _ -> {:error, :billing_unavailable}
+      end
+    else
+      {:error, :billing_unavailable}
+    end
+  rescue
+    _ -> {:error, :billing_unavailable}
+  catch
+    :exit, _ -> {:error, :billing_unavailable}
+  end
+
+  defp describe(invoice) do
+    %{
+      status: invoice.status,
+      trashed?: match?(%DateTime{}, Map.get(invoice, :trashed_at)),
+      sent?: match?(%DateTime{}, Map.get(invoice, :sent_at)),
+      number: Map.get(invoice, :invoice_number)
+    }
+  end
+
+  @doc """
+  Whether a state from `invoice_state/1` lets the hours go: `:void` and
+  `:missing` do; a draft in the trash answers `{:no, :trashed}` (restore and
+  void it in Billing), anything open `{:no, :open}`.
+  """
+  @spec releasable(map() | :missing) :: {:ok, :void | :missing} | {:no, :trashed | :open}
+  def releasable(:missing), do: {:ok, :missing}
+  def releasable(%{trashed?: true}), do: {:no, :trashed}
+  def releasable(%{status: "void"}), do: {:ok, :void}
+  def releasable(%{}), do: {:no, :open}
+
+  @doc """
+  Gives back the hours one invoice billed in this project: deletes its refs
+  for `project`, so the entries are billable and editable again, and logs
+  `projects.invoice_released` — in one transaction, under the invoicing lock
+  of every project involved, after asking Billing again (`releasable/1`).
+  The caller checks the actor's right (`:edit_settings`).
+
+  `{:ok, %{entries:, minutes:}}`, or `{:error, reason}`: `:billing_unavailable`,
+  `:trashed`, `:open`, `:nothing_to_release` (already released, or no ref of
+  this project names it), `:release_failed`.
+  """
+  @spec release(map(), binary(), keyword()) ::
+          {:ok, %{entries: non_neg_integer(), minutes: number()}} | {:error, atom()}
+  def release(%{uuid: project_uuid} = project, invoice_uuid, opts \\ [])
+      when is_binary(invoice_uuid) do
+    with {:ok, state} <- invoice_state(invoice_uuid),
+         {:ok, reason} <- releasable_or_error(state) do
+      run_release(project_uuid, invoice_uuid, %{
+        "reason" => if(reason == :void, do: "voided", else: "missing"),
+        "via" => "page",
+        "invoice_number" => if(is_map(state), do: state.number),
+        "actor_uuid" => Keyword.get(opts, :actor_uuid),
+        "name" => Map.get(project, :name),
+        "recheck" => true
+      })
+    end
+  end
+
+  defp releasable_or_error(state) do
+    case releasable(state) do
+      {:ok, reason} -> {:ok, reason}
+      {:no, why} -> {:error, why}
+    end
+  end
+
+  @doc """
+  The automatic half (`Invoicing.BillingEvents`): an invoice Billing voided
+  that this module generated and that was never sent gives back its hours in
+  every project that billed on it. Anything else is left alone. Idempotent:
+  a second delivery finds no refs and logs nothing.
+  """
+  @spec release_voided(map()) :: :ok
+  def release_voided(%{uuid: invoice_uuid, status: "void"} = invoice)
+      when is_binary(invoice_uuid) do
+    if ours?(invoice) and not match?(%DateTime{}, Map.get(invoice, :sent_at)) do
+      invoice_uuid
+      |> projects_billed_on()
+      |> Enum.each(fn project_uuid ->
+        run_release(project_uuid, invoice_uuid, %{
+          "reason" => "voided",
+          "via" => "billing",
+          "invoice_number" => Map.get(invoice, :invoice_number),
+          "actor_uuid" => nil,
+          "recheck" => false
+        })
+      end)
+    end
+
+    :ok
+  end
+
+  def release_voided(_invoice), do: :ok
+
+  defp ours?(invoice) do
+    case Map.get(invoice, :metadata) do
+      %{"source_type" => "phoenix_kit_projects"} -> true
+      _ -> false
+    end
+  end
+
+  defp projects_billed_on(invoice_uuid) do
+    from(r in @refs_table,
+      where: r.invoice_uuid == type(^invoice_uuid, Ecto.UUID),
+      distinct: true,
+      select: type(r.project_uuid, Ecto.UUID)
+    )
+    |> with_prefix()
+    |> RepoHelper.repo().all()
+  end
+
+  defp run_release(project_uuid, invoice_uuid, meta) do
+    repo = RepoHelper.repo()
+
+    result =
+      repo.transaction(fn ->
+        # The project, and any project an entry has moved to since it was
+        # billed (a conversion): released, it is billable THERE.
+        project_uuid
+        |> involved_projects(invoice_uuid)
+        |> Enum.each(&lock_project/1)
+
+        # Asked again under the lock: Billing may have restored or
+        # un-voided nothing, but the refs may be gone already.
+        recheck!(repo, invoice_uuid, meta)
+
+        {_, rows} =
+          from(r in @refs_table,
+            where:
+              r.invoice_uuid == type(^invoice_uuid, Ecto.UUID) and
+                r.project_uuid == type(^project_uuid, Ecto.UUID),
+            select: type(r.entry_uuid, Ecto.UUID)
+          )
+          |> with_prefix()
+          |> repo.delete_all()
+
+        if rows == [], do: repo.rollback(:nothing_to_release)
+
+        minutes = minutes_of(rows)
+        log_release(project_uuid, invoice_uuid, rows, minutes, meta)
+        %{entries: length(rows), minutes: minutes}
+      end)
+
+    case result do
+      {:ok, summary} ->
+        PubSub.broadcast_project(:project_invoice_released, %{uuid: project_uuid})
+        {:ok, summary}
+
+      {:error, reason}
+      when reason in [:nothing_to_release, :trashed, :open, :billing_unavailable] ->
+        {:error, reason}
+
+      {:error, _} ->
+        {:error, :release_failed}
+    end
+  rescue
+    e ->
+      Logger.error("[Projects.Invoicing] release failed: #{Exception.message(e)}")
+      {:error, :release_failed}
+  end
+
+  defp recheck!(repo, invoice_uuid, %{"recheck" => true}) do
+    case invoice_state(invoice_uuid) do
+      {:ok, state} ->
+        case releasable(state) do
+          {:ok, _} -> :ok
+          {:no, why} -> repo.rollback(why)
+        end
+
+      {:error, why} ->
+        repo.rollback(why)
+    end
+  end
+
+  defp recheck!(_repo, _invoice_uuid, _meta), do: :ok
+
+  defp involved_projects(project_uuid, invoice_uuid) do
+    moved =
+      from(r in @refs_table,
+        join: e in WorkEntry,
+        on: e.uuid == r.entry_uuid,
+        where:
+          r.invoice_uuid == type(^invoice_uuid, Ecto.UUID) and
+            r.project_uuid == type(^project_uuid, Ecto.UUID),
+        distinct: true,
+        select: e.project_uuid
+      )
+      |> with_prefix()
+      |> RepoHelper.repo().all()
+
+    [project_uuid | moved] |> Enum.reject(&is_nil/1) |> Enum.uniq() |> Enum.sort()
+  end
+
+  defp minutes_of(entry_uuids) do
+    from(e in WorkEntry, where: e.uuid in ^entry_uuids, select: sum(e.amount))
+    |> RepoHelper.repo().one()
+    |> decimal_minutes()
+  end
+
+  defp decimal_minutes(nil), do: 0
+  defp decimal_minutes(%Decimal{} = d), do: Decimal.to_float(d)
+  defp decimal_minutes(n) when is_number(n), do: n
+
+  defp log_release(project_uuid, invoice_uuid, entry_uuids, minutes, meta) do
+    Activity.log("projects.invoice_released",
+      actor_uuid: meta["actor_uuid"],
+      resource_type: "project",
+      resource_uuid: project_uuid,
+      tell: false,
+      metadata:
+        %{
+          "invoice_uuid" => invoice_uuid,
+          "invoice_number" => meta["invoice_number"],
+          "entry_uuids" => entry_uuids,
+          "entries" => length(entry_uuids),
+          "minutes" => minutes,
+          "reason" => meta["reason"],
+          "via" => meta["via"]
+        }
+        |> then(&if(meta["name"], do: Map.put(&1, "name", meta["name"]), else: &1))
+    )
+  end
+
   # ── Internals ───────────────────────────────────────────────────
 
+  @doc false
+  # Billing's public module; a test points it at a stand-in (Billing is not
+  # a dependency of this package).
+  def billing_module,
+    do: Application.get_env(:phoenix_kit_projects, :billing_module, PhoenixKitBilling)
+
   defp billing_available? do
-    Code.ensure_loaded?(PhoenixKitBilling) and
-      function_exported?(PhoenixKitBilling, :enabled?, 0) and
-      function_exported?(PhoenixKitBilling, :create_invoice, 2) and
+    billing = billing_module()
+
+    Code.ensure_loaded?(billing) and
+      function_exported?(billing, :enabled?, 0) and
+      function_exported?(billing, :create_invoice, 2) and
       billing_enabled?()
   rescue
     _ -> false
@@ -229,7 +533,7 @@ defmodule PhoenixKitProjects.Invoicing do
   end
 
   # credo:disable-for-next-line Credo.Check.Refactor.Apply
-  defp billing_enabled?, do: apply(PhoenixKitBilling, :enabled?, [])
+  defp billing_enabled?, do: apply(billing_module(), :enabled?, [])
 
   defp billing_config(project) do
     project.uuid
@@ -254,7 +558,7 @@ defmodule PhoenixKitProjects.Invoicing do
 
   defp resolve_profile(profile_uuid, rate_cents) do
     # credo:disable-for-next-line Credo.Check.Refactor.Apply
-    case apply(PhoenixKitBilling, :get_billing_profile, [profile_uuid]) do
+    case apply(billing_module(), :get_billing_profile, [profile_uuid]) do
       %{user_uuid: user_uuid} = profile when is_binary(user_uuid) ->
         {:ok, %{profile: profile, rate_cents: rate_cents}}
 
@@ -283,7 +587,7 @@ defmodule PhoenixKitProjects.Invoicing do
     }
 
     # credo:disable-for-next-line Credo.Check.Refactor.Apply
-    case apply(PhoenixKitBilling, :create_invoice, [profile.user_uuid, attrs]) do
+    case apply(billing_module(), :create_invoice, [profile.user_uuid, attrs]) do
       {:ok, invoice} ->
         {:ok, invoice}
 
@@ -302,9 +606,9 @@ defmodule PhoenixKitProjects.Invoicing do
   # nil when billing has no base currency (or is too old to say): the
   # changeset then refuses the draft, and the log names the field.
   defp base_currency_code do
-    if function_exported?(PhoenixKitBilling, :get_default_currency, 0) do
+    if function_exported?(billing_module(), :get_default_currency, 0) do
       # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      case apply(PhoenixKitBilling, :get_default_currency, []) do
+      case apply(billing_module(), :get_default_currency, []) do
         %{code: code} when is_binary(code) -> code
         _ -> nil
       end

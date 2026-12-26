@@ -584,6 +584,13 @@ defmodule PhoenixKitProjects do
     ]
   end
 
+  @doc """
+  Billing's durable invoice-event handlers (`PhoenixKitBilling.InvoiceEvents`,
+  duck-typed like `ai_translatables/0`): a never-sent effort draft that
+  Billing voids gives its hours back (`Invoicing.BillingEvents`).
+  """
+  def billing_invoice_event_handlers, do: [PhoenixKitProjects.Invoicing.BillingEvents]
+
   # Dashboard widgets contributed to `phoenix_kit_dashboards` (duck-typed contract
   # discovered by its Registry — no dependency on that package, no `@impl`).
   def phoenix_kit_widgets, do: PhoenixKitProjects.DashboardWidgets.all()
