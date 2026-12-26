@@ -155,7 +155,7 @@ defmodule PhoenixKitProjects.Web.AssigneeFilter do
 
     case if(already?,
            do: :duplicate,
-           else: Assignees.scope_for_person(uuid, L10n.current_content_lang())
+           else: offered_scope(socket, uuid)
          ) do
       nil ->
         {socket, :noop}
@@ -176,6 +176,15 @@ defmodule PhoenixKitProjects.Web.AssigneeFilter do
   end
 
   def update(socket, _event, _params), do: {socket, :noop}
+
+  # The scope of a picked person, or nil for one the search would not offer
+  # here (a crafted uuid would name anyone).
+  defp offered_scope(socket, uuid) do
+    projects = socket.assigns.assignee_search_scope
+
+    if is_nil(projects) or Assignees.relevant_person?(uuid, projects),
+      do: Assignees.scope_for_person(uuid, L10n.current_content_lang())
+  end
 
   @doc "The resolved scopes of the picked person chips."
   @spec current_scopes(map()) :: [Assignees.scope()]

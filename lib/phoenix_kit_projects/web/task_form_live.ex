@@ -14,12 +14,13 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
 
   import PhoenixKitProjects.Web.Components.AssigneeField, only: [assignee_field: 1]
 
-  import PhoenixKitProjects.Web.Components.FormParts, only: [form_header: 1, words_block: 1]
+  import PhoenixKitProjects.Web.Components.FormParts,
+    only: [form_header: 1, kept_note: 1, words_block: 1]
 
   require Logger
 
   alias PhoenixKitAI.Components.AITranslate.FormGlue
-  alias PhoenixKitProjects.{Activity, Authz, L10n, Paths, Projects}
+  alias PhoenixKitProjects.{Activity, Authz, Features, L10n, Paths, Projects}
   alias PhoenixKitProjects.Schemas.Task
   alias PhoenixKitProjects.Web.Components.{AssigneeField, DurationInput}
   alias PhoenixKitProjects.Web.Components.{ConfirmAction, DescriptionEditor}
@@ -28,6 +29,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   import PhoenixKitProjects.Web.Components.DescriptionEditor,
     only: [description_editor: 1, description_value: 4]
 
+  alias PhoenixKitProjects.Web.CheckDraft
   alias PhoenixKitProjects.Web.Crumbs
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
 
@@ -59,6 +61,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       |> WebHelpers.assign_embed_user(session)
       |> WebHelpers.attach_open_embed_hook()
       |> apply_action_if_allowed(live_action, resolved_params)
+      |> assign_checks()
       |> assign_assignee_picker()
       |> assign_ai_translate()
       |> assign(dirty?: false)
@@ -95,12 +98,70 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
         available_deps: []
       )
       |> assign_form(Projects.change_task(%Task{}))
-      |> put_flash(:error, no_permission())
-      |> WebHelpers.close_or_navigate(Paths.tasks())
+      |> WebHelpers.close_refused(no_permission(), Paths.tasks())
     end
   end
 
+  # The task's default conditions, held in the form until Save
+  # (`Web.CheckDraft`): the section edits the list, the save sends it whole.
+  defp assign_checks(socket) do
+    draft =
+      case socket.assigns do
+        %{live_action: :edit, task: %Task{checks: checks}} -> CheckDraft.from_defaults(checks)
+        _ -> []
+      end
+
+    rights? = system_rights?(socket)
+
+    assign(socket,
+      check_draft: draft,
+      check_seq: 0,
+      can_system?: rights?,
+      system_checks: if(rights?, do: CheckDraft.pickable(), else: []),
+      can_add_checks?: may_add_checks?()
+    )
+  end
+
+  # A library task has no project: the `conditions` site default decides.
+  defp may_add_checks?, do: Features.site_default_values()["conditions"] == true
+
   defp can_manage?(socket), do: Authz.manage_library?(socket.assigns[:phoenix_kit_current_scope])
+
+  # Whether this person may make, change and remove the default conditions
+  # the system answers: the settings right, from the live scope.
+  defp system_rights?(socket), do: Authz.settings?(socket.assigns[:phoenix_kit_current_scope])
+
+  defp check_event(event, params, socket) do
+    held = socket.assigns.check_draft
+
+    case CheckDraft.handle(event, params, held, system_rights?(socket)) do
+      # Nothing changed: nothing to save, no question at Close.
+      {:ok, ^held} ->
+        {:noreply, socket}
+
+      {:ok, draft} ->
+        added? = length(draft) > length(held)
+
+        {:noreply,
+         socket
+         |> assign(
+           check_draft: draft,
+           check_seq: socket.assigns.check_seq + if(added?, do: 1, else: 0)
+         )
+         |> WebHelpers.mark_dirty()}
+
+      {:error, :system_rights} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Only someone who may change the module's settings can do that.")
+         )}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
 
   @doc false
   # The AI-translate modal's events need what a save needs
@@ -169,8 +230,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
           available_deps: []
         )
         |> assign_form(Projects.change_task(%Task{}))
-        |> put_flash(:error, gettext("Task not found."))
-        |> WebHelpers.close_or_navigate(Paths.tasks())
+        |> WebHelpers.close_refused(gettext("Task not found."), Paths.tasks())
 
       task ->
         socket
@@ -201,8 +261,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       available_deps: []
     )
     |> assign_form(Projects.change_task(%Task{}))
-    |> put_flash(:error, gettext("Task not found."))
-    |> WebHelpers.close_or_navigate(Paths.tasks())
+    |> WebHelpers.close_refused(gettext("Task not found."), Paths.tasks())
   end
 
   defp assign_form(socket, cs) do
@@ -300,6 +359,46 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
     end
   end
 
+  # The conditions' boxes (outside the form, `checks_forms/1`): the held list.
+  def handle_event(event, params, socket)
+      when event in ~w(check_titles check_remove check_move),
+      do: check_event(event, params, socket)
+
+  # Nothing is added where the site has `conditions` off.
+  def handle_event(event, params, socket) when event in ~w(check_add check_add_system) do
+    cond do
+      not may_add_checks?() ->
+        {:noreply, assign(socket, can_add_checks?: false)}
+
+      event == "check_add_system" and not system_rights?(socket) ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Only someone who may change the module's settings can do that.")
+         )}
+
+      true ->
+        check_event(event, params, socket)
+    end
+  end
+
+  # What the system answers is a right of its own, asked again here for
+  # every event that touches it: a forged one changes nothing — and the
+  # save asks once more.
+  def handle_event(event, params, socket)
+      when event in ~w(check_mode check_pick check_param) do
+    if system_rights?(socket),
+      do: check_event(event, params, socket),
+      else:
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           gettext("Only someone who may change the module's settings can do that.")
+         )}
+  end
+
   def handle_event("cancel", _params, socket) do
     {:noreply, WebHelpers.close_or_navigate(socket, Paths.tasks())}
   end
@@ -317,6 +416,9 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
         attrs
         |> merge_attrs(socket)
         |> AssigneeField.vet_posted(socket.assigns.task)
+        # The list as held, whole: the form posts no field of it, and one
+        # emptied would post nothing at all.
+        |> Map.put("checks", CheckDraft.items(socket.assigns.check_draft))
 
       save(socket, socket.assigns.live_action, attrs)
     else
@@ -474,7 +576,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   end
 
   defp save(socket, :new, attrs) do
-    case Projects.create_task(attrs) do
+    case Projects.create_task(attrs, system_rights?: system_rights?(socket)) do
       {:ok, task} ->
         Activity.log("projects.task_created",
           actor_uuid: Activity.actor_uuid(socket),
@@ -512,7 +614,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
   end
 
   defp save(socket, :edit, attrs) do
-    case Projects.update_task(socket.assigns.task, attrs) do
+    case Projects.update_task(socket.assigns.task, attrs, system_rights?: system_rights?(socket)) do
       {:ok, task} ->
         Activity.log("projects.task_updated",
           actor_uuid: Activity.actor_uuid(socket),
@@ -558,6 +660,8 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
     do: WebHelpers.changeset_error_text(cs, gettext("Could not save the task."))
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>
@@ -584,7 +688,10 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
         </:context>
       </.form_header>
 
-      <.form for={@form} id="task-form" phx-change="validate" phx-submit="save" phx-debounce="300" class="flex flex-col gap-3">
+      <.form for={@form} id="task-form" phx-change="validate" phx-submit="save" phx-debounce="300" class="flex flex-col gap-3" data-pkp-version={WebHelpers.record_version(@task)}>
+        <.kept_note id="task-kept-note">
+          {gettext("This task changed while you were offline. What you typed was not put back.")}
+        </.kept_note>
         <%!-- The task popup's language block: title + description per
              language, AI translate in the tab row. --%>
         <.words_block
@@ -669,6 +776,19 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
               source={@assignee_source}
               viewer_uuid={@assignee_viewer_uuid}
             />
+
+            <%!-- What must be ticked before a task made from this one starts
+                 and before it is closed: copied, unticked, into each row. --%>
+            <.checks_editor
+              :if={@can_add_checks? or @check_draft != []}
+              can_add?={@can_add_checks?}
+              dom="task"
+              draft={@check_draft}
+              seq={@check_seq}
+              can_system?={@can_system?}
+              system_checks={@system_checks}
+              hint={gettext("Copied, unticked, into every task made from this one.")}
+            />
           </div>
         </div>
 
@@ -739,6 +859,14 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
           </:cancel>
         </.form_actions>
       </.form>
+
+      <%!-- Owns the conditions' boxes drawn inside the form above. --%>
+      <.checks_forms
+        dom="task"
+        draft={@check_draft}
+        can_system?={@can_system?}
+        can_add?={@can_add_checks?}
+      />
 
       <%!-- Modal lives outside the form — see project_form_live.ex. --%>
       <.ai_translate_modal ai_translate={FormGlue.ai_translate_config(assigns)} />

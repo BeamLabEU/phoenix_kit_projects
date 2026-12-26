@@ -42,6 +42,25 @@ defmodule PhoenixKitProjects.Web.EditViewingLanguageTest do
     end
   end
 
+  # `PkpKeepStack` opens the person's tab again after a dropped connection and
+  # tells by this which language a field is: they share one name.
+  test "the fields say which language they are, after a switch as well", ctx do
+    for {path, form} <- [
+          {"#{ctx.project.uuid}/edit", "project-form"},
+          {"templates/#{ctx.template.uuid}/edit", "template-form"},
+          {"tasks/#{ctx.task.uuid}/edit", "task-form"},
+          {"#{ctx.project.uuid}/assignments/#{ctx.assignment.uuid}/edit", "assignment-form"}
+        ] do
+      {:ok, view, _html} = live(ctx.conn, "/en/admin/projects/#{path}")
+      assert has_element?(view, "##{form} [data-pkp-lang='fr-FR'] input[name*='[fr-FR]']"), path
+
+      render_hook(view, "switch_language", %{"lang" => "en-US"})
+      send(view.pid, {:__multilang_apply_lang__, "en-US"})
+      assert has_element?(view, "##{form} [data-pkp-lang='en-US'] input"), path
+      refute has_element?(view, "##{form} [data-pkp-lang='fr-FR']"), path
+    end
+  end
+
   test "viewed in French, a new record starts on the main tab", ctx do
     for path <- [
           "/en/admin/projects/new",

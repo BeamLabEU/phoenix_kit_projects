@@ -131,6 +131,8 @@ defmodule PhoenixKitProjects.Web.Components.PopupHost do
          CSS, and the browser dropped the whole rule, so the skeleton never
          showed (grok, 2026-11-26). The container LiveView renders before
          the frame joins has no children and no text. */
+      /* No site header and no bar of the host's stands inside a frame. */
+      .pkp-frame { --pkp-sticky-top: 0.5rem; }
       .pkp-frame .pkp-skel { display: none; }
       .pkp-frame *:has(> [data-phx-session]:empty) > .pkp-skel {
         display: block;
@@ -306,7 +308,7 @@ defmodule PhoenixKitProjects.Web.Components.PopupHost do
         <div class="skeleton h-5 w-14 rounded"></div>
         <div class="skeleton h-5 w-56"></div>
       </div>
-      <div class="mt-5 grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_15rem]">
+      <div class="mt-5 grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_18rem] @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div class="flex flex-col gap-3">
           <div class="skeleton h-4 w-24"></div>
           <div class="skeleton h-10 w-full"></div>

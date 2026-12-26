@@ -278,6 +278,7 @@ defmodule PhoenixKitProjects.Web.TaskRowBoardTest do
       {:ok, view, _html} = show(conn, project)
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "in_progress",
         "ordered_ids" => [a.uuid]
@@ -295,6 +296,7 @@ defmodule PhoenixKitProjects.Web.TaskRowBoardTest do
       {:ok, view, _html} = show(conn, project)
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "waiting",
         "moved_id" => a.uuid,
         "status" => "in_progress",
         "ordered_ids" => [a.uuid]
@@ -319,6 +321,7 @@ defmodule PhoenixKitProjects.Web.TaskRowBoardTest do
 
       html =
         render_hook(view, "board_move", %{
+          "fromStatus" => "todo",
           "moved_id" => row.uuid,
           "status" => "done",
           "ordered_ids" => [row.uuid]
@@ -343,6 +346,7 @@ defmodule PhoenixKitProjects.Web.TaskRowBoardTest do
 
       for a <- [ready, started] do
         render_hook(view, "board_move", %{
+          "fromStatus" => a.status,
           "moved_id" => a.uuid,
           "status" => "waiting",
           "ordered_ids" => [a.uuid]
@@ -372,6 +376,7 @@ defmodule PhoenixKitProjects.Web.TaskRowBoardTest do
       {:ok, view, _html} = show(conn, project)
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "waiting",
         "moved_id" => a.uuid,
         "status" => "todo",
         "ordered_ids" => [a.uuid]
@@ -388,6 +393,7 @@ defmodule PhoenixKitProjects.Web.TaskRowBoardTest do
       {:ok, view, _html} = show(conn, project)
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "in_progress",
         "ordered_ids" => [a.uuid]
@@ -404,6 +410,7 @@ defmodule PhoenixKitProjects.Web.TaskRowBoardTest do
       {:ok, view, _html} = show(conn, project)
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "done",
         "ordered_ids" => [a.uuid]
@@ -424,7 +431,11 @@ defmodule PhoenixKitProjects.Web.TaskRowBoardTest do
 
       {:ok, view, _html} = show(conn, project)
 
-      render_hook(view, "board_move", %{"moved_id" => a.uuid, "status" => "archived"})
+      render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
+        "moved_id" => a.uuid,
+        "status" => "archived"
+      })
 
       uuid = a.uuid
       assert_push_event(view, "pkp-board:revert", %{uuid: ^uuid})

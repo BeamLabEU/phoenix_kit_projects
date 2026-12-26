@@ -83,7 +83,9 @@ defmodule PhoenixKitProjects.Activity do
                        projects.subproject_ projects.dependency_ projects.event_
                        projects.task_list_edited projects.health_updated
                        projects.comment_added projects.work_amended
-                       projects.work_removed projects.task_file_)
+                       projects.work_removed projects.task_file_
+                       projects.check_ticked projects.check_unticked
+                       projects.checks_changed projects.block_inserted)
 
   @doc "Whether `action` is part of a project's lasting history."
   @spec history?(binary()) :: boolean()

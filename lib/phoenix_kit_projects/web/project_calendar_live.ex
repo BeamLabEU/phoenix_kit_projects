@@ -30,6 +30,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
 
   alias PhoenixKitProjects.{
     Assignees,
+    Authz,
     CalendarDisplay,
     Extensions,
     L10n,
@@ -88,8 +89,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
         {:ok,
          socket
          |> assign(default_assigns(session))
-         |> put_flash(:error, gettext("Project not found."))
-         |> WebHelpers.close_or_navigate(Paths.projects())}
+         |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
 
       project ->
         # Same :view gate as the show page, and for the same reason: this
@@ -126,8 +126,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
           {:ok,
            socket
            |> assign(default_assigns(session))
-           |> put_flash(:error, gettext("Project not found."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
+           |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
         end
     end
   end
@@ -152,7 +151,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
       headless: Map.get(session, "headless", false),
       # Nested in the project page, whose drawer runs a task view's next
       # step (`AssignmentViewLive`); on its own, the view links there.
-      step_intents?: Map.get(session, "step_intents") in ["1", true],
+      step_intents: WebHelpers.step_intents(session),
       wrapper_class: Map.get(session, "wrapper_class", @default_wrapper_class),
       # The raw walk ({items, layout}) — the filtered events derive from it
       # in memory, so filter flips never re-query.
@@ -264,7 +263,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
              :project_started,
              :project_status_changed,
              :project_archived,
-             :project_unarchived
+             :project_unarchived,
+             # The viewer's own seat may be the one that changed.
+             :project_members_changed,
+             :project_grants_changed
            ] do
     reload(socket)
   end
@@ -358,11 +360,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
   end
 
   defp view_session(socket, project_uuid, assignment_uuid) do
-    session = %{"project_id" => project_uuid, "id" => assignment_uuid}
-
-    if socket.assigns[:step_intents?],
-      do: Map.put(session, "step_intents", "1"),
-      else: session
+    WebHelpers.with_step_intents(
+      %{"project_id" => project_uuid, "id" => assignment_uuid},
+      socket
+    )
   end
 
   # The popup's rows for `date`: every event whose [start, end) span covers
@@ -753,6 +754,8 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
   # ── Render ──────────────────────────────────────────────────────
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>
@@ -794,6 +797,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
           >
             <:cta>
               <.smart_link
+                :if={Authz.offers?(@phoenix_kit_current_scope, @project, :create_tasks)}
                 navigate={Paths.new_assignment(@project.uuid)}
                 emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
                 embed_mode={@embed_mode}
@@ -933,14 +937,10 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
         {:noreply, socket}
 
       project ->
-        if WebHelpers.template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]) do
-          {:noreply, socket |> assign(project: project) |> load_calendar()}
-        else
-          {:noreply,
-           socket
-           |> put_flash(:error, gettext("You no longer have access to this project."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
-        end
+        {:noreply,
+         WebHelpers.while_viewable(socket, project, fn socket ->
+           socket |> assign(project: project) |> load_calendar()
+         end)}
     end
   end
 end

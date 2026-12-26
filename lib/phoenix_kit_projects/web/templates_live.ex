@@ -1,18 +1,27 @@
 defmodule PhoenixKitProjects.Web.TemplatesLive do
-  @moduledoc "List project templates."
+  @moduledoc """
+  List project templates.
+
+  The page asks the `projects` permission itself
+  (`Authz.can_use_templates?/1`), for the list and for every write: it is
+  also opened inside other pages, where no route has asked it.
+  """
 
   use PhoenixKitWeb, :live_view
   use Gettext, backend: PhoenixKitProjects.Gettext
   use PhoenixKitProjects.Web.Components
 
+  on_mount(PhoenixKitProjects.Web.WriteGate)
+
   import PhoenixKitProjects.Web.Components.PersonDisplay, only: [person: 1]
 
-  alias PhoenixKitProjects.{Activity, L10n, Paths, Projects}
+  alias PhoenixKitProjects.{Activity, Authz, L10n, Paths, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.Project
   alias PhoenixKitProjects.Web.Components.ConfirmAction
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
   alias PhoenixKitProjects.Web.ListUi
+  alias PhoenixKitProjects.Web.WriteGate
   alias PhoenixKitWeb.TableColumns
 
   require Logger
@@ -111,6 +120,7 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
         filtered_count: 0,
         local_search?: true,
         templates: [],
+        allowed?: false,
         # Snapshot of the client-side bulk selection, captured when an
         # action button is clicked (BulkSelectScope hook).
         captured_uuids: [],
@@ -147,7 +157,22 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
     socket |> assign(loaded_count: @per_batch) |> load_templates()
   end
 
+  # What the writes (`Web.WriteGate`) and the list ask, of the scope the
+  # socket holds: the live one on the route, the one from mount in an embed.
+  @doc false
+  def write_events, do: ~w(open_reorder_modal apply_reorder reorder_templates delete)
+
+  @doc false
+  def write_allowed?(socket),
+    do: Authz.can_use_templates?(socket.assigns[:phoenix_kit_current_scope])
+
   defp load_templates(socket) do
+    if write_allowed?(socket),
+      do: socket |> assign(allowed?: true) |> read_templates(),
+      else: assign(socket, allowed?: false, templates: [], total_count: 0, filtered_count: 0)
+  end
+
+  defp read_templates(socket) do
     search = socket.assigns.search
     total = Projects.count_templates()
     local_search? = total <= @local_search_threshold
@@ -240,8 +265,15 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
 
   def handle_event("confirm_action_ok", _params, socket) do
     case ConfirmAction.take(socket) do
-      {nil, socket} -> {:noreply, socket}
-      {%{event: event, params: params}, socket} -> handle_event(event, params, socket)
+      {nil, socket} ->
+        {:noreply, socket}
+
+      # The confirmed event is a direct call, past the write hook.
+      {%{event: event, params: params}, socket} ->
+        case WriteGate.gate(event, params, socket) do
+          {:halt, socket} -> {:noreply, socket}
+          {:cont, socket} -> handle_event(event, params, socket)
+        end
     end
   end
 
@@ -458,9 +490,15 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
            Needed because this LiveView is embeddable and therefore cannot use
            push_patch — see the `use UrlState` note at the top. --%>
       <.url_state_sync mode={:history} id="templates-list-url-state" />
-      <%!-- True-empty install only — a no-match SEARCH must keep the
-           toolbar on screen or the user can't clear their query. --%>
-      <%= if @total_count == 0 do %>
+      <%= cond do %>
+        <% not @allowed? -> %>
+          <.empty_state
+            icon="hero-lock-closed"
+            title={gettext("You don't have permission to do that here.")}
+          />
+        <% @total_count == 0 -> %>
+        <%!-- True-empty install only — a no-match SEARCH must keep the
+             toolbar on screen or the user can't clear their query. --%>
         <.empty_state icon="hero-document-duplicate" title={gettext("No templates yet.")}>
           <:cta>
             <.new_template_button
@@ -469,7 +507,7 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
             />
           </:cta>
         </.empty_state>
-      <% else %>
+        <% true -> %>
         <%!-- DnD applies only in "manual" sort (sort_by=:position) AND
              with no active search: sorting by name / date is a *view*
              (dragging would be lossy), and a search shows a sparse
@@ -649,7 +687,7 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
             {column_cell(assigns, col, t)}
           <% end %>
           <.table_default_cell class="text-right whitespace-nowrap">
-            <.table_row_menu id={"template-menu-#{t.uuid}"}>
+            <.row_menu id={"template-menu-#{t.uuid}"}>
               <.smart_menu_link
                 navigate={Paths.edit_template(t.uuid)}
                 emit={{PhoenixKitProjects.Web.TemplateFormLive, %{"live_action" => "edit", "id" => t.uuid}}}
@@ -668,7 +706,7 @@ defmodule PhoenixKitProjects.Web.TemplatesLive do
                 label={gettext("Delete")}
                 variant="error"
               />
-            </.table_row_menu>
+            </.row_menu>
           </.table_default_cell>
         </.sortable_row>
       </.sortable_tbody>

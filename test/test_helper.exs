@@ -137,6 +137,14 @@ repo_available =
 # Minimal PhoenixKit services needed by the context layer.
 {:ok, _pid} = PhoenixKit.PubSub.Manager.start_link([])
 
+# The two supervisors a host starts from `PhoenixKitProjects.children/0` (the
+# system's questions, and the host's signals), started here the same way.
+{:ok, _pid} =
+  Supervisor.start_link(PhoenixKitProjects.children(),
+    strategy: :one_for_one,
+    name: PhoenixKitProjects.TestChildren
+  )
+
 # `Staff.register_placeholder/1` (called by Projects via cross-module
 # create flows) goes through `PhoenixKit.Users.Auth.register_user/2`,
 # which calls the Hammer-backed rate limiter. Mirrors core's

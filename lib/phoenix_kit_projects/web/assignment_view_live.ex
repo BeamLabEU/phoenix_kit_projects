@@ -12,8 +12,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   the project page under the drawer — its dialogs ask who to notify and
   what to hand on — so the view asks the page for it
   (`WebHelpers.emit_intent/3`) and the page runs it as its own event.
-  Only a host that said it runs them (session `"step_intents" => "1"`,
-  which `ProjectShowLive` passes when it opens the view) gets the intent;
+  Only a host that said it runs them (session `"step_intents"`: the project
+  whose page opened the view, or `"1"`) gets the intent;
   anywhere else — the Time page, a host's own drawer, the routed page —
   nobody would answer it, so the button is a link to the task on its
   project page, where the step and its dialogs are.
@@ -29,18 +29,22 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   require Logger
 
   alias PhoenixKitProjects.Web.Components.AssignmentStatusBadge
+  alias PhoenixKitProjects.Web.ViewGuard
 
   alias PhoenixKitProjects.{
     Assignees,
     Attachments,
     Authz,
+    Checks,
     Extensions,
     Features,
+    Gate,
     L10n,
     Labels,
     Paths,
     Projects,
-    Refs
+    Refs,
+    SystemChecks
   }
 
   alias Phoenix.LiveView.JS
@@ -49,6 +53,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
   alias PhoenixKitProjects.Web.Crumbs
+  alias PhoenixKitProjects.Web.GateHints
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
 
   import PhoenixKitProjects.Web.Components.TaskTimes, only: [deadline_chip: 1, planned_label: 1]
@@ -85,7 +90,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       )
       |> WebHelpers.assign_embed_state(session)
       |> WebHelpers.assign_embed_user(session)
-      |> then(&assign(&1, step_intents?: step_intents?(&1, session)))
+      |> then(&assign(&1, step_intents: step_intents(&1, session)))
+      |> then(&assign(&1, step_intents?: &1.assigns.step_intents != nil))
       |> load(resolved["project_id"], resolved["id"])
 
     {:ok, socket}
@@ -107,16 +113,27 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
         Extensions.enabled?(project, "tasks")
 
     if ok? do
-      if connected?(socket) and is_nil(socket.assigns[:subscribed]) do
+      first? = connected?(socket) and is_nil(socket.assigns[:subscribed])
+
+      if first? do
         ProjectsPubSub.subscribe(ProjectsPubSub.topic_project(project.uuid))
         # A library task's rename goes to the task topics only.
         ProjectsPubSub.subscribe(ProjectsPubSub.topic_tasks())
       end
 
       socket
+      |> WebHelpers.lift_refusal()
       |> assign(subscribed: true, project: project, assignment: assignment, not_found?: false)
+      # Kept through a refusal, so that the next change asks again.
+      |> assign(ids: {project.uuid, assignment.uuid})
+      |> WebHelpers.comment_boxes([
+        "task-view-comments-#{assignment.uuid}",
+        "task-view-notes-#{assignment.uuid}"
+      ])
+      |> then(fn s -> if first?, do: ViewGuard.attach(s, &not_found/1), else: s end)
       |> assign_view(scope)
       |> assign_title(project, assignment, scope)
+      |> ask_system_checks()
     else
       not_found(socket)
     end
@@ -124,17 +141,40 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp load(socket, _project_id, _id), do: not_found(socket)
 
-  # Whether the page under the drawer runs the next step for the view. Only
-  # in a drawer: the routed page has no page under it.
-  defp step_intents?(socket, session) do
-    socket.assigns[:embed_mode] == :emit and Map.get(session, "step_intents") in ["1", true]
+  # The window asks the system's conditions of its own task in the background
+  # (`SystemChecks.refresh/2`), once, when it opens: a reload of the same task
+  # does not ask again. Not for a template, nor with no check switched on.
+  defp ask_system_checks(%{assigns: %{system_checks_asked?: true}} = socket), do: socket
+
+  defp ask_system_checks(socket) do
+    %{project: project, assignment: assignment} = socket.assigns
+
+    if connected?(socket) and not project.is_template and SystemChecks.worth_asking?() do
+      socket
+      |> assign(system_checks_asked?: true)
+      |> start_async(:system_checks, fn ->
+        SystemChecks.refresh([project.uuid], max_age: 20_000, only: [assignment.uuid])
+      end)
+    else
+      socket
+    end
   end
 
-  # Carried along when the drawer swaps to another frame of the same host.
-  defp with_step_intents(session, %{assigns: %{step_intents?: true}}),
-    do: Map.put(session, "step_intents", "1")
+  @impl true
+  def handle_async(:system_checks, {:ok, _result}, socket), do: {:noreply, socket}
 
-  defp with_step_intents(session, _socket), do: session
+  def handle_async(:system_checks, {:exit, reason}, socket) do
+    Logger.warning(
+      "[Projects.AssignmentViewLive] asking the system's checks failed: #{inspect(reason)}"
+    )
+
+    {:noreply, socket}
+  end
+
+  # Whether the page under the drawer runs the next step for the view. Only
+  # in a drawer: the routed page has no page under it.
+  defp step_intents(socket, session),
+    do: if(socket.assigns[:embed_mode] == :emit, do: WebHelpers.step_intents(session))
 
   # Routed, the page has the admin header's trail and its own title. In a
   # drawer the host page keeps both: a frame never renames the browser tab.
@@ -146,19 +186,78 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       else: WebHelpers.keep_host_title(socket)
   end
 
+  # Still refused at a later change: said and closed already.
+  defp not_found(%{assigns: %{not_found?: true}} = socket), do: socket
+
   defp not_found(socket) do
     socket
     |> assign(not_found?: true, project: nil, assignment: nil, page_title: gettext("Task"))
-    |> put_flash(:error, gettext("Task not found."))
-    |> WebHelpers.close_or_navigate(Paths.projects())
+    |> WebHelpers.close_refused(gettext("Task not found."), Paths.projects())
   end
 
-  defp reload(
-         %{assigns: %{project: %Project{uuid: p}, assignment: %Assignment{uuid: a}}} = socket
-       ),
-       do: load(socket, p, a)
+  # No ids: refused at mount, which is final.
+  defp reload(%{assigns: %{ids: {p, a}}} = socket), do: load(socket, p, a)
 
   defp reload(socket), do: socket
+
+  # The page under the window runs the step, and a refusal it says lands under
+  # the window (a dialog is on top of everything), unseen. So the rules are
+  # asked here first, of the task as stored now, and a refusal is said in the
+  # window itself: of a step the menu's caption already says is held, and of one
+  # it cannot tell about (a step of a project above, which this window does not
+  # hear close). The page still judges the step it runs, and what it refuses for
+  # any other reason (the row changed meanwhile, a right taken away) is still
+  # said on the page.
+  #
+  # The answer belongs to the click, not to the task: it is kept while the
+  # task stays in the status it was judged in (other events of the project
+  # reload the window often) and dropped when the task moves.
+  defp held_refusal(socket, step) when step in ~w(start_task complete ask_ready) do
+    %Assignment{uuid: uuid} = socket.assigns.assignment
+
+    with %Assignment{} = fresh <- Projects.get_assignment(uuid),
+         [_ | _] = reasons <- held_by(fresh, step) do
+      %{
+        status: fresh.status,
+        text: Projects.refusal_text(reasons, socket.assigns[:phoenix_kit_current_scope])
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  defp held_refusal(_socket, _step), do: nil
+
+  # A release is held by the order alone, a start and a close by both. The
+  # system's conditions are asked first: what is said is what is open now.
+  defp held_by(a, "ask_ready"),
+    do: a.project_uuid |> Gate.order_refusals([a]) |> Map.get(a.uuid, [])
+
+  defp held_by(a, step) do
+    to = if step == "complete", do: "done", else: "in_progress"
+    :ok = SystemChecks.before_move(a, to)
+    Gate.transition_refusals(a.project_uuid, a, to)
+  end
+
+  defp kept_refusal(%{status: status} = refusal, %Assignment{status: status}), do: refusal
+  defp kept_refusal(_refusal, _assignment), do: nil
+
+  # What holds the task's start and close back, said in advance in the status
+  # menu: only this task's, and only where the menu is drawn (the host runs
+  # the step and the viewer may move the task).
+  defp row_hints(project, rows, a, scope),
+    do:
+      project
+      |> GateHints.build(rows, scope, only: a.uuid)
+      |> Map.fetch!(:rows)
+      |> Map.get(a.uuid, %{})
+
+  # Said in the status menu only where the menu is drawn.
+  defp step_hints(socket, project, fx, hints, a, scope) do
+    if socket.assigns[:step_intents?] == true and may_step?(fx, project, scope, a),
+      do: hints,
+      else: %{}
+  end
 
   defp assign_view(socket, scope) do
     %{project: project, assignment: a} = socket.assigns
@@ -171,7 +270,20 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     files =
       if project.is_template, do: [], else: Attachments.list_task_files(a.uuid, inline: false)
 
+    checks = Checks.list(a.uuid)
+    hints = row_hints(project, rows, a, scope)
+
     assign(socket,
+      gate_hints: step_hints(socket, project, fx, hints, a, scope),
+      shown_status: GateHints.shown_status(hints, a.status),
+      step_refusal: kept_refusal(socket.assigns[:step_refusal], a),
+      # A refused tick, said in the window (it draws no flash); a reload
+      # (the task changed, a tick written) is a new look: it goes.
+      check_error: nil,
+      can_clear?: Authz.settings?(scope),
+      checks: checks,
+      check_names: Checks.names(checks),
+      checks_closed?: Checks.closed?(a),
       files: files,
       file_urls: Attachments.download_urls(Enum.map(files, & &1.file)),
       fx: fx,
@@ -189,9 +301,10 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       activity_tab: socket.assigns[:activity_tab] || if(threads, do: "comments", else: "history"),
       can_edit?: Authz.can?(scope, project, :edit_tasks) and not project.is_template,
       can_step?: may_step?(fx, project, scope, a),
-      # The project's "who may comment" floor: below it the threads are
-      # read-only (the comments component takes a nil user as a reader).
-      may_comment?: Authz.can?(scope, project, :comment),
+      # The project's "who may comment" floor, or the task's own assignee
+      # (`assignee_access`): without it the threads are read-only (the
+      # comments component takes a nil user as a reader).
+      may_comment?: Authz.can?(scope, project, :comment, a),
       notes_summary_preview: notes_summary_preview(a),
       # `@` in the comments offers the task's people first, then the
       # project's members (item 21) — read once per load, not per render.
@@ -292,6 +405,22 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp may_edit_now?(_socket), do: false
 
+  # `may_step?/4` against the project and the task as stored now. A task
+  # moved to another project since the window opened (`TaskConversion`) is
+  # not this project's any more: the rights asked here were its old ones.
+  defp may_step_now?(
+         %{assigns: %{project: %Project{uuid: uuid}, assignment: %{uuid: a_uuid}}} = socket
+       ) do
+    with %Project{} = project <- Projects.get_project(uuid),
+         %Assignment{project_uuid: ^uuid} = a <- Projects.get_assignment(a_uuid) do
+      may_step?(Features.gates(project), project, socket.assigns[:phoenix_kit_current_scope], a)
+    else
+      _ -> false
+    end
+  end
+
+  defp may_step_now?(_socket), do: false
+
   defp requested_tab(params, session) do
     tab = (is_map(params) && params["tab"]) || Map.get(session, "tab")
     if tab in ~w(comments history notes), do: tab
@@ -335,7 +464,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       WebHelpers.emit_swap(
         socket,
         PhoenixKitProjects.Web.AssignmentFormLive,
-        with_step_intents(
+        WebHelpers.with_step_intents(
           %{
             "live_action" => "edit",
             "project_id" => project.uuid,
@@ -363,7 +492,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
           WebHelpers.emit_swap(
             socket,
             __MODULE__,
-            with_step_intents(
+            WebHelpers.with_step_intents(
               %{"project_id" => project.uuid, "id" => uuid, "back_to" => a.uuid},
               socket
             )
@@ -381,19 +510,101 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   # The next step, run by the page under the drawer. Its dialogs take over,
   # so the view steps aside — except for Start, which has no dialog: the
-  # view stays and shows the new status. Only where a page runs it: anywhere
-  # else the button is a link and this event is never sent.
+  # view stays and shows the new status, or, when the rules say no to a step,
+  # the reason (`held_refusal/2`). Only where a page runs it: anywhere else the
+  # button is a link and this event is never sent.
   def handle_event(
         "step",
-        %{"step" => step},
-        %{assigns: %{can_step?: true, step_intents?: true}} = socket
+        %{"step" => step} = params,
+        %{assigns: %{can_step?: true, step_intents?: true, assignment: %Assignment{}}} = socket
       )
       when step in @steps do
-    WebHelpers.emit_intent(socket, step, socket.assigns.assignment.uuid)
+    case held_refusal(socket, step) do
+      nil ->
+        extra = if to = params["to"], do: %{to: to}, else: %{}
+        WebHelpers.emit_intent(socket, step, socket.assigns.assignment.uuid, extra)
+        socket = assign(socket, step_refusal: nil)
 
-    if step in ~w(start_task reopen make_idle),
-      do: {:noreply, socket},
-      else: {:noreply, WebHelpers.close_or_navigate(socket, project_path(socket))}
+        if step in ~w(start_task reopen make_idle),
+          do: {:noreply, socket},
+          else: {:noreply, WebHelpers.close_or_navigate(socket, project_path(socket))}
+
+      refusal ->
+        {:noreply, assign(socket, step_refusal: refusal)}
+    end
+  end
+
+  # A condition ticked here (or taken back): for the task this window shows,
+  # by someone who may move it: `:update_status` on this task, asked again
+  # here of the task and project as stored now (what the window showed may
+  # be old). No page runs it, so this works with or without one under the
+  # drawer; a condition of another task answers `:stale` and nothing is
+  # written.
+  def handle_event(
+        event,
+        %{"check_uuid" => check_uuid},
+        %{assigns: %{assignment: %{uuid: uuid}}} = socket
+      )
+      when event in ~w(tick_check untick_check) do
+    if may_step_now?(socket) do
+      opts = [assignment_uuid: uuid, actor_uuid: Activity.actor_uuid(socket)]
+
+      result =
+        if event == "tick_check",
+          do: Checks.tick(check_uuid, opts),
+          else: Checks.untick(check_uuid, opts)
+
+      case result do
+        {:ok, _check} ->
+          # A tick can be what the refusal asked for: it is judged anew on
+          # the next click.
+          {:noreply, socket |> assign(step_refusal: nil, check_error: nil) |> reload()}
+
+        {:error, reason} when is_atom(reason) ->
+          {:noreply, assign(socket, check_error: Checks.error_message(reason))}
+
+        {:error, _changeset} ->
+          {:noreply, assign(socket, check_error: gettext("Could not save the tick."))}
+      end
+    else
+      {:noreply, socket}
+    end
+  end
+
+  # The system's tick taken back where its check is switched off or not
+  # offered (`Checks.clear_system_tick/2`): by someone who may move the task
+  # (as above) AND may change the module's settings, both asked now.
+  def handle_event(
+        "clear_system_tick",
+        %{"check_uuid" => check_uuid},
+        %{assigns: %{assignment: %{uuid: uuid}}} = socket
+      ) do
+    cond do
+      not may_step_now?(socket) ->
+        {:noreply, socket}
+
+      not Authz.settings?(socket.assigns[:phoenix_kit_current_scope]) ->
+        {:noreply, assign(socket, check_error: Checks.error_message(:system_rights))}
+
+      true ->
+        result =
+          Checks.clear_system_tick(check_uuid,
+            assignment_uuid: uuid,
+            actor_uuid: Activity.actor_uuid(socket),
+            system_rights?: true
+          )
+
+        case result do
+          {:ok, _check} ->
+            {:noreply, socket |> assign(step_refusal: nil, check_error: nil) |> reload()}
+
+          {:error, reason} when is_atom(reason) ->
+            {:noreply, assign(socket, check_error: Checks.error_message(reason))}
+
+          {:error, _changeset} ->
+            {:noreply, assign(socket, check_error: gettext("Could not save the tick."))}
+        end
+    end
   end
 
   def handle_event("activity_tab", %{"tab" => tab}, socket)
@@ -513,11 +724,28 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   # ── Live updates ────────────────────────────────────────────────────
 
+  # What the window reads itself again for, beside a deleted task.
+  @reload_events [
+    :assignment_created,
+    :assignment_updated,
+    :assignment_reordered,
+    :dependency_added,
+    :dependency_removed,
+    :project_updated,
+    :project_features_changed,
+    :project_modules_changed,
+    :project_labels_changed,
+    :work_logged,
+    # The viewer's own seat may be the one that changed.
+    :project_members_changed,
+    :project_grants_changed
+  ]
+
   @impl true
   def handle_info({:projects, :assignment_deleted, %{uuid: uuid}}, socket) do
     if match?(%Assignment{uuid: ^uuid}, socket.assigns[:assignment]),
       do: {:noreply, WebHelpers.close_deleted(socket, :assignment, uuid, project_path(socket))},
-      else: {:noreply, reload(socket)}
+      else: handle_info({:projects, :assignment_reordered, %{}}, socket)
   end
 
   # Announced beside `:assignment_updated` (and, for the rows a completion
@@ -533,18 +761,8 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       else: {:noreply, socket}
   end
 
-  def handle_info({:projects, event, _payload}, socket)
-      when event in [
-             :assignment_created,
-             :assignment_updated,
-             :assignment_deleted,
-             :assignment_reordered,
-             :dependency_added,
-             :dependency_removed,
-             :project_updated,
-             :project_labels_changed,
-             :work_logged
-           ] do
+  def handle_info({:projects, event, _payload}, socket) when event in @reload_events do
+    drain_changes(socket.assigns[:assignment])
     {:noreply, reload(socket)}
   end
 
@@ -571,23 +789,37 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     {:noreply, socket}
   end
 
+  # One act is several messages: the ones already waiting are this reload's
+  # too, except that the window's own task was deleted. A bounded number, so
+  # that a steady stream does not keep the reload waiting.
+  defp drain_changes(own, left \\ 500)
+  defp drain_changes(_own, 0), do: :ok
+
+  defp drain_changes(own, left) do
+    receive do
+      {:projects, event, _payload} when event in @reload_events ->
+        drain_changes(own, left - 1)
+
+      {:projects, :assignment_deleted, %{uuid: uuid}} when is_nil(own) or uuid != own.uuid ->
+        drain_changes(own, left - 1)
+    after
+      0 -> :ok
+    end
+  end
+
   defp project_path(%{assigns: %{project: %Project{uuid: uuid}}}), do: Paths.project(uuid)
   defp project_path(_socket), do: Paths.projects()
 
   # ── Render ──────────────────────────────────────────────────────────
 
   @impl true
-  def render(%{not_found?: true} = assigns) do
-    ~H"""
-    <div class={@wrapper_class}></div>
-    """
-  end
+  def render(%{not_found?: true} = assigns), do: WebHelpers.refused_frame(assigns)
 
   def render(assigns) do
     assigns = assign(assigns, :lang, L10n.current_content_lang())
 
     ~H"""
-    <div class={@wrapper_class} id={"task-view-#{@assignment.uuid}"}>
+    <div class={[@wrapper_class, WebHelpers.phone_width()]} id={"task-view-#{@assignment.uuid}"}>
       <%!-- Header: where it sits, what it is, where it stands, what next. --%>
       <header class="flex flex-col gap-1.5">
         <%!-- One row, as every popup's: back, the ref pill, the name and the
@@ -677,38 +909,49 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       <%!-- In a popup the header stays and only this part scrolls (Max,
            2026-11-24: on a long thread the title and the ✕ went out of
            sight); `PopupHost`'s rules read `data-pkp-view-body`. --%>
-      <div data-pkp-view-body class="grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_15rem]">
+      <div data-pkp-view-body class="grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_18rem] @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <%!-- Details: beside the main column when the drawer is wide,
              above it when it is narrow. Blank optional fields are left
              out, never "None". --%>
         <aside class="relative @2xl:col-start-2 @2xl:row-start-1">
           <%!-- Edit, at the corner of the facts it edits (the boss,
-               2026-11-02: not beside the name, not a row of its own). --%>
-          <button
-            :if={@can_edit?}
-            type="button"
-            phx-click="edit"
-            class="btn btn-ghost btn-xs gap-1 absolute top-2 right-2 @2xl:top-0 @2xl:right-0"
-          >
-            <.icon name="hero-pencil-square" class="w-3.5 h-3.5" /> {gettext("Edit")}
-          </button>
+               2026-11-02: not beside the name, not a row of its own): at the
+               end of the status line, under it where the two do not fit. A
+               template's task has no status, there it lies over the corner. --%>
+          <.edit_button
+            :if={@can_edit? and @project.is_template}
+            class="absolute top-2 right-2 @2xl:top-0 @2xl:right-0"
+          />
           <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm rounded-box border border-base-200 p-3 @2xl:border-0 @2xl:p-0">
             <%!-- The status as a row of the details, a press away from the
                  others (the boss, 2026-11-02); no "Mark done" button. --%>
             <dt :if={not @project.is_template} class="text-base-content/60">{gettext("Status")}</dt>
-            <dd :if={not @project.is_template} class="flex flex-wrap items-center gap-2 min-w-0 pr-16">
+            <dd :if={not @project.is_template} data-view-status class="flex flex-wrap items-center gap-2 min-w-0">
               <.view_status
+                shown={@shown_status}
                 assignment={@assignment}
                 fx={@fx}
                 can_step?={@can_step? and @step_intents?}
+                hints={@gate_hints}
               />
               <span
                 :if={@assignment.status == "in_progress" and Enum.any?(@waits_on, &(&1.status != "done"))}
-                class="badge badge-warning badge-sm gap-1"
+                class="badge badge-warning badge-sm gap-1 max-w-full"
+                title={AssignmentStatusBadge.on_hold_label(Assignment.subproject?(@assignment))}
+                data-on-hold
               >
-                <.icon name="hero-pause-circle" class="w-3.5 h-3.5" />
-                {AssignmentStatusBadge.on_hold_label(Assignment.subproject?(@assignment))}
+                <.icon name="hero-pause-circle" class="w-3.5 h-3.5 shrink-0" />
+                <span class="truncate">{AssignmentStatusBadge.on_hold_label(Assignment.subproject?(@assignment))}</span>
               </span>
+              <.edit_button :if={@can_edit?} class="ml-auto" />
+              <p
+                :if={@step_refusal}
+                id={"view-step-refusal-#{@assignment.uuid}"}
+                role="alert"
+                class="basis-full text-xs text-error"
+              >
+                {@step_refusal.text}
+              </p>
             </dd>
 
             <dt :if={@fx.assignees} class="text-base-content/60">{gettext("Assignee")}</dt>
@@ -784,6 +1027,33 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
             >
               {if @desc_open?, do: gettext("Show less"), else: gettext("Show more")}
             </button>
+          </section>
+
+          <%!-- The conditions: ticked here by whoever may move the task. --%>
+          <section
+            :if={@checks != []}
+            id={"task-view-checks-#{@assignment.uuid}"}
+            class="flex flex-col gap-2"
+          >
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-base-content/60">
+              {gettext("Conditions")}
+            </h3>
+            <p
+              :if={@check_error}
+              id={"view-check-error-#{@assignment.uuid}"}
+              role="alert"
+              class="text-xs text-error mb-1"
+            >
+              {@check_error}
+            </p>
+            <.check_blocks
+              id={"task-view-check-lists-#{@assignment.uuid}"}
+              row_uuid={@assignment.uuid}
+              checks={@checks}
+              names={@check_names}
+              can_tick?={@can_step? and not @checks_closed?}
+              can_clear?={@can_step? and @can_clear? and not @checks_closed?}
+            />
           </section>
 
           <%!-- The files added to the task, to look at or download. Only
@@ -947,9 +1217,25 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     """
   end
 
+  attr(:class, :string, required: true)
+
+  defp edit_button(assigns) do
+    ~H"""
+    <button type="button" phx-click="edit" class={["btn btn-ghost btn-xs gap-1 shrink-0", @class]}>
+      <.icon name="hero-pencil-square" class="w-3.5 h-3.5" /> {gettext("Edit")}
+    </button>
+    """
+  end
+
   attr(:assignment, :map, required: true)
   attr(:fx, :map, required: true)
   attr(:can_step?, :boolean, default: false)
+  # `%{status => hint}` (`Web.GateHints`): a step held back says why, and is
+  # off when this project holds it. Off is not `disabled`: the keys reach it,
+  # and a press is answered with the reason.
+  attr(:hints, :map, default: %{})
+  # The status the badge reads (`GateHints.shown_status/2`).
+  attr(:shown, :string, required: true)
 
   # The status; where the page under the drawer runs steps, a press opens
   # the statuses, each run as that step there (its dialogs included).
@@ -964,33 +1250,47 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
 
   defp view_status(assigns) do
     ~H"""
-    <.assignment_status_badge status={@assignment.status} subproject={Assignment.subproject?(@assignment)} />
+    <.assignment_status_badge status={@shown} skipped={@assignment.skipped} subproject={Assignment.subproject?(@assignment)} />
     """
   end
 
   defp view_status_menu(assigns) do
     ~H"""
-    <details class="dropdown" id={"view-status-pop-#{@assignment.uuid}"}>
+    <%!-- Opens leftwards: the status sits at the right edge of a wide
+         window, and the captions make the menu wider than the space there.
+         A pick closes it: left open it covered the refusal said under it. --%>
+    <details class="dropdown dropdown-end" id={"view-status-pop-#{@assignment.uuid}"}>
       <summary
         class="list-none cursor-pointer [&::-webkit-details-marker]:hidden"
         title={pgettext("task action", "Change status")}
       >
-        <.assignment_status_badge status={@assignment.status} subproject={Assignment.subproject?(@assignment)} />
+        <.assignment_status_badge status={@shown} skipped={@assignment.skipped} subproject={Assignment.subproject?(@assignment)} />
       </summary>
       <ul class="dropdown-content z-30 mt-1 min-w-[11rem] rounded-box bg-base-100 border border-base-200 shadow-xl p-1">
         <li :for={status <- AssignmentStatusBadge.choices(@assignment, @fx)} role="none">
+          <% hint = Map.get(@hints, status) %>
+          <% current? = status in [@assignment.status, @shown] %>
           <button
             type="button"
             id={"view-status-#{@assignment.uuid}-#{status}"}
             role="menuitemradio"
-            aria-checked={to_string(status == @assignment.status)}
-            disabled={status == @assignment.status}
-            phx-click="step"
+            aria-checked={to_string(status == @shown)}
+            aria-describedby={hint && "view-status-hint-#{@assignment.uuid}-#{status}"}
+            aria-disabled={(current? or (hint != nil and hint.disabled?)) && "true"}
+            phx-click={
+              not current? &&
+                JS.push("step")
+                |> JS.remove_attribute("open", to: "#view-status-pop-#{@assignment.uuid}")
+            }
             phx-value-step={status_step(@assignment, status)}
-            class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left hover:bg-base-200 disabled:cursor-default disabled:hover:bg-transparent"
+            phx-value-to={status}
+            class="flex items-center max-sm:min-h-11 gap-2 px-3 py-2 rounded-lg text-sm w-full text-left cursor-pointer hover:bg-base-200 aria-disabled:cursor-default aria-disabled:hover:bg-transparent"
           >
             <span class={["inline-block w-2.5 h-2.5 rounded-full shrink-0", AssignmentStatusBadge.color(status)]}></span>
-            <span class="flex-1">{AssignmentStatusBadge.label(status, Assignment.subproject?(@assignment))}</span>
+            <span class="flex-1 min-w-0">
+              {AssignmentStatusBadge.label(status, Assignment.subproject?(@assignment))}
+              <.step_waits :if={hint} id={"view-status-hint-#{@assignment.uuid}-#{status}"} text={hint.text} />
+            </span>
           </button>
         </li>
       </ul>
@@ -1003,7 +1303,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
   defp status_step(%Assignment{status: same}, same), do: nil
   defp status_step(_a, "done"), do: "complete"
   defp status_step(%Assignment{status: "waiting"}, "todo"), do: "ask_ready"
-  defp status_step(%Assignment{status: "done"}, "todo"), do: "ask_reopen"
+  defp status_step(%Assignment{status: "done"}, _to), do: "ask_reopen"
   defp status_step(_a, "todo"), do: "reopen"
   defp status_step(_a, "in_progress"), do: "start_task"
   defp status_step(_a, "waiting"), do: "make_idle"
@@ -1020,7 +1320,7 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       <span :if={@title} class="text-sm text-base-content/70">{@title}</span>
       <ul class="flex flex-col divide-y divide-base-200 rounded-box border border-base-200">
         <li :for={row <- @rows} class="flex items-center gap-2 px-3 hover:bg-base-200/60">
-          <.assignment_status_badge status={row.status} class="shrink-0" />
+          <.assignment_status_badge status={row.status} skipped={row.skipped} class="shrink-0" />
           <.ref_chip ref={Refs.task_ref(@project.key, row.number)} />
           <button
             type="button"

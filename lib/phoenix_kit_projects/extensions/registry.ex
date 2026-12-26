@@ -14,6 +14,28 @@ defmodule PhoenixKitProjects.Extensions.Registry do
 
       config :phoenix_kit_projects, extension_providers: [MyApp.ProjectExtensions]
 
+  A provider may also say where a notice should lead, when the module's own
+  page is not where its readers work:
+
+      @spec phoenix_kit_project_notice_path(
+              root_project :: PhoenixKitProjects.Schemas.Project.t(),
+              assignment :: PhoenixKitProjects.Schemas.Assignment.t() | nil,
+              recipient :: PhoenixKit.Users.Auth.User.t() | nil
+            ) :: String.t() | nil
+      def phoenix_kit_project_notice_path(root_project, assignment, recipient)
+
+  `root_project` is the top of the tree the notice is about (also for a task
+  inside its blocks); `assignment` is nil for a notice about a project;
+  `recipient` is who the notice is for (nil when unknown), so the answer can
+  be a page that person may open. The
+  first provider to answer replaces the link of the notice, nothing else in
+  it. The answer must be a path of this site (`/…`, not `//…`). No export,
+  nil, a raise, an answer that takes longer than a second or anything else
+  leaves the module's own link (for a recipient without the `projects`
+  permission, the project on My Projects). It is asked once per recipient, with the
+  recipient's Gettext locale set, in a process of its own that is not linked
+  to the writer.
+
   The catalog structure is memoized in `:persistent_term` (the dashboards
   Registry pattern). Module **enablement** and **permission** are re-checked
   live on every read; a newly installed provider or changed descriptor needs
@@ -175,12 +197,29 @@ defmodule PhoenixKitProjects.Extensions.Registry do
       end)
 
     :persistent_term.put(@pt_key, catalog)
+    # The checks the providers declare are a catalog of their own, rebuilt
+    # with this one.
+    PhoenixKitProjects.CheckCatalog.refresh()
     catalog
   end
 
   # ── Discovery ──────────────────────────────────────────────────────
 
   defp provider_modules do
+    candidate_modules()
+    # ensure_loaded BEFORE function_exported? — the latter never loads, so a
+    # cold VM (first refresh before anything touched a provider module) would
+    # silently drop every provider, our own included, and cache an empty
+    # catalog. Caught by the panel LV tests running first under one seed.
+    |> Enum.filter(&(Code.ensure_loaded?(&1) and function_exported?(&1, @provider_callback, 0)))
+  end
+
+  @doc false
+  # Every module that may declare something to the hub — this one, the
+  # registered PhoenixKit modules and the host's `extension_providers` —
+  # before any filter: each catalog (extensions, checks) keeps its own.
+  @spec candidate_modules() :: [module()]
+  def candidate_modules do
     discovered =
       if Code.ensure_loaded?(PhoenixKit.ModuleRegistry) do
         PhoenixKit.ModuleRegistry.all_modules()
@@ -188,20 +227,17 @@ defmodule PhoenixKitProjects.Extensions.Registry do
         []
       end
 
-    ([PhoenixKitProjects | discovered] ++ config_providers())
-    |> Enum.uniq()
-    # ensure_loaded BEFORE function_exported? — the latter never loads, so a
-    # cold VM (first refresh before anything touched a provider module) would
-    # silently drop every provider, our own included, and cache an empty
-    # catalog. Caught by the panel LV tests running first under one seed.
-    |> Enum.filter(&(Code.ensure_loaded?(&1) and function_exported?(&1, @provider_callback, 0)))
+    Enum.uniq([PhoenixKitProjects | discovered] ++ config_providers())
   rescue
     e ->
       Logger.warning("[Projects.Extensions] Provider discovery failed: #{Exception.message(e)}")
       [PhoenixKitProjects]
   end
 
-  defp config_providers do
+  @doc false
+  # The host's `extension_providers`, those that load.
+  @spec config_providers() :: [module()]
+  def config_providers do
     :phoenix_kit_projects
     |> Application.get_env(:extension_providers, [])
     |> List.wrap()

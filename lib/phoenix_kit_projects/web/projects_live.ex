@@ -1171,7 +1171,7 @@ defmodule PhoenixKitProjects.Web.ProjectsLive do
             {column_cell(assigns, col, p)}
           <% end %>
           <.table_default_cell class="text-right whitespace-nowrap">
-            <.table_row_menu id={"project-menu-#{p.uuid}"}>
+            <.row_menu id={"project-menu-#{p.uuid}"}>
               <.smart_menu_link
                 navigate={Paths.edit_project(p.uuid)}
                 emit={{PhoenixKitProjects.Web.ProjectFormLive, %{"live_action" => "edit", "id" => p.uuid}}}
@@ -1203,7 +1203,7 @@ defmodule PhoenixKitProjects.Web.ProjectsLive do
                 label={gettext("Delete")}
                 variant="error"
               />
-            </.table_row_menu>
+            </.row_menu>
           </.table_default_cell>
         </.sortable_row>
       </.sortable_tbody>
@@ -1400,7 +1400,7 @@ defmodule PhoenixKitProjects.Web.ProjectsLive do
     eta =
       if p.completed_at, do: nil, else: Columns.field(assigns.metrics, :tasks, p, :planned_end)
 
-    late? = match?(%DateTime{}, eta) and DateTime.compare(eta, DateTime.utc_now()) == :lt
+    late? = eta != nil and Columns.field(assigns.metrics, :tasks, p, :late?)
     assigns = assign(assigns, eta: eta, late?: late?)
 
     ~H"""

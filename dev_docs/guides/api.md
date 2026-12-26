@@ -168,7 +168,9 @@ child never completes its parent; copied to new sub-projects) — and
 **`agents`** — `take_started_task`, `edit_foreign_text`, `delete_tasks`
 (`none` | `own` | `any`), `amend_own_ledger`, read back as `agent_policy` on
 `/me` and `/project`. Tasks carry who created and who started them (a person
-and/or a key), `waiting_on`, `origin`, labels by name, and their place in the
+and/or a key), `waiting_on`, `origin`, labels by name, `optional` (the task may
+turn out not to be needed) and `skipped` (it was closed as not needed: `status`
+is `done`, but no work was done; both read-only over the API), and their place in the
 project's outline — tasks sit under tasks (`parent_task`, `depth`, `subtasks:
 {done, total}`; `parent` on create and update, `POST /tasks/{id}/move`,
 `POST /tasks/batch` for many lines at once, `GET /tasks?parent=`). Completing
@@ -247,7 +249,9 @@ sha256 of `project_uuid:header`, V24), so the same header sent to two projects
 is two requests; a replay answers the stored response with an
 `Idempotent-Replayed: true` header. **Required** on the ledger POSTs (appends
 nobody can undo), honoured on task create and transitions. Panel: the one
-thing to block v1 on. A retry that arrives while the first request with that key
+thing to block v1 on. A 409 `refused` or `cycle` is not stored: it wrote nothing and
+may be sent again once the conditions are ticked and the open tasks closed, or
+the dependency in the way is taken off, so the same key runs the work then. A retry that arrives while the first request with that key
 is still running answers 409 `in_progress` and runs nothing. "Still running" is
 a database fact, not a timer: the request pins a connection and holds a Postgres
 session advisory lock on (key, header) while it works, so a slow call is never

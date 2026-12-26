@@ -41,6 +41,7 @@ Every embeddable LV reads four new session keys via
 | `"mode"` | `"navigate"` | — | `"navigate"` keeps PR #6 behaviour; `"emit"` enables broadcasts |
 | `"pubsub_topic"` | `nil` | `mode == "emit"` | Host-supplied topic string; mount **raises** if `emit` is set without a topic |
 | `"frame_ref"` | `nil` | inherited from PopupHost | Opaque integer; stamped into every emit so the receiver can dedup against the modal stack |
+| `"host_ref"` | `nil` | inherited from PopupHost | Opaque string; stamped into every emit, so a `PopupHostLive` leaves alone what comes from another one on the topic (the same page in a second tab) |
 | `"max_stack_depth"` | `5` | — | Cap on simultaneous modal frames a single `PopupHostLive` will hold; further `:opened` events are refused with a logged warning |
 
 `session["redirect_to"]` from PR #6 stays supported in navigate mode.
@@ -137,6 +138,12 @@ topic:
 
 # kind() :: :project | :task | :template | :assignment
 ```
+
+Every payload also carries `host_ref: String.t() | nil`: which `PopupHostLive`
+the emitter is in. A host drops what names another one. An application that
+subscribes for `:saved` and the like may ignore it, and one that broadcasts an
+`:opened` of its own leaves it out: that is for every host on the topic, so the
+window opens in each tab the person has open there.
 
 **`close:` flag.** `:saved` and `:deleted` carry a close-intent flag so
 the emitter — not the receiver — decides whether the modal frame
@@ -264,15 +271,13 @@ into every emit — the popup host relies on this for race-safe pops.
 
 - **Multi-tenant topic namespacing** — out of scope until core
   grows tenants. Document that the host owns the topic name.
-- **Embed-path authorization** — there is **none** in this module, by
-  design. The `permission: "projects"` gate is enforced only by core's
-  `:phoenix_kit_ensure_admin` `on_mount`, which runs for **router-mounted**
-  admin pages — it does **not** run for an off-router (`live_render`)
-  mount. So embedded mutation handlers are NOT role-gated, and
-  `assign_embed_user/2` reconstructs the viewer for **audit + the comments
-  composer, not authorization**. The **host MUST gate the embedding page**
-  to projects-authorized users (the same way it owns which page hosts the
-  embed). PopupHost is a UI shell, not an auth boundary.
+- **Embed-path authorization** — the `permission: "projects"` gate is
+  enforced only by core's `:phoenix_kit_ensure_admin` `on_mount`, which runs
+  for **router-mounted** admin pages, not for an off-router (`live_render`)
+  mount. So every embeddable page asks its own rights (`Authz`) of the viewer
+  `assign_embed_user/2` rebuilds, at mount and at its events. Those checks
+  trust `session["current_user_uuid"]`: the **host** must take it from its own
+  trusted scope. PopupHost is a UI shell, not an auth boundary.
 - **`previous_record` in `:saved` payload** — overkill for v1; add
   if a host genuinely needs diff display.
 - **Cross-module promotion** to `PhoenixKitWeb.Components.PopupHost`

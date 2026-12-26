@@ -11,6 +11,8 @@ defmodule PhoenixKitProjects.Projects do
   alias PhoenixKit.Mentions.Token
   alias PhoenixKit.Utils.Reorder
   alias PhoenixKitProjects.AssigneeSet
+  alias PhoenixKitProjects.Checks
+  alias PhoenixKitProjects.Gate
   alias PhoenixKitProjects.Members
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Refs
@@ -23,6 +25,8 @@ defmodule PhoenixKitProjects.Projects do
     Task,
     TaskDependency
   }
+
+  alias PhoenixKitProjects.WorkAmount
 
   # Dialyzer loses opacity on `MapSet.t()` whenever an empty MapSet
   # (`MapSet.new()` — `%MapSet{map: %{}}`) seeds a recursive helper
@@ -251,15 +255,21 @@ defmodule PhoenixKitProjects.Projects do
   @spec change_task(Task.t(), map()) :: Ecto.Changeset.t()
   def change_task(%Task{} = t, attrs \\ %{}), do: Task.changeset(t, attrs)
 
-  @doc "Inserts a task and broadcasts `:task_created`."
-  @spec create_task(map()) :: {:ok, Task.t()} | {:error, Ecto.Changeset.t()}
-  def create_task(attrs) do
+  @doc """
+  Inserts a task and broadcasts `:task_created`.
+
+  `opts`: `:system_rights?` — whether the caller may make default
+  conditions that the system answers (`Authz.settings?/1`); without it a
+  list of `checks` with one is refused (`Task.changeset/3`).
+  """
+  @spec create_task(map(), keyword()) :: {:ok, Task.t()} | {:error, Ecto.Changeset.t()}
+  def create_task(attrs, opts \\ []) do
     # Auto-assign the next position so new tasks land at the end of
     # the manually-reordered library list. Caller-supplied positions
     # win — covers the cloning paths that explicitly set positions.
     attrs = put_default_position(attrs, &next_task_position/0)
 
-    with {:ok, task} <- %Task{} |> Task.changeset(attrs) |> repo().insert() do
+    with {:ok, task} <- %Task{} |> Task.changeset(attrs, opts) |> repo().insert() do
       ProjectsPubSub.broadcast_task(:task_created, %{uuid: task.uuid, title: task.title})
       {:ok, task}
     end
@@ -282,11 +292,14 @@ defmodule PhoenixKitProjects.Projects do
   Pass `broadcast: false` to skip the broadcast — used by callers that write
   inside their own transaction (e.g. the AI-translation adapter) and don't
   want a `:task_updated` to fire before commit / masquerade as a user edit.
+
+  `system_rights?: true` — see `create_task/2`; the defaults that the system
+  answers can then be changed, without it only kept as they are.
   """
   @spec update_task(Task.t(), map(), keyword()) ::
           {:ok, Task.t()} | {:error, Ecto.Changeset.t()}
   def update_task(%Task{} = t, attrs, opts \\ []) do
-    with {:ok, updated} <- t |> Task.changeset(attrs) |> repo().update() do
+    with {:ok, updated} <- t |> Task.changeset(attrs, opts) |> repo().update() do
       if Keyword.get(opts, :broadcast, true) do
         ProjectsPubSub.broadcast_task(:task_updated, %{uuid: updated.uuid, title: updated.title})
       end
@@ -2312,7 +2325,7 @@ defmodule PhoenixKitProjects.Projects do
       |> repo().all()
       |> Map.new()
 
-    hours_by_project = batched_planned_hours(projects_by_uuid, uuids)
+    work_by_project = batched_planned_work(projects_by_uuid, uuids)
 
     # Per-project sub-project linking rows (V127), split into "has content" vs
     # "empty" (the child project has no assignments of its own yet). An EMPTY
@@ -2332,7 +2345,8 @@ defmodule PhoenixKitProjects.Projects do
 
       progress_sum = progress_sum_by_project |> Map.get(p.uuid, 0) |> Kernel.||(0)
 
-      total_hours = Map.get(hours_by_project, p.uuid, 0.0)
+      %{hours: total_hours, days: total_days} =
+        Map.get(work_by_project, p.uuid, %{hours: 0.0, days: 0.0})
 
       # `Project.planned_end_for/2` skips weekend days for weekday-only
       # projects so the dashboard's `late` flag aligns with the project
@@ -2351,6 +2365,10 @@ defmodule PhoenixKitProjects.Projects do
         in_progress: in_progress,
         progress_pct: if(progress_total > 0, do: round(progress_sum / progress_total), else: 0),
         total_hours: total_hours,
+        # The same work in days, each row by its own measure (`WorkAmount`). A
+        # sub-project's row is one row: all its hours turn into days by that
+        # project's measure, those of steps with another one in it too.
+        total_days: total_days,
         planned_end: planned_end,
         subproject_count: Map.get(subproject_counts_by_project, p.uuid, 0)
       }
@@ -2536,20 +2554,22 @@ defmodule PhoenixKitProjects.Projects do
     end)
   end
 
-  # Batched sum of estimated hours per project. Joins each assignment
+  # Batched sum of estimated work per project. Joins each assignment
   # to its task for the duration fallback (assignment.estimated_duration
   # takes precedence; otherwise task.estimated_duration). Returns
-  # %{project_uuid => float_hours}; projects without durations are absent.
-  defp batched_planned_hours(_projects_by_uuid, []), do: %{}
+  # %{project_uuid => WorkAmount.t()}; projects without durations are absent.
+  defp batched_planned_work(_projects_by_uuid, []), do: %{}
 
-  defp batched_planned_hours(projects_by_uuid, uuids) do
+  defp batched_planned_work(projects_by_uuid, uuids) do
     # LEFT join (not inner) so sub-project linking rows — which have no task
     # template (V127) — aren't dropped. Their hours come from the denormalized
     # `estimated_duration` (the child project's rolled-up total, stored in
     # minutes), so the `a_dur && a_unit` branch below uses the assignment value
-    # and never dereferences the nil task.
+    # and never dereferences the nil task. Such hours are in the child
+    # project's measure, so it is the child's that turns them into days.
     from(a in Assignment,
       left_join: t in assoc(a, :task),
+      left_join: cp in assoc(a, :child_project),
       where: a.project_uuid in ^uuids,
       select: {
         a.project_uuid,
@@ -2557,21 +2577,23 @@ defmodule PhoenixKitProjects.Projects do
         a.estimated_duration_unit,
         a.counts_weekends,
         t.estimated_duration,
-        t.estimated_duration_unit
+        t.estimated_duration_unit,
+        cp.counts_weekends
       }
     )
     |> accepted_only()
     |> leaves_only()
     |> repo().all()
-    |> Enum.reduce(%{}, fn {puuid, a_dur, a_unit, a_cw, t_dur, t_unit}, acc ->
+    |> Enum.reduce(%{}, fn {puuid, a_dur, a_unit, a_cw, t_dur, t_unit, child_cw}, acc ->
       project = Map.get(projects_by_uuid, puuid)
       cw? = if is_nil(a_cw), do: project && project.counts_weekends, else: a_cw
 
       {dur, unit} =
         if a_dur && a_unit, do: {a_dur, a_unit}, else: {t_dur, t_unit}
 
-      hours = Task.to_hours(dur, unit, cw?)
-      Map.update(acc, puuid, hours, &(&1 + hours))
+      measure = if is_nil(child_cw), do: cw? == true, else: child_cw
+      work = dur |> Task.to_hours(unit, cw?) |> WorkAmount.of(measure)
+      Map.update(acc, puuid, work, &WorkAmount.add(&1, work))
     end)
   end
 
@@ -2647,8 +2669,9 @@ defmodule PhoenixKitProjects.Projects do
     # until this transaction commits.
     repo().transaction(fn ->
       project = attrs |> create_project_in_tx(opts) |> inherit_status_slug_in_tx(template)
-      uuid_map = clone_assignments_in_tx(template_assignments, project)
-      clone_dependencies_in_tx(template_deps, uuid_map)
+      clone_opts = with_order_of([], project)
+      uuid_map = clone_assignments_in_tx(template_assignments, project, clone_opts)
+      clone_dependencies_in_tx(template_deps, template.uuid, uuid_map, clone_opts)
       project
     end)
     |> case do
@@ -2725,7 +2748,7 @@ defmodule PhoenixKitProjects.Projects do
 
   defp inherit_status_slug_in_tx(project, _template), do: project
 
-  defp create_project_in_tx(attrs, opts \\ []) do
+  defp create_project_in_tx(attrs, opts) do
     # `broadcast: false`: the project is created inside the clone transaction;
     # `clone_template/3` emits a single `:project_created` after commit.
     # `actor_uuid` rides through so the creator gets the owner seat (P2a).
@@ -2737,7 +2760,13 @@ defmodule PhoenixKitProjects.Projects do
 
   # Walked depth first, so a row's parent is cloned (and in the map) before
   # the row: a subtask of the source is a subtask of the copy.
-  defp clone_assignments_in_tx(source_assignments, project) do
+  #
+  # `clone_opts` goes down the whole recursion (the nested projects too);
+  # with none, as `clone_template/3` does, the nested projects' settings come
+  # whole and nobody owns them. `insert_template_copy/3` passes `:actor_uuid`
+  # (an owner seat on every project that is not a template) and `settings:
+  # :block` (only what `block_settings/1` keeps). `:strict`: `with_order_of/2`.
+  defp clone_assignments_in_tx(source_assignments, project, clone_opts) do
     source_assignments
     |> PhoenixKitProjects.Outline.walk()
     |> Enum.reduce(%{}, fn {a, _depth}, acc ->
@@ -2747,7 +2776,7 @@ defmodule PhoenixKitProjects.Projects do
         if is_nil(a.child_project_uuid) do
           clone_task_assignment_in_tx(a, project, parent_uuid)
         else
-          clone_subproject_assignment_in_tx(a, project, parent_uuid)
+          clone_subproject_assignment_in_tx(a, project, parent_uuid, clone_opts)
         end
 
       Map.put(acc, a.uuid, new_uuid)
@@ -2767,12 +2796,16 @@ defmodule PhoenixKitProjects.Projects do
              "estimated_duration" => a.estimated_duration,
              "estimated_duration_unit" => a.estimated_duration_unit,
              "counts_weekends" => a.counts_weekends,
+             "optional" => a.optional,
              "assignees" => AssigneeSet.keys(a)
            },
            broadcast: false,
            admit: false
          ) do
       {:ok, new_a} ->
+        # The source row's conditions (V32), unticked — a copy starts afresh.
+        :ok = Checks.copy_rows(a.uuid, new_a.uuid)
+
         # Never cast (a place is the outline's to write): set here, the
         # parent being already cloned — the walk is depth first.
         if parent_uuid do
@@ -2823,14 +2856,18 @@ defmodule PhoenixKitProjects.Projects do
   # when cloning a template) is recursively cloned into a fresh project, and a
   # new linking assignment is created pointing at the clone. The single-parent
   # unique index forbids reusing the same child, so the deep copy is mandatory.
-  defp clone_subproject_assignment_in_tx(a, project, parent_uuid) do
+  defp clone_subproject_assignment_in_tx(a, project, parent_uuid, clone_opts) do
     cloned_child =
       case get_project(a.child_project_uuid) do
         nil ->
           repo().rollback(:missing_child_project)
 
         child ->
-          deep_clone_project_in_tx(child, %{"is_template" => to_string(project.is_template)})
+          deep_clone_project_in_tx(
+            child,
+            %{"is_template" => to_string(project.is_template)},
+            clone_opts
+          )
       end
 
     link_attrs =
@@ -2860,9 +2897,10 @@ defmodule PhoenixKitProjects.Projects do
 
   # Recursively clones `src` (template or project) into a brand-new project:
   # copies its scalar fields, clones every assignment (tasks AND nested
-  # sub-projects, via `clone_assignments_in_tx/2`) and re-wires dependencies.
+  # sub-projects, via `clone_assignments_in_tx/3`) and re-wires dependencies.
   # `overrides` lets the caller flip `is_template` for the instantiated copy.
-  defp deep_clone_project_in_tx(%Project{} = src, overrides) do
+  # `clone_opts`: see `clone_assignments_in_tx/3`.
+  defp deep_clone_project_in_tx(%Project{} = src, overrides, clone_opts) do
     attrs =
       Map.merge(
         %{
@@ -2874,7 +2912,7 @@ defmodule PhoenixKitProjects.Projects do
           # `clone_template/2` (status source) and extends it to the fields only
           # a clone-from-source — not a form — can preserve.
           "translations" => src.translations,
-          "settings" => src.settings,
+          "settings" => cloned_settings(src.settings, clone_opts),
           "status_entity_uuid" => src.status_entity_uuid,
           # The whole set (V30), not the one-assignee mirror.
           "assignees" => AssigneeSet.keys(src),
@@ -2887,18 +2925,53 @@ defmodule PhoenixKitProjects.Projects do
 
     # `inherit_status_slug_in_tx/2` carries the server-owned `current_status_slug`
     # (not a regular changeset field), same as the root template clone.
-    new_project = attrs |> create_project_in_tx() |> inherit_status_slug_in_tx(src)
+    new_project = attrs |> create_project_in_tx(clone_opts) |> inherit_status_slug_in_tx(src)
     src_assignments = list_assignments(src.uuid)
     src_deps = list_all_dependencies(src.uuid)
-    uuid_map = clone_assignments_in_tx(src_assignments, new_project)
-    clone_dependencies_in_tx(src_deps, uuid_map)
+    clone_opts = with_order_of(clone_opts, new_project)
+    uuid_map = clone_assignments_in_tx(src_assignments, new_project, clone_opts)
+    clone_dependencies_in_tx(src_deps, src.uuid, uuid_map, clone_opts)
     new_project
   end
 
-  defp clone_dependencies_in_tx(template_deps, uuid_map) do
-    for dep <- template_deps,
-        new_a = Map.get(uuid_map, dep.assignment_uuid),
-        new_dep = Map.get(uuid_map, dep.depends_on_uuid),
+  # The settings a nested project is cloned with: all of them for a
+  # template's clone, the block's own for an inserted block.
+  defp cloned_settings(settings, clone_opts) do
+    if Keyword.get(clone_opts, :settings) == :block,
+      do: block_settings(settings),
+      else: settings
+  end
+
+  # What an inserted block keeps of a template's `settings`: how it works
+  # (the flags, how it ends, the task list, the status wording). Who may
+  # see or do what (`authz`, `visibility`, `agents`), how it looks
+  # (`header`, `cover_file_uuid`) and the clone's back-link are the new
+  # sub-project's defaults, as for `create_subproject/3`.
+  @block_settings_keys ~w(features completion outline use_status_translations)
+
+  defp block_settings(settings), do: Map.take(settings, @block_settings_keys)
+
+  # `strict: true` once the strict order acts on `copy` or on what it is made
+  # for: a nested copy is linked under it only after its rows are wired, so it
+  # cannot be asked of the copy itself.
+  defp with_order_of(clone_opts, copy) do
+    strict? =
+      Keyword.get(clone_opts, :strict, false) or PhoenixKitProjects.Order.enabled?(copy.uuid)
+
+    Keyword.put(clone_opts, :strict, strict?)
+  end
+
+  # A step held in the source is not copied: where the source's order acts, or
+  # the copy's will, the chain is read through it (`Order.waits/3`), so the copy
+  # waits past it.
+  defp clone_dependencies_in_tx(deps, source_uuid, uuid_map, clone_opts) do
+    pairs = Enum.map(deps, &{&1.assignment_uuid, &1.depends_on_uuid})
+    strict? = Keyword.fetch!(clone_opts, :strict)
+
+    for {row, on} <- PhoenixKitProjects.Order.waits(source_uuid, pairs, strict?),
+        uuid <- on,
+        new_a = Map.get(uuid_map, row),
+        new_dep = Map.get(uuid_map, uuid),
         new_a && new_dep do
       clone_one_dependency_in_tx(new_a, new_dep)
     end
@@ -2907,7 +2980,7 @@ defmodule PhoenixKitProjects.Projects do
   defp clone_one_dependency_in_tx(assignment_uuid, depends_on_uuid) do
     # `broadcast: false` — inside the clone transaction; the post-commit
     # `:project_created` covers the cloned tree.
-    case add_dependency(assignment_uuid, depends_on_uuid, broadcast: false) do
+    case add_dependency(assignment_uuid, depends_on_uuid, broadcast: false, copied: true) do
       {:ok, _} -> :ok
       {:error, cs} -> repo().rollback(cs)
     end
@@ -2967,6 +3040,8 @@ defmodule PhoenixKitProjects.Projects do
       {:ok, {updated, false}} ->
         ProjectsPubSub.broadcast_project(:project_started, project_payload(updated))
         PhoenixKitProjects.Handoffs.project_started(updated)
+        # After the notices: what this releases is released silently.
+        PhoenixKitProjects.Handoffs.release_first(updated)
         {:ok, updated}
 
       {:error, _} = err ->
@@ -3451,22 +3526,25 @@ defmodule PhoenixKitProjects.Projects do
 
   `depth: 1` reads the given projects' own rows only (one statement) — for
   a caller that shows a project's tasks and not what is nested under them.
+  `preload:` replaces the preloads, for one that needs less than a row drawn;
+  the walk itself needs `:child_project`.
   """
   @spec assignments_by_project([uuid()], keyword()) :: %{uuid() => [Assignment.t()]}
   def assignments_by_project(project_uuids, opts \\ []) when is_list(project_uuids) do
     depth = opts |> Keyword.get(:depth, @max_subproject_depth) |> min(@max_subproject_depth)
-    load_forest(Enum.uniq(project_uuids), %{}, depth)
+    preloads = Keyword.get_lazy(opts, :preload, &assignment_preloads/0)
+    load_forest(Enum.uniq(project_uuids), %{}, depth, preloads)
   end
 
-  defp load_forest([], acc, _hops), do: acc
-  defp load_forest(_uuids, acc, 0), do: acc
+  defp load_forest([], acc, _hops, _preloads), do: acc
+  defp load_forest(_uuids, acc, 0, _preloads), do: acc
 
-  defp load_forest(uuids, acc, hops) do
+  defp load_forest(uuids, acc, hops, preloads) do
     rows =
       Assignment
       |> where([a], a.project_uuid in ^uuids and a.review_status == "accepted")
       |> order_by([a], asc: a.position, asc: a.inserted_at)
-      |> preload(^assignment_preloads())
+      |> preload(^preloads)
       |> repo().all()
 
     # Every asked-for uuid gets an entry, so a later lookup never re-queries.
@@ -3479,7 +3557,7 @@ defmodule PhoenixKitProjects.Projects do
       |> Enum.reject(&(is_nil(&1) or Map.has_key?(acc, &1)))
       |> Enum.uniq()
 
-    load_forest(next, acc, hops - 1)
+    load_forest(next, acc, hops - 1, preloads)
   end
 
   defp maybe_pending_review(changeset, :pending) do
@@ -3633,9 +3711,28 @@ defmodule PhoenixKitProjects.Projects do
   too and call `Members.admit_assignees/3` after the commit: admission
   writes, logs and notifies, none of which belongs inside their
   transaction. `:actor_uuid` names who the admission is logged for.
+
+  `checks: [%{"phase", "title"}]` gives the new row its conditions (V32),
+  none of them ticked, in one transaction with the row: a list that is not
+  valid (`Checks.limit/0`, a phase, a text) is a changeset error and nothing
+  is written. A condition the system answers (`"mode"`, `"check_key"`,
+  `"params"`) is a right of its own: `system_rights?: true` (what
+  `Authz.settings?/1` says of the caller; **without the option, `false`**) —
+  except what the task's library defaults hold, which is a copy and is let
+  through. Without it the row has none — a library task's defaults come
+  with `create_assignment_from_template/3`. `nil` or no option is the same
+  as `[]` here; a value that is not a list is a changeset error
+  (`Checks.error_message(:invalid)`).
+
+  A row made `in_progress` or `done` with conditions that are not ticked is
+  refused (`{:error, {:refused, reasons}}`, nothing written). Where the
+  strict order acts (`Gate.hold_back?/1`) a new row is made at most `todo`
+  (`progress_pct` 0): it is placed in the list after it is written, so what
+  it waits on cannot be judged yet — starting it is an ordinary move.
   """
   @spec create_assignment(map(), keyword()) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
+          {:ok, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | {:refused, [Gate.reason()]}}
   def create_assignment(attrs, opts \\ []) do
     # Auto-assign the next position so a fresh add lands at the
     # bottom of the project's manually-reordered timeline. Caller-
@@ -3645,7 +3742,9 @@ defmodule PhoenixKitProjects.Projects do
     project_uuid = Map.get(attrs, "project_uuid") || Map.get(attrs, :project_uuid)
 
     attrs =
-      put_default_position(attrs, fn -> next_assignment_position(project_uuid) end)
+      attrs
+      |> put_default_position(fn -> next_assignment_position(project_uuid) end)
+      |> hold_back_status(project_uuid)
 
     # Sorted on creation by default: somebody sitting in the admin who adds
     # a task has, by the act of adding it, decided it belongs here. Callers
@@ -3659,7 +3758,7 @@ defmodule PhoenixKitProjects.Projects do
            %Assignment{}
            |> Assignment.changeset(attrs)
            |> maybe_pending_review(Keyword.get(opts, :review, :accepted))
-           |> repo().insert() do
+           |> insert_with_checks(Keyword.get(opts, :checks), opts) do
       # Whoever it is assigned to can open the project (Max, 2026-11-19).
       # A caller inside a transaction passes `admit: false` and admits after
       # its commit (`Members.admit_users/3`).
@@ -3674,6 +3773,126 @@ defmodule PhoenixKitProjects.Projects do
 
       {:ok, a}
     end
+  end
+
+  # The row and its conditions in one write, for a task only: a sub-project's
+  # row has none of its own (`Checks.replace/3`). With none, the plain insert in
+  # no transaction of its own: a caller already inside one (the clone, the
+  # closure) rolls back on the error as it always did.
+  defp insert_with_checks(changeset, checks, _opts) when checks in [nil, []],
+    do: repo().insert(changeset)
+
+  defp insert_with_checks(changeset, checks, opts) do
+    check_opts = [
+      system_rights?: Keyword.get(opts, :system_rights?, false),
+      library: library_defaults(changeset)
+    ]
+
+    case normalize_new_checks(changeset, checks, check_opts) do
+      {:ok, _} ->
+        repo().transaction(fn ->
+          with {:ok, a} <- repo().insert(changeset),
+               :ok <- Checks.insert_defaults(checks, a.uuid, check_opts),
+               :ok <- check_new_row(a, checks) do
+            a
+          else
+            {:error, %Ecto.Changeset{} = cs} ->
+              repo().rollback(cs)
+
+            {:error, {:refused, _} = refused} ->
+              repo().rollback(refused)
+
+            {:error, reason} when is_atom(reason) ->
+              repo().rollback(checks_error(changeset, reason))
+          end
+        end)
+
+      {:error, reason} ->
+        {:error, checks_error(changeset, reason)}
+    end
+  end
+
+  defp normalize_new_checks(changeset, checks, check_opts) do
+    if Ecto.Changeset.get_field(changeset, :child_project_uuid),
+      do: {:error, :not_a_task},
+      else: Checks.normalize(checks, check_opts)
+  end
+
+  # The defaults of the library task the row is made from: what a row takes
+  # of them is a copy. Nothing for a row with no task, or one that is gone.
+  defp library_defaults(changeset) do
+    with uuid when is_binary(uuid) <- Ecto.Changeset.get_field(changeset, :task_uuid),
+         %Task{checks: checks} <- repo().get(Task, uuid) do
+      checks
+    else
+      _ -> []
+    end
+  end
+
+  # A row made started or done with conditions still to tick: refused. Only
+  # its conditions are judged — it has no place in the list yet, so the
+  # order is not (`hold_back_status/2` keeps it from being made started). A
+  # row made with none has nothing to judge, and the project is not read.
+  defp check_new_row(%Assignment{status: status} = a, checks)
+       when status in ["in_progress", "done"] and checks not in [nil, []] do
+    ctx = Gate.context(a.project_uuid, order: false)
+    row = %{uuid: a.uuid, status: "waiting", child_project_uuid: a.child_project_uuid}
+
+    case Gate.refusals(ctx, [row], status) do
+      refused when map_size(refused) == 0 -> :ok
+      refused -> {:error, {:refused, refused |> Map.values() |> List.flatten()}}
+    end
+  end
+
+  defp check_new_row(%Assignment{}, _checks), do: :ok
+
+  # Where the strict order acts, a new row is at most `todo` and at 0%. Done
+  # on the attrs, before the changeset: `stamp_started` runs on it. Only
+  # when the row asks for more (the project is not read otherwise).
+  defp hold_back_status(attrs, project_uuid) do
+    with {:ok, status} <- fetch_attr(attrs, :status),
+         true <- status in ["in_progress", "done"],
+         true <- is_binary(project_uuid) and Gate.hold_back?(project_uuid) do
+      attrs
+      |> put_attr(:status, "todo")
+      |> put_attr(:progress_pct, 0)
+    else
+      _ -> attrs
+    end
+  end
+
+  # Writes under the key the map already uses (a changeset cast takes atoms
+  # or strings, never both).
+  defp put_attr(attrs, field, value) do
+    if Map.has_key?(attrs, field),
+      do: Map.put(attrs, field, value),
+      else: Map.put(attrs, Atom.to_string(field), value)
+  end
+
+  # `checks:` in a caller's options. `nil` or no option is "not sent": what
+  # the project takes of the library task's conditions where there is one.
+  # `[]` is "none". Anything else that is not a list is refused by
+  # `Checks.normalize/1` (`:invalid`).
+  defp checks_or_library(opts, %Task{} = task, project_uuid) do
+    case Keyword.get(opts, :checks) do
+      nil -> Checks.from_library(task, project_uuid)
+      checks -> checks
+    end
+  end
+
+  defp given_checks(opts) do
+    case Keyword.get(opts, :checks) do
+      nil -> []
+      checks -> checks
+    end
+  end
+
+  # The changeset the form shows for a list of conditions that was refused:
+  # the text is about the conditions, and it stays an insert's.
+  defp checks_error(%Ecto.Changeset{} = changeset, reason) do
+    changeset
+    |> Ecto.Changeset.add_error(:checks, Checks.error_message(reason))
+    |> Map.put(:action, :insert)
   end
 
   @doc """
@@ -3697,10 +3916,23 @@ defmodule PhoenixKitProjects.Projects do
   here. Returns `{:ok, %{task: task, assignment: assignment}}`,
   `{:error, :task | :assignment, changeset}` on validation failure, or
   `{:error, :project, :not_found}`.
+
+  `checks: [%{"phase", "title"}]` (V32) gives the new row its conditions, none
+  ticked, in the same transaction; a library task (not `ad_hoc`) keeps the
+  same list as its defaults. `nil` or no option is "no conditions", a value
+  that is not a list is refused: a list that is not valid is an `:assignment`
+  changeset error and nothing is written. A condition the system answers
+  needs `system_rights?: true` (without the option, `false`), for the row
+  and for the library task's defaults alike.
+
+  A row made `in_progress` or `done` with conditions not ticked is refused
+  too — `{:error, :assignment, {:refused, reasons}}`, nothing written — and
+  where the strict order acts the row is made at most `todo`, as for
+  `create_assignment/2`.
   """
   @spec create_task_with_assignment(uuid(), map(), map(), keyword()) ::
           {:ok, %{task: Task.t(), assignment: Assignment.t()}}
-          | {:error, :task | :assignment, Ecto.Changeset.t()}
+          | {:error, :task | :assignment, Ecto.Changeset.t() | {:refused, [Gate.reason()]}}
           | {:error, :project, :not_found}
   def create_task_with_assignment(
         project_uuid,
@@ -3727,7 +3959,13 @@ defmodule PhoenixKitProjects.Projects do
             repo().rollback({:project, :not_found})
 
           %Project{} ->
-            insert_task_then_assignment(project_uuid, task_attrs, assignment_attrs)
+            insert_task_then_assignment(
+              project_uuid,
+              task_attrs,
+              assignment_attrs,
+              given_checks(opts),
+              Keyword.get(opts, :system_rights?, false)
+            )
         end
       end)
 
@@ -3752,9 +3990,30 @@ defmodule PhoenixKitProjects.Projects do
   # The locked half of `create_task_with_assignment/3`. Either insert
   # failing rolls the transaction back with `{step, changeset}`, so the
   # bare `{:ok, _} =` matches never see an error tuple.
-  defp insert_task_then_assignment(project_uuid, task_attrs, assignment_attrs) do
-    task_attrs = put_default_position(stringify_keys(task_attrs), &next_task_position/0)
-    {:ok, task} = insert_or_rollback(:task, Task.changeset(%Task{}, task_attrs))
+  defp insert_task_then_assignment(project_uuid, task_attrs, assignment_attrs, checks, rights?) do
+    with {:error, reason} <- Checks.normalize(checks, system_rights?: rights?) do
+      # Built from what the form sent, so the form keeps what was typed; the
+      # errors of the fields only the insert can fill (the task) are not its.
+      shown =
+        %Assignment{}
+        |> Assignment.changeset(
+          assignment_attrs
+          |> stringify_keys()
+          |> Map.put("project_uuid", project_uuid)
+        )
+        |> Map.put(:errors, [])
+
+      repo().rollback({:assignment, checks_error(shown, reason)})
+    end
+
+    task_attrs =
+      task_attrs
+      |> stringify_keys()
+      |> put_library_checks(checks)
+      |> put_default_position(&next_task_position/0)
+
+    {:ok, task} =
+      insert_or_rollback(:task, Task.changeset(%Task{}, task_attrs, system_rights?: rights?))
 
     assignment_attrs =
       assignment_attrs
@@ -3762,11 +4021,29 @@ defmodule PhoenixKitProjects.Projects do
       |> Map.put("project_uuid", project_uuid)
       |> Map.put("task_uuid", task.uuid)
       |> put_default_position(fn -> next_assignment_position(project_uuid) end)
+      |> hold_back_status(project_uuid)
 
     {:ok, assignment} =
       insert_or_rollback(:assignment, Assignment.changeset(%Assignment{}, assignment_attrs))
 
+    # Validated above, so this cannot refuse.
+    :ok = Checks.insert_defaults(checks, assignment.uuid, system_rights?: rights?)
+
+    with {:error, refused} <- check_new_row(assignment, checks),
+         do: repo().rollback({:assignment, refused})
+
     %{task: task, assignment: assignment}
+  end
+
+  # A library task keeps the conditions of the row it was made with as its
+  # defaults; a one-off task (it exists for its one row) does not.
+  defp put_library_checks(task_attrs, []), do: task_attrs
+
+  defp put_library_checks(task_attrs, checks) do
+    case Ecto.Type.cast(:boolean, Map.get(task_attrs, "ad_hoc")) do
+      {:ok, true} -> task_attrs
+      _ -> Map.put(task_attrs, "checks", checks)
+    end
   end
 
   defp insert_or_rollback(step, changeset) do
@@ -3857,6 +4134,43 @@ defmodule PhoenixKitProjects.Projects do
         %{},
         @max_parent_depth
       )
+
+  @doc """
+  Each of `project_uuids` with the projects above it, nearest first:
+  `%{project_uuid => [project | above]}`; one that is not found is absent.
+  The reads grow with the depth of the tree, as `parent_map/1`'s.
+  """
+  @spec lines([uuid()]) :: %{uuid() => [Project.t()]}
+  def lines([]), do: %{}
+
+  def lines(project_uuids) when is_list(project_uuids) do
+    parents = parent_map(project_uuids)
+
+    projects =
+      from(p in Project, where: p.uuid in ^Map.keys(parents))
+      |> repo().all()
+      |> Map.new(&{&1.uuid, &1})
+
+    for uuid <- project_uuids,
+        line = line_of(uuid, parents, projects, []),
+        line != [],
+        into: %{} do
+      {uuid, line}
+    end
+  end
+
+  # `seen` ends a stored loop.
+  defp line_of(uuid, parents, projects, seen) do
+    case projects do
+      %{^uuid => project} ->
+        if uuid in seen,
+          do: [],
+          else: [project | line_of(parents[uuid], parents, projects, [uuid | seen])]
+
+      _ ->
+        []
+    end
+  end
 
   defp do_parent_map([], acc, _hops), do: acc
   defp do_parent_map(level, acc, 0), do: Enum.reduce(level, acc, &Map.put_new(&2, &1, nil))
@@ -4240,6 +4554,200 @@ defmodule PhoenixKitProjects.Projects do
   end
 
   @doc """
+  Inserts a copy of the root template `template_uuid` into `parent_project_uuid`
+  as a block: the copy is a sub-project of the target (a sub-template in a
+  template, a project in a project) and its row is the last one of the
+  target's top level, with no dependencies. The template itself stays where
+  it is.
+
+  The copy is the clone's (`create_project_from_template/3`): the rows
+  waiting, their dependencies and their conditions without ticks, the nested
+  blocks too. What differs is the block's own: `settings` of every level are
+  cut down to how the block works (`features`, `completion`, `outline`,
+  `use_status_translations`) — who may see or do what, and how it looks, are
+  a new sub-project's defaults —; the target's manual completion is taken
+  when the template has none; the template's extensions stay with it; and
+  `actor_uuid:` becomes the owner of every project of the copy when it is in
+  a project (a template has no members).
+
+  Answers `{:ok, %{child_project: copy, assignment: link}}` or
+  `{:error, reason}`: `:parent_not_found`, `:parent_archived`,
+  `:template_not_found`, `:not_root_template` (not a template, or somebody's
+  sub-template), `:template_archived`, `:self` (a template into itself or
+  into its own tree), `:too_deep`, `:subprojects_off`,
+  `:missing_child_project` (the template changed meanwhile) or a changeset.
+  Nothing is written on an error. Rights are the caller's, as for
+  `create_subproject/3`.
+  """
+  @spec insert_template_copy(uuid() | String.t(), uuid() | String.t(), keyword()) ::
+          {:ok, %{child_project: Project.t(), assignment: Assignment.t()}}
+          | {:error,
+             :parent_not_found
+             | :parent_archived
+             | :template_not_found
+             | :not_root_template
+             | :template_archived
+             | :self
+             | :too_deep
+             | :subprojects_off
+             | :missing_child_project
+             | Ecto.Changeset.t()}
+  def insert_template_copy(parent_project_uuid, template_uuid, opts \\ []) do
+    # The link lock first, then the target's row (the order every taker
+    # keeps). The template is not locked: changed meanwhile, the copy ends
+    # in `:missing_child_project` or a changeset.
+    result =
+      with_subproject_links_lock(fn ->
+        case copy_block_in_lock(parent_project_uuid, template_uuid, opts) do
+          {:ok, done} -> done
+          {:error, reason} -> repo().rollback(reason)
+        end
+      end)
+
+    with {:ok, {copy, link, template}} <- result do
+      for uuid <- subtree_uuids(copy.uuid), do: admit_project_assignees(uuid, opts)
+
+      # Made inside the transaction, where an ongoing copy cannot be started
+      # (`start_ongoing/1`); the blocks nested in it are not, as in the clone.
+      {:ok, copy} = start_ongoing({:ok, copy})
+
+      # The copy's root is a new project, as `create_subproject/3`'s child is;
+      # the levels inside it are told by it, as a clone's are.
+      ProjectsPubSub.broadcast_project(:project_created, project_payload(copy))
+
+      ProjectsPubSub.broadcast_assignment(:assignment_created, %{
+        uuid: link.uuid,
+        project_uuid: link.project_uuid
+      })
+
+      recompute_project_completion(link.project_uuid)
+      log_block_inserted(link, copy, template, opts)
+
+      {:ok, %{child_project: copy, assignment: link}}
+    end
+  end
+
+  defp copy_block_in_lock(parent_project_uuid, template_uuid, opts) do
+    with {:ok, parent} <- lock_block_target(parent_project_uuid),
+         {:ok, template} <- fetch_block_source(template_uuid),
+         :ok <- block_not_into_itself(parent, template),
+         :ok <- block_has_room(parent, template),
+         :ok <- block_subprojects_on(parent) do
+      {:ok, copy_block(parent, template, opts)}
+    end
+  end
+
+  defp lock_block_target(project_uuid) do
+    with %Project{uuid: uuid} <- get_project(project_uuid),
+         %Project{} = parent <-
+           repo().one(from(p in Project, where: p.uuid == ^uuid, lock: "FOR NO KEY UPDATE")) do
+      if is_nil(parent.archived_at), do: {:ok, parent}, else: {:error, :parent_archived}
+    else
+      _ -> {:error, :parent_not_found}
+    end
+  end
+
+  # Somebody's sub-template is a block, not a template of the library: told
+  # first, an archived one too.
+  defp fetch_block_source(template_uuid) do
+    case get_project(template_uuid) do
+      nil ->
+        {:error, :template_not_found}
+
+      %Project{} = template ->
+        cond do
+          not template.is_template or sub_project?(template) -> {:error, :not_root_template}
+          template.archived_at -> {:error, :template_archived}
+          true -> {:ok, template}
+        end
+    end
+  end
+
+  defp sub_project?(%Project{uuid: uuid}),
+    do: repo().exists?(from(a in Assignment, where: a.child_project_uuid == ^uuid))
+
+  # Only a template can meet its own tree: a project's tree holds no templates.
+  defp block_not_into_itself(%Project{is_template: true} = parent, template) do
+    if template.uuid in [parent.uuid | project_ancestor_uuids(parent.uuid)],
+      do: {:error, :self},
+      else: :ok
+  end
+
+  defp block_not_into_itself(_parent, _template), do: :ok
+
+  defp block_has_room(parent, template),
+    do: if(too_deep?(parent, template), do: {:error, :too_deep}, else: :ok)
+
+  defp block_subprojects_on(parent) do
+    if PhoenixKitProjects.Features.on?(parent, "subprojects"),
+      do: :ok,
+      else: {:error, :subprojects_off}
+  end
+
+  defp copy_block(%Project{} = parent, %Project{} = template, opts) do
+    clone_opts = [
+      actor_uuid: Keyword.get(opts, :actor_uuid),
+      settings: :block,
+      strict: PhoenixKitProjects.Order.enabled?(parent.uuid)
+    ]
+
+    overrides = %{
+      "is_template" => to_string(parent.is_template),
+      "start_mode" => "immediate",
+      "settings" => block_root_settings(parent, template)
+    }
+
+    copy = deep_clone_project_in_tx(template, overrides, clone_opts)
+
+    link_attrs =
+      copy.uuid
+      |> child_project_rollup()
+      |> Map.merge(%{
+        project_uuid: parent.uuid,
+        child_project_uuid: copy.uuid,
+        position: next_assignment_position(parent.uuid)
+      })
+
+    link =
+      case %Assignment{} |> Assignment.subproject_changeset(link_attrs) |> repo().insert() do
+        {:ok, link} -> link
+        {:error, cs} -> repo().rollback(cs)
+      end
+
+    {copy, link, template}
+  end
+
+  # The copy ends as its target does unless the template says how: ongoing
+  # work stays ongoing (as `do_create_subproject/3`'s child).
+  defp block_root_settings(parent, template) do
+    settings = block_settings(template.settings)
+
+    if Project.completion(parent) == "manual" and not Map.has_key?(settings, "completion"),
+      do: Map.put(settings, "completion", "manual"),
+      else: settings
+  end
+
+  # After the commit, so a rolled-back copy leaves no line. `tell: false`: a
+  # block tells nobody (as `log_link`).
+  defp log_block_inserted(link, copy, template, opts) do
+    PhoenixKitProjects.Activity.log("projects.block_inserted",
+      actor_uuid: Keyword.get(opts, :actor_uuid),
+      resource_type: "assignment",
+      resource_uuid: link.uuid,
+      tell: false,
+      metadata: %{
+        "task" => copy.name,
+        "project_uuid" => link.project_uuid,
+        "template_uuid" => template.uuid,
+        "template_name" => template.name,
+        "child_project_uuid" => copy.uuid
+      }
+    )
+
+    :ok
+  end
+
+  @doc """
   Projects eligible to be linked as a sub-project of `parent` (V127): standalone
   (not already a sub-project), same `is_template`, not archived, not the parent,
   and not one of the parent's ancestors (cycle-safe). Ordered by name for a
@@ -4312,6 +4820,8 @@ defmodule PhoenixKitProjects.Projects do
   @spec detach_subproject(Assignment.t()) :: {:ok, Assignment.t()} | {:error, term()}
   def detach_subproject(%Assignment{child_project_uuid: child_uuid} = link)
       when is_binary(child_uuid) do
+    held = PhoenixKitProjects.Handoffs.held_up(link.project_uuid)
+
     with {:ok, deleted} <- repo().delete(link) do
       ProjectsPubSub.broadcast_assignment(:assignment_deleted, %{
         uuid: deleted.uuid,
@@ -4319,6 +4829,7 @@ defmodule PhoenixKitProjects.Projects do
       })
 
       recompute_project_completion(deleted.project_uuid)
+      PhoenixKitProjects.Handoffs.let_go(deleted.project_uuid, held)
 
       # The child is standalone again — nudge any project list to refresh.
       case get_project(child_uuid) do
@@ -4362,6 +4873,16 @@ defmodule PhoenixKitProjects.Projects do
           {:ok, %{project: Project.t(), from: Project.t() | nil, to: Project.t() | nil}}
           | {:error, atom() | Ecto.Changeset.t()}
   def move_project(project_uuid, target) when is_binary(project_uuid) do
+    was_in =
+      repo().one(
+        from(a in Assignment,
+          where: a.child_project_uuid == ^project_uuid,
+          select: a.project_uuid
+        )
+      )
+
+    held = PhoenixKitProjects.Handoffs.held_up(was_in)
+
     repo().transaction(fn ->
       repo().query!("SELECT pg_advisory_xact_lock($1)", [@subproject_link_lock])
 
@@ -4379,6 +4900,8 @@ defmodule PhoenixKitProjects.Projects do
     |> case do
       {:ok, %{old_link: old_link, new_link: new_link} = result} ->
         after_move(result.project, old_link, new_link)
+        # What waited on it there.
+        if was_in, do: PhoenixKitProjects.Handoffs.let_go(was_in, held)
         {:ok, Map.drop(result, [:old_link, :new_link])}
 
       {:error, reason} ->
@@ -4500,6 +5023,11 @@ defmodule PhoenixKitProjects.Projects do
           their template-dep edges that touch *kept* tasks are still
           wired (so removing a leaf doesn't break upstream wiring).
           Defaults to `MapSet.new()`.
+        - `:checks` — the conditions (V32) of the root assignment, as for
+          `create_assignment/2`; without it the root takes its library
+          task's, and pulled-in rows always take their own task's: both only
+          where the project's `conditions` switch is on
+          (`Checks.from_library/2`).
 
   Returns `{:ok, %{root: assignment, extras: [assignment, ...]}}` on
   success or `{:error, reason}` on failure. The transaction rolls back
@@ -4523,7 +5051,7 @@ defmodule PhoenixKitProjects.Projects do
       # One transaction for the rows and their edges; `add_dependency/3`'s
       # project lock is held until it commits.
       repo().transaction(fn ->
-        do_create_assignments_with_closure(tree, project_uuid, attrs, excluded)
+        do_create_assignments_with_closure(tree, project_uuid, attrs, excluded, opts)
       end)
       |> case do
         {:ok, %{root: root, extras: extras} = result} ->
@@ -4548,7 +5076,7 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
-  defp do_create_assignments_with_closure(tree, project_uuid, attrs, excluded) do
+  defp do_create_assignments_with_closure(tree, project_uuid, attrs, excluded, opts) do
     closure_tasks = flatten_closure(tree)
     root_uuid = tree.task.uuid
 
@@ -4588,7 +5116,16 @@ defmodule PhoenixKitProjects.Projects do
             # `broadcast: false` — created inside the serializable closure
             # transaction; `create_assignments_with_closure/4` emits the
             # `:assignment_created` events after commit.
-            case create_assignment(full_attrs, broadcast: false, admit: false) do
+            # The conditions (V32) go in `opts`, not in `attrs` — `cast` would
+            # drop the key: the caller's own list, else the library task's.
+            checks = checks_or_library(opts, tree.task, project_uuid)
+
+            case create_assignment(full_attrs,
+                   broadcast: false,
+                   admit: false,
+                   checks: checks,
+                   system_rights?: Keyword.get(opts, :system_rights?, false)
+                 ) do
               {:ok, a} -> {a, extras_acc, Map.put(map, task_uuid, a.uuid)}
               {:error, reason} -> repo().rollback(reason)
             end
@@ -4751,11 +5288,14 @@ defmodule PhoenixKitProjects.Projects do
 
   @doc """
   Creates an assignment pre-populated from the task template's defaults
-  (description, duration, default assignee). The caller's attrs override
-  any template values.
+  (description, duration, default assignee, conditions). The caller's attrs
+  override any template values; `checks:` in `opts` replaces the task's
+  default conditions (`checks: []` means none). Without it they are taken
+  only where the project's `conditions` switch is on (`Checks.from_library/2`).
   """
   @spec create_assignment_from_template(uuid(), map(), keyword()) ::
-          {:ok, Assignment.t()} | {:error, :task_not_found | Ecto.Changeset.t()}
+          {:ok, Assignment.t()}
+          | {:error, :task_not_found | {:refused, [Gate.reason()]} | Ecto.Changeset.t()}
   def create_assignment_from_template(task_uuid, attrs, opts \\ []) do
     case get_task(task_uuid) do
       nil ->
@@ -4782,6 +5322,13 @@ defmodule PhoenixKitProjects.Projects do
              else: Map.put(defaults, "assignees", AssigneeSet.keys(task))
 
         merged = Map.merge(defaults, attrs)
+
+        # The library task's conditions (V32) are the new row's, copied
+        # without ticks — unless the caller names its own, or the project
+        # adds none.
+        opts =
+          Keyword.put(opts, :checks, checks_or_library(opts, task, merged["project_uuid"]))
+
         create_assignment(merged, opts)
     end
   end
@@ -4803,10 +5350,56 @@ defmodule PhoenixKitProjects.Projects do
 
   The `_form` suffix is a deliberate smell: if you reach for this
   function, double-check whether your caller is really a form handler.
+
+  `checks: [%{uuid?, phase, title}]` (V32) sets the task's whole list of
+  conditions in the same transaction as the row (`Checks.replace/3`; the
+  form sends its section with the rest of its fields). A list that is the
+  task's own changes nothing and takes no new lock. Otherwise the project
+  is locked, then the row (as a status change locks them), then the list
+  is written; a refusal — `:limit`, `:invalid`, `:closed` (a done task, or
+  one under a done task: so "add a condition and close it" in one save is
+  refused whole), `:not_a_task` — writes nothing at all. The history line of
+  the change is written once the transaction has committed.
+
+  A save that changes the status or the conditions of a task that has gone to
+  another project since `a` was read is `{:error, :stale}`, nothing written.
+
+  A status the form moves forward (to `in_progress`, or to `done`) is
+  refused while the task's conditions are not ticked or, where the strict
+  order acts, something it waits on is open: `{:error, {:refused, reasons}}`
+  (`Gate`), nothing written — the checks list included.
+
+  `checks: nil` (or no option) is "the form did not send them": the conditions
+  are left alone. `checks: []` is "none": the list is emptied. Anything else
+  that is not a list is `{:error, :invalid}`, nothing written.
+
+  `checks_known: [uuid]` is what the form saw when it was opened: only a
+  condition in that list and missing from `checks` is deleted, so one added
+  by somebody else since survives a save from an old form. Without it the
+  list sent is the whole list.
+
+  `system_rights?: true` — the caller may make, change and remove the
+  conditions the system answers (`Authz.settings?/1`). **Without it,
+  `false`**: such a condition may only be sent back as it is (an element of
+  a known `uuid` with no `"mode"` is left as it is, whatever the form
+  saw); anything else is `{:error, :system_rights}`, nothing written.
   """
   @spec update_assignment_form(Assignment.t(), map(), keyword()) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
+          {:ok, Assignment.t()}
+          | {:error,
+             Ecto.Changeset.t()
+             | :limit
+             | :system_rights
+             | :check_disabled
+             | :invalid
+             | :closed
+             | :not_a_task
+             | :not_found
+             | :stale
+             | {:refused, [Gate.reason()]}}
   def update_assignment_form(%Assignment{} = a, attrs, opts \\ []) do
+    ask_system(a, Assignment.changeset(a, attrs))
+
     # One hand-off pass for the row and whatever the tick rules move with it.
     PhoenixKitProjects.Handoffs.batch(fn -> do_update_assignment_form(a, attrs, opts) end)
   end
@@ -4844,7 +5437,14 @@ defmodule PhoenixKitProjects.Projects do
   defp do_update_assignment_form(a, attrs, opts) do
     was_keys = AssigneeSet.keys(a)
 
-    with {:ok, {updated, was}} <- a |> Assignment.changeset(attrs) |> update_tracking_status(a) do
+    with {:ok, {updated, was, check_changes}} <-
+           write_form(
+             a,
+             Assignment.changeset(a, attrs),
+             Keyword.get(opts, :checks),
+             Keyword.get(opts, :checks_known),
+             Keyword.get(opts, :system_rights?, false)
+           ) do
       updated =
         if updated.status != was, do: status_changed(updated, %{a | status: was}), else: updated
 
@@ -4862,8 +5462,58 @@ defmodule PhoenixKitProjects.Projects do
         broadcast_status_changed(updated, was)
       end
 
+      # The page event above is this save's own (and the caller's to turn off).
+      Checks.log_changes(check_changes,
+        assignment: updated,
+        actor_uuid: Keyword.get(opts, :actor_uuid),
+        broadcast: false
+      )
+
       {:ok, updated}
     end
+  end
+
+  # The form's write: the row, and the list of conditions when the form sent
+  # one that is not the task's. `nil` is "not sent" — the conditions are left
+  # alone; `[]` is "none"; a value that is not a list is refused.
+  defp write_form(a, cs, nil, _known, _rights?), do: write_row(a, cs)
+
+  defp write_form(a, cs, checks, known, rights?) when is_list(checks) do
+    if Checks.unchanged?(a.uuid, checks, known: known, system_rights?: rights?) do
+      write_row(a, cs)
+    else
+      repo().transaction(fn ->
+        # Project, then row, as a status change takes them; the list last.
+        case locked_update(cs, a, nil, nil) do
+          :stale ->
+            repo().rollback(:stale)
+
+          {:refused, reasons} ->
+            repo().rollback({:refused, reasons})
+
+          {updated, locked_status} ->
+            replace_checks(a, cs, updated, locked_status, checks, known, rights?)
+        end
+      end)
+    end
+  end
+
+  defp write_form(_a, _cs, _checks, _known, _rights?), do: {:error, :invalid}
+
+  # The status the row HAD matters only when this write changed it: the
+  # caller's struct can be stale, and a ghost change would settle the outline
+  # and tell the pages of a transition that never happened.
+  defp replace_checks(a, cs, updated, locked_status, checks, known, rights?) do
+    was = if Map.has_key?(cs.changes, :status), do: locked_status, else: a.status
+
+    case Checks.replace(updated, checks, known: known, system_rights?: rights?) do
+      {:ok, changes} -> {updated, was, changes}
+      {:error, reason} -> repo().rollback(reason)
+    end
+  end
+
+  defp write_row(a, cs) do
+    with {:ok, {updated, was}} <- update_tracking_status(cs, a), do: {:ok, {updated, was, []}}
   end
 
   # Writes the changeset and says which status the row HAD. A caller's
@@ -4872,9 +5522,12 @@ defmodule PhoenixKitProjects.Projects do
   # transaction, so the event never claims a transition that did not happen.
   #
   # With `expect` (the status the caller saw) the locked status must still
-  # be that one, or nothing is written: `{:error, :stale}`. Answered without
+  # be that one, or nothing is written: `{:error, :stale}`. The same answer when
+  # the row has gone to another project since it was read. Answered without
   # a rollback — nothing was written — so a caller's own transaction around
-  # it (the next-up confirm) is not poisoned and may go on.
+  # it (the next-up confirm) is not poisoned and may go on. A move the
+  # conditions or the strict order stop (`Gate`) is answered the same way:
+  # `{:error, {:refused, reasons}}`, nothing written.
   defp update_tracking_status(
          %Ecto.Changeset{} = cs,
          %Assignment{} = a,
@@ -4884,6 +5537,7 @@ defmodule PhoenixKitProjects.Projects do
     if Map.has_key?(cs.changes, :status) or is_binary(expect) or names_status?(attrs) do
       case repo().transaction(fn -> locked_update(cs, a, expect, attrs) end) do
         {:ok, :stale} -> {:error, :stale}
+        {:ok, {:refused, reasons}} -> {:error, {:refused, reasons}}
         other -> other
       end
     else
@@ -4908,19 +5562,70 @@ defmodule PhoenixKitProjects.Projects do
       )
     )
 
-    was =
+    {was, child_project_uuid, optional?, project_uuid} =
       repo().one(
         from(x in Assignment,
           where: x.uuid == ^a.uuid,
-          select: x.status,
+          select: {x.status, x.child_project_uuid, x.optional, x.project_uuid},
           lock: "FOR NO KEY UPDATE"
         )
-      ) || a.status
+      ) || {a.status, a.child_project_uuid, a.optional, a.project_uuid}
 
-    if is_binary(expect) and was != expect,
-      do: :stale,
-      else: update_or_rollback(against_row(cs, was, attrs), was)
+    row = %{uuid: a.uuid, status: was, child_project_uuid: child_project_uuid}
+
+    cond do
+      # The project locked and about to be judged is the one the row has left:
+      # its conditions and its place in the order are in another.
+      project_uuid != a.project_uuid ->
+        :stale
+
+      is_binary(expect) and was != expect ->
+        :stale
+
+      skip?(attrs) and not skippable?(row, optional?, a) ->
+        repo().rollback(
+          Ecto.Changeset.add_error(cs, :skipped, Assignment.not_skippable_message())
+        )
+
+      true ->
+        # Refused before anything is written (`stamp_started` and the rest of
+        # the changeset's work never run), without a rollback: like `:stale`.
+        case refused(a.project_uuid, row, written_status(cs, was, attrs), skip?(attrs)) do
+          [] -> update_or_rollback(against_row(cs, was, attrs), was)
+          reasons -> {:refused, reasons}
+        end
+    end
   end
+
+  defp skip?(attrs) when is_map(attrs), do: fetch_attr(attrs, :skipped) == {:ok, true}
+  defp skip?(_), do: false
+
+  # Of the row as locked: an optional task, still open, with no open task
+  # under it (those would close with it, as done work).
+  defp skippable?(%{status: was, child_project_uuid: child} = row, optional?, a) do
+    optional? and was != "done" and is_nil(child) and
+      PhoenixKitProjects.Outline.would_tick_below(Map.put(row, :project_uuid, a.project_uuid)) ==
+        []
+  end
+
+  # The status this write leaves the row in: the one the caller names (judged
+  # against the row as locked, as `against_row/3` does), else the changeset's
+  # own change, else the row's.
+  defp written_status(cs, was, attrs) do
+    if names_status?(attrs),
+      do: Ecto.Changeset.get_field(cs, :status),
+      else: Map.get(cs.changes, :status, was)
+  end
+
+  # Only a move forward is judged (`Gate`); a write that changes nothing is
+  # not.
+  defp refused(project_uuid, %{status: was} = row, to, skip?)
+       when to in ["in_progress", "done"] and was != to do
+    reasons = Gate.transition_refusals(project_uuid, row, to)
+    if skip?, do: Enum.filter(reasons, &(&1.kind == :order)), else: reasons
+  end
+
+  defp refused(_project_uuid, _row, _to, _skip?), do: []
 
   # Judged against the row as locked, not the caller's struct: when the
   # status the caller names differs from the row's, the status and the
@@ -4932,7 +5637,10 @@ defmodule PhoenixKitProjects.Projects do
     target = Ecto.Changeset.get_field(cs, :status)
 
     if names_status?(attrs) and target != was do
-      cs |> Ecto.Changeset.force_change(:status, target) |> force_completion_stamps(attrs)
+      cs
+      |> Ecto.Changeset.force_change(:status, target)
+      |> Ecto.Changeset.force_change(:skipped, skip?(attrs))
+      |> force_completion_stamps(attrs)
     else
       cs
     end
@@ -4942,8 +5650,12 @@ defmodule PhoenixKitProjects.Projects do
 
   defp update_or_rollback(cs, was) do
     case repo().update(cs) do
-      {:ok, updated} -> {updated, was}
-      {:error, changeset} -> repo().rollback(changeset)
+      {:ok, updated} ->
+        if was == "done" and updated.status != "done", do: Checks.untick_reopened([updated.uuid])
+        {updated, was}
+
+      {:error, changeset} ->
+        repo().rollback(changeset)
     end
   end
 
@@ -4957,6 +5669,10 @@ defmodule PhoenixKitProjects.Projects do
 
   defp broadcast_status_changed(%Assignment{status: to} = updated, from, cause) when from != to do
     change = %{uuid: updated.uuid, project_uuid: updated.project_uuid, from: from, to: to}
+
+    change =
+      if to == "done" and updated.skipped, do: Map.put(change, :skipped, true), else: change
+
     ProjectsPubSub.broadcast_assignment(:assignment_status_changed, change)
     PhoenixKitProjects.Handoffs.status_changed(change, cause)
   end
@@ -5312,12 +6028,44 @@ defmodule PhoenixKitProjects.Projects do
       is no longer that one — somebody started it meanwhile — nothing is
       written and the answer is `{:error, :stale}`, so a stale screen
       never overwrites a newer status.
+
+  With or without it a task that has gone to another project since `a` was
+  read (its parent made a sub-project, or a task again) is `{:error, :stale}`:
+  it is judged by the project it lies in, never by the one it left.
+
+  A move forward — to `in_progress` from `waiting` / `todo`, or to `done` —
+  is refused while the task's conditions are not ticked (those "before it
+  starts"; both kinds for `done`) or, where the strict order acts, something
+  it waits on is open: `{:error, {:refused, reasons}}` (`Gate`), nothing
+  written, and `refusal_text/2` says it. Closing a task judges the open
+  tasks under it too: they close with it.
+
+  `status: "done"` with `skipped: true` marks an `optional` task as not
+  needed: the order is asked, the conditions are not — work that is not done
+  has nothing to meet. So whoever may mark a task as optional and move it can
+  close it past a condition, one the system answers included; the task then
+  says that it was not needed (`skipped`). Refused (a changeset) for any other
+  row, a done one, or one with open tasks under it.
   """
   @spec update_assignment_status(Assignment.t(), map(), keyword()) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | :stale}
+          {:ok, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | :stale | {:refused, [Gate.reason()]}}
   def update_assignment_status(%Assignment{} = a, attrs, opts \\ []) do
+    # A step marked as not needed is not judged on its conditions.
+    unless skip?(attrs), do: ask_system(a, Assignment.status_changeset(a, attrs))
+
     PhoenixKitProjects.Handoffs.batch(fn -> do_update_assignment_status(a, attrs, opts) end)
   end
+
+  # The door of the system's conditions (`SystemChecks`): a task that moves
+  # forward is judged on ticks as fresh as the question just asked, so the
+  # host is asked here — outside the write's transaction and its locks.
+  # The target is the changeset's (the progress slider reaches `done`
+  # without naming a status), not the raw attrs'.
+  defp ask_system(%Assignment{} = a, %Ecto.Changeset{valid?: true} = cs),
+    do: PhoenixKitProjects.SystemChecks.before_move(a, Ecto.Changeset.get_field(cs, :status))
+
+  defp ask_system(_a, _cs), do: :ok
 
   defp do_update_assignment_status(a, attrs, opts) do
     with {:ok, {updated, was}} <-
@@ -5506,7 +6254,7 @@ defmodule PhoenixKitProjects.Projects do
   @doc """
   Whether `assignment` (as stored now) holds nothing but its title: a task
   row with no description in any language, no subtasks, no comments, no
-  files and no time. The outline deletes its draft row when the person
+  files, no conditions and no time. The outline deletes its draft row when the person
   clears its title (Backspace on the blank line, or leaving it blank) only
   if this holds — the client's say-so is not enough, a row may have been
   filled in since (the task's popup, another tab, the API). The title is
@@ -5550,7 +6298,7 @@ defmodule PhoenixKitProjects.Projects do
       ) or
       repo().exists?(
         from(w in PhoenixKitProjects.Schemas.WorkEntry, where: w.assignment_uuid == ^uuid)
-      ) or
+      ) or Checks.any?(uuid) or
       Map.get(comment_rows(uuid), uuid, 0) > 0
   end
 
@@ -5573,6 +6321,10 @@ defmodule PhoenixKitProjects.Projects do
   @doc """
   Deletes an assignment and broadcasts `:assignment_deleted`.
 
+  Where the strict order acts the chain is kept: what waited on a deleted row
+  takes on what that row waited on. Whose turn has come by the delete goes on
+  (`Handoffs.let_go/2`).
+
   For a **sub-project** linking row (`child_project_uuid` set, V127) this tears
   the child project subtree down too — "removing the sub-project task removes
   the sub-project", matching the boss's "same as a task" semantics. The linking
@@ -5589,9 +6341,18 @@ defmodule PhoenixKitProjects.Projects do
   """
   @spec delete_assignment(Assignment.t(), keyword()) ::
           {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | term()}
-  def delete_assignment(a, opts \\ [])
+  def delete_assignment(%Assignment{} = a, opts \\ []) do
+    # Judged once the whole branch is gone, so no row about to be deleted is
+    # released meanwhile.
+    held = PhoenixKitProjects.Handoffs.held_up(a.project_uuid)
 
-  def delete_assignment(%Assignment{child_project_uuid: nil} = a, opts) do
+    with {:ok, deleted} <- do_delete_assignment(a, opts) do
+      PhoenixKitProjects.Handoffs.let_go(deleted.project_uuid, held)
+      {:ok, deleted}
+    end
+  end
+
+  defp do_delete_assignment(%Assignment{child_project_uuid: nil} = a, opts) do
     delete_task_branch(
       a,
       Keyword.get(opts, :expect_below),
@@ -5599,9 +6360,8 @@ defmodule PhoenixKitProjects.Projects do
     )
   end
 
-  def delete_assignment(%Assignment{child_project_uuid: child_uuid} = a, _opts)
-      when is_binary(child_uuid),
-      do: delete_subproject_row(a, child_uuid)
+  defp do_delete_assignment(%Assignment{child_project_uuid: child_uuid} = a, _opts),
+    do: delete_subproject_row(a, child_uuid)
 
   @doc """
   Does a sub-project sit somewhere under this task (at any depth of its
@@ -5713,6 +6473,7 @@ defmodule PhoenixKitProjects.Projects do
       )
       |> repo().all()
 
+    bridge_dependencies(a.project_uuid, uuids)
     from(x in Assignment, where: x.uuid in ^below_uuids) |> repo().delete_all()
 
     case repo().delete(a, stale_error_field: :uuid) do
@@ -5741,13 +6502,19 @@ defmodule PhoenixKitProjects.Projects do
   # deepest first, so the sub-project row takes its project along (the
   # screens refuse this case; the API's cascade can reach it).
   defp delete_branch_row_by_row(%Assignment{} = a, below) do
+    # The chain is re-wired for the whole branch first.
+    {:ok, _} =
+      repo().transaction(fn ->
+        bridge_dependencies(a.project_uuid, [a.uuid | Enum.map(below, & &1.uuid)])
+      end)
+
     below
     |> Enum.reverse()
     |> Enum.each(fn %{uuid: uuid} ->
       case repo().get(Assignment, uuid) do
         nil -> :ok
         %Assignment{child_project_uuid: nil} = row -> delete_one_assignment(row)
-        row -> delete_assignment(row)
+        row -> delete_subproject_row(row, row.child_project_uuid)
       end
     end)
 
@@ -5757,10 +6524,80 @@ defmodule PhoenixKitProjects.Projects do
     delete_task_branch(a, [])
   end
 
+  # The strict order's chain across a delete, inside its transaction: each row
+  # outside `gone` that waits on one of them also waits on what that one waited
+  # on, followed through `gone` — but not through a done one, which held
+  # nothing up. It reached those rows before, so no cycle can come of it.
+  defp bridge_dependencies(project_uuid, [first | _] = gone) do
+    if PhoenixKitProjects.Order.enabled?(project_uuid) do
+      # `add_dependency/3`'s lock: one writer of the graph at a time.
+      lock_project_dependencies(first)
+
+      deps =
+        from(d in Dependency,
+          join: a in Assignment,
+          on: a.uuid == d.assignment_uuid,
+          where: a.project_uuid == ^project_uuid,
+          select: {d.assignment_uuid, d.depends_on_uuid}
+        )
+        |> repo().all()
+        |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+      done =
+        from(a in Assignment, where: a.uuid in ^gone and a.status == "done", select: a.uuid)
+        |> repo().all()
+        |> MapSet.new()
+
+      gone = MapSet.new(gone)
+
+      for {row, on} <- deps,
+          not MapSet.member?(gone, row),
+          Enum.any?(on, &MapSet.member?(gone, &1)),
+          uuid <- predecessors_outside(on, deps, {gone, done}, MapSet.new()) -- [row | on] do
+        %Dependency{}
+        |> Dependency.changeset(%{assignment_uuid: row, depends_on_uuid: uuid})
+        |> repo().insert!()
+      end
+    end
+
+    :ok
+  end
+
+  @doc false
+  # A task made a sub-project, inside its transaction: each of `uuids`, which
+  # waited on a task that went down with it, waits on its row `block`. Not the
+  # block's own row, and not where that would close a circle.
+  @spec wait_on_block(uuid(), [uuid()], uuid()) :: :ok
+  def wait_on_block(project_uuid, uuids, block) do
+    for uuid <- uuids -- [block], not closes_circle?(project_uuid, uuid, block, []) do
+      %Dependency{}
+      |> Dependency.changeset(%{assignment_uuid: uuid, depends_on_uuid: block})
+      |> repo().insert!(on_conflict: :nothing)
+    end
+
+    :ok
+  end
+
+  # What the deleted rows among `uuids` waited on that stays, through them.
+  defp predecessors_outside(uuids, deps, {gone, done} = sets, seen) do
+    uuids
+    |> Enum.filter(&MapSet.member?(gone, &1))
+    |> Enum.reject(&(MapSet.member?(seen, &1) or MapSet.member?(done, &1)))
+    |> Enum.flat_map(fn uuid ->
+      on = Map.get(deps, uuid, [])
+
+      Enum.reject(on, &MapSet.member?(gone, &1)) ++
+        predecessors_outside(on, deps, sets, MapSet.put(seen, uuid))
+    end)
+    |> Enum.uniq()
+  end
+
   defp delete_subproject_row(%Assignment{} = a, child_uuid) do
     files = PhoenixKitProjects.Portal.attachment_files_for_projects(subtree_uuids(child_uuid))
 
     repo().transaction(fn ->
+      bridge_dependencies(a.project_uuid, [a.uuid])
+
       deleted =
         case repo().delete(a) do
           {:ok, d} -> d
@@ -5862,25 +6699,259 @@ defmodule PhoenixKitProjects.Projects do
     :ok
   end
 
-  @doc "Marks an assignment done, stamping `completed_by_uuid` and `completed_at`."
+  @doc """
+  Marks an assignment done, stamping `completed_by_uuid` and `completed_at`.
+  Refused (`{:error, {:refused, reasons}}`, or `{:error, :stale}` for a task that
+  has gone to another project) as `update_assignment_status/3`
+  refuses a move to `done`. One that is done already is returned as it is:
+  the first person and time stay. A caller that writes the act into the history
+  asks `close_assignment/2`, which tells the two apart.
+  """
   @spec complete_assignment(Assignment.t(), uuid() | nil) ::
-          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
+          {:ok, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | :not_found | :stale | {:refused, [Gate.reason()]}}
   def complete_assignment(%Assignment{} = a, completed_by_uuid) do
-    update_assignment_status(a, %{
-      status: "done",
-      completed_by_uuid: completed_by_uuid,
-      completed_at: DateTime.utc_now()
-    })
+    with {:already, done} <- close_assignment(a, completed_by_uuid), do: {:ok, done}
+  end
+
+  @doc """
+  `complete_assignment/2`, with `{:already, assignment}` where somebody closed
+  it first, a moment ago included, and nothing was written.
+  """
+  @spec close_assignment(Assignment.t(), uuid() | nil) ::
+          {:ok, Assignment.t()}
+          | {:already, Assignment.t()}
+          | {:error, Ecto.Changeset.t() | :not_found | :stale | {:refused, [Gate.reason()]}}
+  def close_assignment(%Assignment{} = a, completed_by_uuid) do
+    case repo().one(
+           from(x in Assignment, where: x.uuid == ^a.uuid, select: {x.status, x.project_uuid})
+         ) do
+      nil ->
+        {:error, :not_found}
+
+      {"done", _project_uuid} ->
+        case get_assignment(a.uuid) do
+          nil -> {:error, :not_found}
+          done -> {:already, done}
+        end
+
+      {_was, project_uuid} when project_uuid != a.project_uuid ->
+        {:error, :stale}
+
+      {was, _project_uuid} ->
+        attrs = %{
+          status: "done",
+          completed_by_uuid: completed_by_uuid,
+          completed_at: DateTime.utc_now()
+        }
+
+        # The row as just read, not the caller's struct: somebody may close it
+        # between the two.
+        case update_assignment_status(a, attrs, expect: was) do
+          {:error, :stale} -> close_assignment(a, completed_by_uuid)
+          result -> result
+        end
+    end
   end
 
   @doc "Reverts an assignment to `todo` and clears its completion fields."
-  @spec reopen_assignment(Assignment.t()) :: {:ok, Assignment.t()} | {:error, Ecto.Changeset.t()}
+  @spec reopen_assignment(Assignment.t()) ::
+          {:ok, Assignment.t()} | {:error, Ecto.Changeset.t() | :stale}
   def reopen_assignment(%Assignment{} = a) do
     update_assignment_status(a, %{
       status: "todo",
       completed_by_uuid: nil,
       completed_at: nil
     })
+  end
+
+  @refusal_names 5
+
+  @doc """
+  What a refusal (`{:refused, reasons}`, `Gate`) says to a person: the
+  conditions still to tick, and the tasks still to close, each named (the
+  first few). Not for the history: a refusal writes no line.
+
+  `viewer` (see `mask_refusals/2`) leaves out the name of an open task of a
+  project the viewer cannot open: "the previous step outside this project"
+  is said instead. `:unrestricted` says every name (reasons already masked,
+  or a caller with no viewer); no viewer (`nil`) names nobody.
+
+  A condition the system answers says why it is still open, in the host's own
+  words (`CheckCatalog.reason_text/1`, in the locale of the calling process);
+  `hints: false` leaves that out — the API gives the code and no text.
+
+  The names are said in the reader's language (`localize_refusals/1`);
+  `localize: false` keeps the stored ones, as the API does.
+  """
+  @spec refusal_text([Gate.reason()], term(), keyword()) :: String.t()
+  def refusal_text(reasons, viewer, opts \\ []) when is_list(reasons) do
+    hints? = Keyword.get(opts, :hints, true)
+
+    reasons = mask_refusals(reasons, viewer)
+
+    reasons =
+      if Keyword.get(opts, :localize, true),
+        do: reasons |> localize_refusals() |> Gate.mark_empty(),
+        else: reasons
+
+    {checks, order} = Enum.split_with(reasons, &(&1.kind == :check))
+    {hidden, order} = Enum.split_with(order, &Map.get(&1, :hidden, false))
+    # A person cannot tick a condition the system answers: it is told what it
+    # waits for, not to tick it.
+    # (the host's text is made once per condition)
+    {system, checks} = split_system_texts(checks, hints?)
+
+    [
+      refusal_part(checks, & &1.title, fn list ->
+        gettext("Tick the conditions first: %{list}", list: list)
+      end),
+      refusal_part(system, fn {reason, text} -> "#{reason.title} — #{text}" end, fn list ->
+        gettext("First: %{list}", list: list)
+      end),
+      refusal_part(order, &refusal_name/1, fn list ->
+        gettext("Close these first: %{list}", list: list)
+      end),
+      if(hidden != [], do: gettext("Close the previous step outside this project first."))
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
+  # A block without a task is never done by itself: its name alone does not say
+  # what to do about it.
+  defp refusal_name(%{empty: true, label: label}),
+    do: gettext("%{block} (has no tasks)", block: label || "?")
+
+  defp refusal_name(%{label: label}), do: label || "?"
+
+  @doc """
+  The reasons with their words in the calling process's language: an open
+  row's `label` from its task's or sub-project's translations (one read for
+  all of them), a system condition's `title` from its check
+  (`Checks.shown_title/1`). A masked reason (no uuid) stays as it is.
+  """
+  @spec localize_refusals([map()]) :: [map()]
+  def localize_refusals(reasons) when is_list(reasons) do
+    lang = PhoenixKitProjects.L10n.current_content_lang()
+
+    labels =
+      refusal_labels(
+        for(
+          %{kind: :order, uuid: uuid} <- reasons,
+          match?({:ok, _}, Ecto.UUID.cast(uuid)),
+          do: uuid
+        ),
+        lang
+      )
+
+    Enum.map(reasons, fn
+      %{kind: :order, uuid: uuid, label: label} = reason ->
+        %{reason | label: labels[uuid] || label}
+
+      %{kind: :check} = reason ->
+        %{reason | title: PhoenixKitProjects.Checks.shown_title(reason)}
+
+      reason ->
+        reason
+    end)
+  end
+
+  defp refusal_labels([], _lang), do: %{}
+
+  defp refusal_labels(uuids, lang) do
+    from(a in Assignment, where: a.uuid in ^uuids, preload: [:task, :child_project])
+    |> repo().all()
+    |> Map.new(&{&1.uuid, Assignment.label(&1, lang)})
+  rescue
+    # A refusal is still said, with the stored names.
+    _ -> %{}
+  end
+
+  @doc """
+  The reasons of a refusal as a viewer may be told them: an open task of a
+  project the viewer cannot open is not named — its reason keeps only its
+  `kind` and `project_uuid` and says `hidden: true`. What the viewer cannot
+  open is a parent's row above the project they work in: strict order
+  follows the links upwards, and the title of a row in a project they have
+  no part in is not theirs to read.
+
+  `viewer` is a scope (a person: may it `:view` that project) or a function
+  `project_uuid -> boolean` (an API key's reach); `nil` is no viewer and
+  names nobody. `:unrestricted` keeps every name — for a caller that has
+  masked the reasons already, or that has no viewer to protect. Each project
+  is asked once.
+  """
+  @spec mask_refusals([Gate.reason()], term()) :: [Gate.reason() | map()]
+  def mask_refusals(reasons, :unrestricted), do: reasons
+
+  def mask_refusals(reasons, viewer) when is_list(reasons) do
+    open = open_projects(reasons, viewer)
+
+    Enum.map(reasons, fn
+      %{kind: :order, project_uuid: uuid} = reason ->
+        if Map.fetch!(open, uuid),
+          do: reason,
+          else: %{kind: :order, project_uuid: uuid, hidden: true}
+
+      reason ->
+        reason
+    end)
+  end
+
+  @doc """
+  Which of the projects the order reasons name `viewer` may open:
+  `%{project_uuid => boolean}`, each project asked once (the rule of
+  `mask_refusals/2`). For a caller that masks many lists of reasons — a
+  page — and asks once, then masks each with `fn uuid -> open[uuid] end`.
+  """
+  @spec open_projects([Gate.reason()], term()) :: %{binary() => boolean()}
+  def open_projects(reasons, viewer) when is_list(reasons) do
+    for uuid <- order_projects(reasons), into: %{} do
+      {uuid, viewer == :unrestricted or viewer_opens?(viewer, uuid)}
+    end
+  end
+
+  # `uniq: true` of a comprehension dedups what the body made, after the
+  # body ran: the projects are made unique first, so each is asked once.
+  defp order_projects(reasons),
+    do: reasons |> Enum.flat_map(&order_project/1) |> Enum.uniq()
+
+  defp order_project(%{kind: :order, project_uuid: uuid}), do: [uuid]
+  defp order_project(_reason), do: []
+
+  defp viewer_opens?(fun, uuid) when is_function(fun, 1), do: fun.(uuid) == true
+
+  defp viewer_opens?(scope, uuid) do
+    case get_project(uuid) do
+      %Project{} = project -> PhoenixKitProjects.Authz.can?(scope, project, :view)
+      _ -> false
+    end
+  end
+
+  # A condition the system answers says why it is still open: "Paid — awaiting
+  # the payment". The host's text is made here, in the viewer's process.
+  # `{[{reason, text}], [reason]}`: the conditions the system answers that have
+  # a text to say, and the rest.
+  defp split_system_texts(checks, false), do: {[], checks}
+
+  defp split_system_texts(checks, true) do
+    {with_text, plain} =
+      checks
+      |> Enum.map(&{&1, PhoenixKitProjects.CheckCatalog.reason_text(&1)})
+      |> Enum.split_with(fn {_reason, text} -> is_binary(text) and text != "" end)
+
+    {with_text, Enum.map(plain, &elem(&1, 0))}
+  end
+
+  defp refusal_part([], _name, _text), do: nil
+
+  defp refusal_part(reasons, name, text) do
+    names = reasons |> Enum.map(name) |> Enum.uniq()
+    shown = names |> Enum.take(@refusal_names) |> Enum.join(", ")
+    more = length(names) - @refusal_names
+
+    text.(if more > 0, do: "#{shown} +#{more}", else: shown)
   end
 
   # ── Dependencies ───────────────────────────────────────────────────
@@ -5921,7 +6992,10 @@ defmodule PhoenixKitProjects.Projects do
   already (transitively) depends on `assignment_uuid`, the insert is
   refused with a changeset error. The schema-level self-reference check
   handles the `A == B` case; this function handles multi-hop cycles
-  (`A → B`, then `B → A`).
+  (`A → B`, then `B → A`). Where the strict order acts, a cycle through the
+  tasks above and under them is refused too (`Order.circle_by_wait?/3`) —
+  except with `copied: true`, for the pairs of a list copied whole: a copy is
+  as its source is, and is not lost to what is wrong in it.
 
   The cycle check and the insert run holding the project row lock
   (`FOR NO KEY UPDATE`, the one `Outline.with_project_lock/2` and a task
@@ -5953,7 +7027,7 @@ defmodule PhoenixKitProjects.Projects do
   defp do_add_dependency_in_serializable_tx(assignment_uuid, depends_on_uuid, changeset, opts) do
     result =
       repo().transaction(fn ->
-        lock_project_dependencies(assignment_uuid)
+        project_uuid = lock_project_dependencies(assignment_uuid)
 
         cond do
           # The pair lives in one project (`Dependency`'s contract): a form
@@ -5969,7 +7043,7 @@ defmodule PhoenixKitProjects.Projects do
 
             repo().rollback(%{cs | action: :insert})
 
-          would_create_cycle?(assignment_uuid, depends_on_uuid) ->
+          closes_circle?(project_uuid, assignment_uuid, depends_on_uuid, opts) ->
             cs =
               Ecto.Changeset.add_error(
                 changeset,
@@ -6015,8 +7089,9 @@ defmodule PhoenixKitProjects.Projects do
   end
 
   # One writer of a project's dependency graph at a time (see
-  # `add_dependency/3`). Keyed on the project of the waiting task; a task
-  # that does not exist takes no lock and fails the same-project check.
+  # `add_dependency/3`). Keyed on the project of the waiting task, which it
+  # answers; a task that does not exist takes no lock and fails the
+  # same-project check.
   defp lock_project_dependencies(assignment_uuid) do
     project_uuid =
       from(a in Assignment, where: a.uuid == ^assignment_uuid, select: a.project_uuid)
@@ -6038,7 +7113,7 @@ defmodule PhoenixKitProjects.Projects do
       )
     end
 
-    :ok
+    project_uuid
   end
 
   # Returns true when `depends_on_uuid` already reaches `assignment_uuid`
@@ -6052,6 +7127,12 @@ defmodule PhoenixKitProjects.Projects do
       |> repo().all()
 
     match?([p, p], projects)
+  end
+
+  defp closes_circle?(project_uuid, assignment_uuid, depends_on_uuid, opts) do
+    would_create_cycle?(assignment_uuid, depends_on_uuid) or
+      (not Keyword.get(opts, :copied, false) and
+         PhoenixKitProjects.Order.circle_by_wait?(project_uuid, assignment_uuid, depends_on_uuid))
   end
 
   defp would_create_cycle?(assignment_uuid, depends_on_uuid) do
@@ -6080,7 +7161,11 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
-  @doc "Removes an assignment-level dependency and broadcasts `:dependency_removed`."
+  @doc """
+  Removes an assignment-level dependency and broadcasts `:dependency_removed`.
+  Whose turn has come by it goes on (`Handoffs.let_go/2`): to replace one
+  dependency by another, do both in one `Handoffs.batch/1`.
+  """
   @spec remove_dependency(uuid(), uuid()) ::
           {:ok, Dependency.t()} | {:error, :not_found | Ecto.Changeset.t()}
   def remove_dependency(assignment_uuid, depends_on_uuid) do
@@ -6092,8 +7177,15 @@ defmodule PhoenixKitProjects.Projects do
         {:error, :not_found}
 
       dep ->
+        project_uuid =
+          from(a in Assignment, where: a.uuid == ^assignment_uuid, select: a.project_uuid)
+          |> repo().one()
+
+        held = PhoenixKitProjects.Handoffs.held_up(project_uuid)
+
         with {:ok, deleted} <- repo().delete(dep) do
           broadcast_dep(deleted, :dependency_removed)
+          PhoenixKitProjects.Handoffs.let_go(project_uuid, held)
           {:ok, deleted}
         end
     end

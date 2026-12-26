@@ -45,6 +45,14 @@ defmodule PhoenixKitProjects.Authz do
   Extensions may declare additional action keys via `permission_actions`;
   unknown actions resolve fail-closed for non-admin callers.
 
+  ## Assignees of a flagged project
+
+  With the `assignee_access` feature (off by default) the people on a task
+  also get `:view` on the flagged project's tree and `:update_status`,
+  `:log_time` and `:comment` on their own tasks — never a role. It lasts for
+  as long as they are on a task there, a done one too
+  (`PhoenixKitProjects.AssigneeAccess`).
+
   ## Context
 
   `opts[:context]` is `:admin` (default) or `:public` — the future
@@ -61,8 +69,14 @@ defmodule PhoenixKitProjects.Authz do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKitProjects.Activity
+  alias PhoenixKitProjects.AssigneeAccess
   alias PhoenixKitProjects.Extensions
   alias PhoenixKitProjects.Schemas.Project
+
+  # Dialyzer loses the opacity of a `MapSet` that one branch seeds empty and
+  # another builds (see the same note in `PhoenixKitProjects.Projects`): a
+  # false positive.
+  @dialyzer {:no_opaque, [can_each: 4, assignee_each: 4]}
 
   @roles [:owner, :manager, :member, :viewer]
 
@@ -85,6 +99,11 @@ defmodule PhoenixKitProjects.Authz do
     :delete_project
   ]
 
+  # What changes a project's tasks: refused to everyone while it is
+  # archived. Reading, commenting, time, files and the container actions
+  # (restoring among them) stay.
+  @work_actions ~w(create_tasks edit_tasks delete_tasks assign_tasks update_status set_health)a
+
   @doc "Project roles, strongest first."
   @spec roles() :: [atom()]
   def roles, do: @roles
@@ -103,6 +122,9 @@ defmodule PhoenixKitProjects.Authz do
 
   Fail-closed: nil subject, unknown project, or an unrecognized action for
   a non-admin subject all resolve false.
+
+  An archived project's tasks are read-only (`archived_read_only?/2`):
+  that comes before the admin override.
   """
   @spec can?(term(), map() | binary() | nil, atom(), map() | nil, keyword()) :: boolean()
   def can?(subject, project, action, record \\ nil, opts \\ [])
@@ -114,7 +136,7 @@ defmodule PhoenixKitProjects.Authz do
 
     case context do
       :admin ->
-        not is_nil(project) and
+        not is_nil(project) and not archived_read_only?(project, action) and
           (admin_override?(subject) or member_can?(subject, project, action, record))
 
       # The portal (future) never honors the admin override; until its
@@ -130,6 +152,39 @@ defmodule PhoenixKitProjects.Authz do
   end
 
   def can?(_subject, _project, _action, _record, _opts), do: false
+
+  @doc """
+  Whether a control for `action` is drawn on a page of `project`: always
+  where the `assignee_access` flag does not act (the event refuses as it
+  ever did) and the project is not archived, else `can?/3`.
+  """
+  @spec offers?(term(), map(), atom()) :: boolean()
+  def offers?(subject, project, action),
+    do:
+      (not archived?(project) and assignee_access_state(project) == :off) or
+        can?(subject, project, action)
+
+  @doc """
+  Whether `action` is refused because `project` is archived. Only the
+  project's own mark counts, never a parent's. A struct answers by its own
+  `archived_at`, a uuid is read.
+  """
+  @spec archived_read_only?(map() | binary() | nil, atom()) :: boolean()
+  def archived_read_only?(project, action) when action in @work_actions, do: archived?(project)
+  def archived_read_only?(_project, _action), do: false
+
+  defp archived?(%{archived_at: %DateTime{}}), do: true
+
+  # A failed read refuses: this stands before a write.
+  defp archived?(uuid) when is_binary(uuid) do
+    archived?(PhoenixKitProjects.Projects.get_project(uuid))
+  rescue
+    _ -> true
+  catch
+    :exit, _ -> true
+  end
+
+  defp archived?(_), do: false
 
   @admin_all_key "projects.admin_all"
 
@@ -429,7 +484,9 @@ defmodule PhoenixKitProjects.Authz do
         |> PhoenixKitProjects.Projects.parent_chain()
         |> Enum.reverse()
         |> Enum.take_while(&(&1.is_template != true))
-        |> Enum.any?(&own_can?(subject, &1, :view, nil))
+        # Roles only: the flag's grant for a project above answers as the one
+        # already asked for this project (the same tree, or a part of it).
+        |> Enum.any?(&role_can?(subject, &1, :view, nil))
     end
   rescue
     _ -> false
@@ -444,7 +501,7 @@ defmodule PhoenixKitProjects.Authz do
   defp project_uuid_of(uuid) when is_binary(uuid), do: uuid
   defp project_uuid_of(_), do: nil
 
-  defp own_can?(subject, project, action, record) do
+  defp role_can?(subject, project, action, record) do
     case subject_user_uuid(subject) do
       nil ->
         false
@@ -470,6 +527,135 @@ defmodule PhoenixKitProjects.Authz do
     :exit, _ -> false
   end
 
+  # The roles' answer, else the `assignee_access` flag's.
+  defp own_can?(subject, project, action, record) do
+    role_can?(subject, project, action, record) or
+      case subject_user_uuid(subject) do
+        nil -> false
+        user_uuid -> assignee_grant?(user_uuid, project, action, record)
+      end
+  end
+
+  @doc """
+  The rows among `rows` the subject may do `action` on, as a set of uuids —
+  what `can?/4` answers for each, without a read per row. The project's own
+  answer (admin override, role floor) is asked once; only when it is "no" do
+  the rows' own assignees decide (`:update_status` and `:log_time`: a task's
+  person may act on it), their accounts read for all rows together.
+  """
+  @spec can_each(term(), map() | nil, atom(), [map()]) :: MapSet.t(binary())
+  def can_each(_subject, _project, _action, []), do: MapSet.new()
+  def can_each(_subject, nil, _action, _rows), do: MapSet.new()
+
+  def can_each(subject, project, action, rows) when is_atom(action) and is_list(rows) do
+    cond do
+      archived_read_only?(project, action) ->
+        MapSet.new()
+
+      can?(subject, project, action) ->
+        MapSet.new(rows, & &1.uuid)
+
+      action in [:update_status, :log_time] ->
+        MapSet.union(
+          assigned_to_subject(subject, rows),
+          assignee_each(subject, project, action, rows)
+        )
+
+      true ->
+        assignee_each(subject, project, action, rows)
+    end
+  end
+
+  @doc """
+  Whether what `subject` may do with `record` comes from `assignee_access`
+  alone: the flag's grant and nothing else — no role, no admin override.
+  For a surface that asks a second project's floor beside the record's own
+  (a sub-project's task drawn on the page above it), so the flag's grant
+  works there and no other right is widened.
+  """
+  @spec assignee_may?(term(), map() | binary() | nil, atom(), map() | nil) :: boolean()
+  def assignee_may?(subject, project, action, record) when is_atom(action) do
+    case subject_user_uuid(subject) do
+      nil ->
+        false
+
+      user_uuid ->
+        not archived_read_only?(project, action) and
+          assignee_grant?(user_uuid, project, action, record)
+    end
+  end
+
+  @doc "Whether `assignee_access` acts on `project` (`AssigneeAccess.flagged?/1`)."
+  @spec assignee_access?(map() | binary() | nil) :: boolean()
+  def assignee_access?(project), do: AssigneeAccess.flagged?(project)
+
+  @doc "`AssigneeAccess.state/1`: `assignee_access?/1`, saying when it cannot tell."
+  @spec assignee_access_state(map() | binary() | nil) :: :on | :off | :unknown
+  def assignee_access_state(project), do: AssigneeAccess.state(project)
+
+  @doc "`assignee_may?/4` for many rows of one project, as a set of uuids."
+  @spec assignee_each(term(), map() | nil, atom(), [map()]) :: MapSet.t(binary())
+  def assignee_each(subject, project, action, rows) do
+    with true <- action in AssigneeAccess.task_actions(),
+         false <- archived_read_only?(project, action),
+         user_uuid when is_binary(user_uuid) <- subject_user_uuid(subject) do
+      AssigneeAccess.tasks_among(user_uuid, project, rows)
+    else
+      _ -> MapSet.new()
+    end
+  end
+
+  # The flagged grant (`AssigneeAccess`): `:view` of the tree, or one of the
+  # task actions on a task of this very project.
+  defp assignee_grant?(user_uuid, project, :view, _record),
+    do: AssigneeAccess.view?(user_uuid, project)
+
+  defp assignee_grant?(user_uuid, project, action, %{uuid: uuid} = record)
+       when action in [:update_status, :log_time, :comment] do
+    MapSet.member?(AssigneeAccess.tasks_among(user_uuid, project, [record]), uuid)
+  end
+
+  defp assignee_grant?(_user_uuid, _project, _action, _record), do: false
+
+  defp assigned_to_subject(subject, rows) do
+    case subject_user_uuid(subject) do
+      user_uuid when is_binary(user_uuid) -> assigned_to(user_uuid, rows)
+      _ -> MapSet.new()
+    end
+  end
+
+  defp assigned_to(user_uuid, rows) do
+    persons_by_row =
+      rows
+      |> with_assignees()
+      |> Map.new(fn row ->
+        {row.uuid, for({"person", uuid} <- PhoenixKitProjects.AssigneeSet.keys(row), do: uuid)}
+      end)
+
+    accounts =
+      persons_by_row
+      |> Map.values()
+      |> List.flatten()
+      |> Enum.uniq()
+      |> PhoenixKitProjects.People.user_uuid_by_person()
+
+    for {row_uuid, persons} <- persons_by_row,
+        Enum.any?(persons, &(Map.get(accounts, &1) == user_uuid)),
+        into: MapSet.new(),
+        do: row_uuid
+  end
+
+  # The rows' assignee sets, read together for the rows that do not carry
+  # them (a row without them would read its own, one by one).
+  defp with_assignees(rows) do
+    {loaded, bare} =
+      Enum.split_with(rows, fn row ->
+        is_list(Map.get(row, :assignee_links)) or is_list(Map.get(row, :assignee_keys))
+      end)
+
+    loaded ++ PhoenixKitProjects.AssigneeSet.preload(bare)
+  end
+
   @doc """
   May a principal holding `role` on `project` perform `action`? The floor
   check alone — no membership lookup, no relationship grant, no admin
@@ -481,8 +667,12 @@ defmodule PhoenixKitProjects.Authz do
   @spec can_role?(map() | nil, atom() | String.t(), atom()) :: boolean()
   def can_role?(project, role, action) when is_atom(action) do
     case to_role_atom(role) do
-      nil -> false
-      role_atom -> not is_nil(project) and meets_floor?(role_atom, floor_for(project, action))
+      nil ->
+        false
+
+      role_atom ->
+        not is_nil(project) and not archived_read_only?(project, action) and
+          meets_floor?(role_atom, floor_for(project, action))
     end
   rescue
     _ -> false

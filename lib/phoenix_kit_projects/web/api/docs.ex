@@ -551,7 +551,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "POST",
         path: "/tasks/{id}/transition",
         summary:
-          "Move a task through its lifecycle: waiting → todo, in_progress or done; todo → waiting, in_progress or done; in_progress → done or todo; done → todo. `waiting` is idle (the default for a new task); `todo` is released — shown as \"can be started\" — and moving a waiting task there tells its people it is their turn. Any other move answers 409 invalid_transition with `allowed_transitions` — reload the task and pick one of those. Completing a task completes every open task under it; when the last task under a parent is done, the parent completes too (unless the project turned that off); reopening a task reopens the done tasks above it; reopening a parent leaves the tasks under it as they are. `also_changed` says how many other tasks moved. Completing a task may complete the project; reopening one may reopen it.",
+          "Move a task through its lifecycle: waiting → todo, in_progress or done; todo → waiting, in_progress or done; in_progress → done or todo; done → todo. `waiting` is idle (the default for a new task); `todo` is released — shown as \"can be started\" — and moving a waiting task there tells its people it is their turn. Any other move answers 409 invalid_transition with `allowed_transitions` — reload the task and pick one of those. Completing a task completes every open task under it; when the last task under a parent is done, the parent completes too (unless the project turned that off); reopening a task reopens the done tasks above it; reopening a parent leaves the tasks under it as they are. `also_changed` says how many other tasks moved. Completing a task may complete the project; reopening one may reopen it. Starting or completing a task is refused with 409 `refused` while a condition of the task is not ticked or — in a project that keeps a strict order — something it waits on is still open; `details.reasons` lists what to do first (a condition to tick, or a task to close), and nothing was changed. Moving a waiting task to `todo` is refused the same way while that order holds it (its conditions are not asked for). Conditions are ticked by a person or by the system, not over the API. A condition the system answers is asked of the application at the moment of the move (at most 3 seconds a question), so a move can wait that long; a call that carries an `Idempotency-Key` keeps its connection and its lock for the same time. A refusal gives the condition's `mode` and `hint_code` (a code, never a text).",
         auth: true,
         scope: "status:write",
         action: "update_status",
@@ -654,7 +654,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "POST",
         path: "/tasks/{id}/move",
         summary:
-          "Put a task, with everything under it, somewhere else in the project's outline. A task cannot go under itself or under a task below it (409 cycle). An open task moved under a done one reopens it.",
+          "Put a task, with everything under it, somewhere else in the project's outline. A task cannot go under itself, under a task below it or, in a project that keeps a strict order, under one that waits for it (409 cycle). An open task moved under a done one reopens it.",
         auth: true,
         scope: "tasks:write",
         action: "edit_tasks",
@@ -699,7 +699,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
             type: "array",
             required: true,
             doc:
-              "at most 500; each a string (the title) or `{text, depth?, done?}` - `depth` 0 sits under `parent` (or at the top level), 1 under the line above it, and so on; `done: true` creates it done"
+              "at most 500; each a string (the title) or `{text, depth?, done?}` - `depth` 0 sits under `parent` (or at the top level), 1 under the line above it, and so on; `done: true` creates it done - except in a project that keeps a strict order, where a new task is never created done: `done` is ignored there (the task is created waiting)"
           },
           %{
             name: "parent",
@@ -1417,6 +1417,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
      "Someone else started this task and the project does not let an agent take it over (agent_policy.take_started_task): you may not start, finish or reopen it; `details.started_by` says who. Pick another task."},
     {409, "invalid_transition",
      "The task cannot move from its current status to the one asked; `details.allowed_transitions` lists what it can do. Reload the task, then pick one of those."},
+    {409, "refused",
+     "The task is kept where it is: a condition of it is not ticked yet, or — in a project that keeps a strict order — something it waits on is still open. `details.reasons` lists each as `{kind: \"check\", uuid, title, phase, assignment_uuid, mode, hint_code}` (`mode`: who ticks it — `manual`, `system` or `system_or_manual`; `hint_code`: the code of why the system said no, or null; never a text) or `{kind: \"order\", uuid, label, project_uuid}`; an open task of a project the key cannot reach is only `{kind: \"order\", project_uuid}` (its title and uuid are not told, and `message` says \"the previous step outside this project\"). Nothing was changed; do not retry until a person has ticked the conditions and the open tasks are closed. The answer is not kept under an `Idempotency-Key`: the same request may then be sent with the same key."},
     {409, "library_task",
      "Title and description of a shared library task are edited in the library, not here."},
     {409, "in_progress",
@@ -1427,7 +1429,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
      "The task, or the tasks under it, changed while it was being deleted (a task moved under it, or it was moved or made a sub-project). Read it again, then decide again."},
     {409, "subproject",
      "A sub-project's row, or a sub-project under the task, is not changed this way; work in the sub-project itself."},
-    {409, "cycle", "The move would put a task under itself or one of its own subtasks."},
+    {409, "cycle",
+     "The move would put a task under itself or one of its own subtasks, or — in a project that keeps a strict order — under a task that waits, step by step, for the one moved. Move it elsewhere, or tell a person which tasks wait for one another. Not stored under the Idempotency-Key: once a dependency is taken off, the same request may pass."},
     {409, "invoiced_entry",
      "The entry is on an invoice and is no longer changed or removed. Ask a person to correct the invoice."},
     {409, "conflict",
@@ -1718,7 +1721,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     order to work them: what your key already has in progress, then what is ready (priority,
     then position), then what waits on someone; `counts` says how many of each, `open_total` and
     `truncated` whether the list was cut. `done_today` is a tail of what was finished in the
-    last day (for the daily story). Then the project and its policy, the sub-projects one line
+    last day (for the daily story; `skipped: true` on one closed as not needed — no work was done). Then the project and its policy, the sub-projects one line
     each, the project's notes since a moment, the client's latest interactions
     (`client.interactions` — from the nearest project above that holds the client, when you
     work in a sub-project; `client.project_uuid` says which), what is planned with the client
@@ -1757,7 +1760,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
       with the same status as the first answer). Derive the key from the CONTENT — task, kind,
       what you are reporting, the turn it belongs to — not from a random draw, so a turn replayed
       after a restart or a context reset posts once. `POST /tasks`, `POST /subprojects` and the
-      transitions honour the header too.
+      transitions honour the header too; a 409 `refused` or `cycle` changed nothing and is
+      not kept, so the same key may be sent again once what held the task is dealt with.
     - **Completing the last open task completes the project** (its `completed_at` is set) — and
       when that project is a sub-project whose row was the parent's last open one, the parent
       completes too; reopening the task reopens them. Mean it: a throwaway task you complete can
@@ -1802,13 +1806,22 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     ## Task shape
 
     `uuid`, `kind` (`task` | `subproject`), `title`, `description`, `status`, `allowed_transitions`,
-    `priority`, `progress_pct`, `estimated_duration`, `estimated_duration_unit`, `position`,
+    `priority`, `progress_pct`, `optional` (the task may turn out not to be needed), `skipped` (it was closed as
+    not needed: its `status` is `done` and what waited on it goes on, but no work was done — do not report it as
+    done), `estimated_duration`, `estimated_duration_unit`, `position`,
     `task_uuid`, `child_project_uuid`, `library_task`, `completed_at`, `inserted_at`, `updated_at`,
     `totals` (`minutes`, `tokens`, `cost_cents` logged on the task — sums over the ledger).
     Plus `waiting_on`, `origin`, `start_date`, `end_date`, `overdue`, `labels` (names), `parent_task` (the ref of the task it sits under, or null), `depth` (0 at the top level), `subtasks` (`{done, total}` over the tasks at the bottom of its branch; zeros when nothing is under it), `created_by` and
     `started_by` (`{person, key}` uuids - null for a person's own doing), `words_by` (`{key}` when
     an API key wrote the title and description last, `{person: true}` otherwise), `interactions`
-    (the client interactions it links), `updated_at`; on a `subproject` row, `subproject`
+    (the client interactions it links), `checks` (the task's conditions, "before it starts" first, each in its order:
+    `{uuid, phase: start | finish, title, checked_at, checked_by, checked_by_key, mode, check_key, params, checked_by_system, hint_code}` — `checked_*` are null until it is
+    ticked; `checked_by` is the person who ticked it, `checked_by_key` the API key the tick came through, and
+    `checked_by_system` is true for a tick the system put (then both are null); `mode` says who ticks it —
+    `manual` (a person), `system` (only the system) or `system_or_manual` — and `check_key` and `params` name the
+    check the system asks for the last two (null and `{}` for `manual`); `hint_code` is the code of why the
+    system's last answer was "no" (a code, never a text; null if none); conditions are read-only over this API;
+    always `[]` on a `subproject` row), `updated_at`; on a `subproject` row, `subproject`
     (`{completion, caught_up, caught_up_since, completed_at}` of the nested project - an ongoing
     child reads in_progress at 100% when caught up, this says so).
     `GET /tasks/{id}` adds `subtask_refs` (the tasks directly under it, in order), `direction` (the latest redirect, or null), `last_outcome`,
@@ -1905,6 +1918,11 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
               },
               priority: %{type: "string", enum: ["urgent", "high", "normal", "low"]},
               progress_pct: %{type: "integer", minimum: 0, maximum: 100},
+              optional: %{type: "boolean"},
+              skipped: %{
+                type: "boolean",
+                description: "Closed as not needed: `status` is `done`, but no work was done."
+              },
               estimated_duration: %{type: ["integer", "null"], minimum: 1},
               estimated_duration_unit: %{
                 type: ["string", "null"],
@@ -1914,6 +1932,25 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
               task_uuid: %{type: ["string", "null"], format: "uuid"},
               child_project_uuid: %{type: ["string", "null"], format: "uuid"},
               library_task: %{type: "boolean"},
+              checks: %{
+                type: "array",
+                items: %{
+                  type: "object",
+                  properties: %{
+                    uuid: %{type: "string", format: "uuid"},
+                    phase: %{type: "string", enum: ["start", "finish"]},
+                    title: %{type: "string"},
+                    checked_at: %{type: ["string", "null"], format: "date-time"},
+                    checked_by: %{type: ["string", "null"], format: "uuid"},
+                    checked_by_key: %{type: ["string", "null"], format: "uuid"},
+                    mode: %{type: "string", enum: ["manual", "system", "system_or_manual"]},
+                    check_key: %{type: ["string", "null"]},
+                    params: %{type: "object"},
+                    checked_by_system: %{type: "boolean"},
+                    hint_code: %{type: ["string", "null"]}
+                  }
+                }
+              },
               completed_at: %{type: ["string", "null"], format: "date-time"},
               inserted_at: %{type: "string", format: "date-time"},
               updated_at: %{type: "string", format: "date-time"}

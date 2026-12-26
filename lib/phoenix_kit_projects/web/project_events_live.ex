@@ -663,7 +663,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
           <:actions>
             <% path = item_path(@project, @selected_item) %>
             <.link :if={path} navigate={path} class="btn btn-ghost btn-sm">
-              <.icon name="hero-arrow-top-right-on-square" class="w-4 h-4" /> {gettext("Open")}
+              <.icon name="hero-arrow-top-right-on-square" class="w-4 h-4" /> {pgettext("button", "Open")}
             </.link>
             <.button type="button" size="sm" phx-click="close_detail">
               {gettext("Close")}

@@ -1,11 +1,11 @@
 defmodule PhoenixKitProjects.Web.WriteGate do
   @moduledoc """
-  Re-checks a form's write right on every write event, against the scope
-  the socket holds when the event arrives.
+  Re-checks the write right of a form or a list on every write event,
+  against the scope the socket holds when the event arrives.
 
   A form checked once at mount keeps its page open after a role loses the
   grant (core swaps the narrower scope in, but nothing re-asks), so a save
-  sent after the revoke would still write. A form declares
+  sent after the revoke would still write. The page declares
   `on_mount(PhoenixKitProjects.Web.WriteGate)` and exports:
 
     * `write_events/0` — the event names that write;
@@ -33,6 +33,24 @@ defmodule PhoenixKitProjects.Web.WriteGate do
       {:cont, socket}
     end
   end
+
+  @doc """
+  Halts every later event, bar leaving, on a refused page: a scripted
+  client can stay on it after the host took it off the screen. A second
+  refusal (a reload) seals it again; `unseal/1` lifts it.
+  """
+  def seal(socket) do
+    socket
+    |> Phoenix.LiveView.detach_hook(:projects_sealed, :handle_event)
+    |> Phoenix.LiveView.attach_hook(:projects_sealed, :handle_event, fn
+      event, _params, socket when event in ~w(cancel close) -> {:cont, socket}
+      _event, _params, socket -> {:halt, socket}
+    end)
+  end
+
+  @doc "Lifts `seal/1`: the right that was missing is back."
+  def unseal(socket),
+    do: Phoenix.LiveView.detach_hook(socket, :projects_sealed, :handle_event)
 
   @doc "Puts the refusal flash on `socket`."
   def refuse(socket) do

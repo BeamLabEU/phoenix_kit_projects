@@ -23,6 +23,7 @@ defmodule PhoenixKitProjects.Members do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKitProjects.{Activity, ApiKeys, AssigneeSet, Notices, People}
+  alias PhoenixKitProjects.AssigneeAccess
   alias PhoenixKitProjects.PubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project, ProjectMember}
 
@@ -127,6 +128,25 @@ defmodule PhoenixKitProjects.Members do
   end
 
   def accessible_projects(_), do: []
+
+  @doc """
+  What "My Projects" lists: `accessible_projects/1`, then the projects the
+  user only reaches for being on a task (`AssigneeAccess.projects_for/1`),
+  with the role `"assignee"` — not a role anywhere else. Kept apart from
+  `accessible_projects/1`, which also scopes what a role may read in lists.
+  """
+  @spec listed_projects(binary()) :: [{map(), String.t()}]
+  def listed_projects(user_uuid) when is_binary(user_uuid) do
+    held = accessible_projects(user_uuid)
+    uuids = MapSet.new(held, fn {project, _role} -> project.uuid end)
+
+    held ++
+      for project <- AssigneeAccess.projects_for(user_uuid),
+          not MapSet.member?(uuids, project.uuid),
+          do: {project, "assignee"}
+  end
+
+  def listed_projects(_), do: []
 
   # The "everyone" projects this user reaches through the open viewer seat —
   # none unless they can enter the module (`Authz.module_reacher?/1`), the
@@ -374,7 +394,9 @@ defmodule PhoenixKitProjects.Members do
   `project` a **member** of it (`projects.member_added`, with
   `opts[:log_metadata]` and `opts[:actor_uuid]`). The one admission rule,
   shared by `admit_assignees/3` and the Done / next-up dialogs: never a
-  template, never a deactivated or API-only account, and an existing
+  template, never a project in a tree with `assignee_access` on (its
+  assignees get there without a seat — a seat would give them far more,
+  `AssigneeAccess`), never a deactivated or API-only account, and an existing
   member's seat is never changed. The accounts and the seats are read once
   for the whole list. Never raises; answers the users added.
 
@@ -392,9 +414,13 @@ defmodule PhoenixKitProjects.Members do
     active = assignable_users(users)
     seated = seated_users(project.uuid, users)
 
-    for user <- users,
-        Map.has_key?(active, user),
-        not Map.has_key?(seated, user),
+    wanting =
+      Enum.filter(users, &(Map.has_key?(active, &1) and not Map.has_key?(seated, &1)))
+
+    # The flag is read only when there is someone to admit.
+    wanting = if wanting != [] and AssigneeAccess.state(project) != :off, do: [], else: wanting
+
+    for user <- wanting,
         not Notices.may_view?(user, project),
         match?(
           {:ok, _},

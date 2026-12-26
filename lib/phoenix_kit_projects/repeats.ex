@@ -32,7 +32,7 @@ defmodule PhoenixKitProjects.Repeats do
   require Logger
 
   alias PhoenixKit.RepoHelper
-  alias PhoenixKitProjects.{Activity, L10n, Outline, Projects}
+  alias PhoenixKitProjects.{Activity, Checks, L10n, Outline, Projects}
   alias PhoenixKitProjects.Schemas.{Assignment, Task}
 
   @units ~w(day week month)
@@ -232,9 +232,14 @@ defmodule PhoenixKitProjects.Repeats do
   """
   @spec next([map()], binary() | nil) :: [Assignment.t()]
   def next(changes, actor_uuid \\ nil) when is_list(changes) do
-    for %{uuid: uuid, to: "done", from: from} <- changes,
-        from != "done",
-        %Assignment{repeat_rule: %{}} = done <- [repo().get(Assignment, uuid)],
+    finished = for %{uuid: uuid, to: "done", from: from} <- changes, from != "done", do: uuid
+
+    # One read however many rows a write closed.
+    repeating =
+      from(a in Assignment, where: a.uuid in ^finished and not is_nil(a.repeat_rule))
+      |> repo().all()
+
+    for %Assignment{repeat_rule: %{}} = done <- repeating,
         %{} = rule <- [normalize(done.repeat_rule)],
         {:ok, made} <- [occur(done, rule, actor_uuid)] do
       made
@@ -343,6 +348,7 @@ defmodule PhoenixKitProjects.Repeats do
         "estimated_duration" => a.estimated_duration,
         "estimated_duration_unit" => a.estimated_duration_unit,
         "counts_weekends" => a.counts_weekends,
+        "optional" => a.optional,
         # Every assignee comes back with it (V29: several).
         "assignees" => PhoenixKitProjects.AssigneeSet.keys(a),
         "start_date" => shift_date(a.start_date, rule),
@@ -360,6 +366,10 @@ defmodule PhoenixKitProjects.Repeats do
         {:ok, made} -> made
         {:error, cs} -> repo().rollback(cs)
       end
+
+    # The conditions (V32) come back too, unticked: each occurrence is done
+    # on its own.
+    :ok = Checks.copy_rows(a.uuid, made.uuid)
 
     made = place!(made, place)
 

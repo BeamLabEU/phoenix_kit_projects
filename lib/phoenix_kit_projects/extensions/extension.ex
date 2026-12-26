@@ -51,11 +51,13 @@ defmodule PhoenixKitProjects.Extensions.Extension do
       `Web.Helpers.maybe_put_locale/1` on mount.
     * `"wrapper_class"` — class for the tab's outermost element; the hub
       passes `""` because the project page already pads the pane.
-    * `"mode"` / `"pubsub_topic"` / `"frame_ref"` — the hub's emit contract,
+    * `"mode"` / `"pubsub_topic"` / `"frame_ref"` / `"host_ref"` — the hub's emit contract,
       forwarded from its own mount: the mode as the decoded atom
       (`:navigate`, `:emit` or `:popup` — not the string a host passes the
-      hub), the topic to emit on or `nil`, and the popup frame integer or
-      `nil`. A tab that never navigates or opens a dialog ignores all three.
+      hub), the topic to emit on or `nil`, the popup frame integer or `nil`,
+      and which popup host the page is in or `nil` (put it into what the tab
+      emits, as `:host_ref`; `Web.Helpers` does). A tab that never navigates or
+      opens a dialog ignores all four.
     * `"host_paths"` — `%{"new_task" => path}`: the hub's own pages, so a tab
       can link to them without naming this module's routes.
 
@@ -71,8 +73,9 @@ defmodule PhoenixKitProjects.Extensions.Extension do
   rework when later hub layers land —
 
     * `feature_flags` — per-project flags this extension owns
-      (`%{key, label, default, requires: [...], site_default: bool}`); the
-      hub's Features layer resolves them. `site_default: true` lets the
+      (`%{key, label, note, default, requires: [...], site_default: bool}`);
+      the hub's Features layer resolves them. `note` is an optional line of
+      help under the switch. `site_default: true` lets the
       module's settings page set the default every project inherits.
     * `permission_actions` — action keys the extension's UI asks
       `PhoenixKitProjects.Authz.can?/5` about.
@@ -280,6 +283,7 @@ defmodule PhoenixKitProjects.Extensions.Extension do
           %{
             key: to_string(flag[:key]),
             label: to_string(flag[:label] || flag[:key]),
+            note: flag[:note] && to_string(flag[:note]),
             default: flag[:default] == true,
             requires: flag[:requires] |> List.wrap() |> Enum.map(&to_string/1),
             # The site may set this flag's default on the module's settings

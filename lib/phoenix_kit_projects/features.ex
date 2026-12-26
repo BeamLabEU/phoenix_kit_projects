@@ -60,8 +60,8 @@ defmodule PhoenixKitProjects.Features do
   # ── Catalog ─────────────────────────────────────────────────────────
 
   @doc """
-  The full flag catalog: `%{flag_key => %{key, label, default, requires,
-  ext_key}}` — every extension's declared flags, stamped with their owner.
+  The full flag catalog: `%{flag_key => %{key, label, note, default,
+  requires, ext_key}}` — every extension's declared flags, stamped with their owner.
   First declaration wins on key collisions (logged).
   """
   @spec catalog() :: %{String.t() => map()}
@@ -124,6 +124,36 @@ defmodule PhoenixKitProjects.Features do
       false
   catch
     :exit, _ -> false
+  end
+
+  @doc """
+  One flag for several projects at once — `%{project_uuid => boolean}` —
+  from one grouped read of their extensions. Each project is a map with
+  its `uuid` and `settings` (a `%Project{}` or a bare selection). Resolves
+  as `on?/2` does; a failure reads as off.
+  """
+  @spec on_many([map()], String.t()) :: %{binary() => boolean()}
+  def on_many([], _flag_key), do: %{}
+
+  def on_many(projects, flag_key) when is_list(projects) and is_binary(flag_key) do
+    enabled = Extensions.enabled_maps(Enum.map(projects, & &1.uuid))
+    site = site_defaults()
+
+    Map.new(projects, fn project ->
+      ctx = %{
+        enabled: Map.get(enabled, project.uuid, %{}),
+        features: settings_features(project),
+        site: site
+      }
+
+      {project.uuid, resolve(ctx, flag_key, [])}
+    end)
+  rescue
+    e ->
+      Logger.warning("[Projects.Features] on_many failed: #{Exception.message(e)}")
+      Map.new(projects, &{&1.uuid, false})
+  catch
+    :exit, _ -> Map.new(projects, &{&1.uuid, false})
   end
 
   # Everything a resolution reads, gathered ONCE: the project's effective
@@ -276,6 +306,20 @@ defmodule PhoenixKitProjects.Features do
     # in progress once one starts, done when all are); off, it is set by
     # hand like a task.
     :subproject_auto,
+    # A task cannot be started or closed while what it waits on is open;
+    # acts on the projects below the one that turns it on, too.
+    :strict_order,
+    # Adding conditions to a task. Off hides no condition and lifts none.
+    :conditions,
+    # The people on a task may open the project's tree and work their own
+    # tasks (`AssigneeAccess`); acts on the projects below, too.
+    :assignee_access,
+    # A Done releases what waited and enters the next block (`Handoffs`);
+    # acts on the projects below, too.
+    :turn_passing,
+    # Done without the dialog, held for a few seconds (`QuickDone`); acts on
+    # the projects below, too.
+    :quick_done,
     # The Discussions extension's two tabs: the project's own thread and
     # every comment on its tasks.
     :project_comments,
@@ -284,8 +328,18 @@ defmodule PhoenixKitProjects.Features do
 
   # Not part of "Full tracker": time on the project as a whole and the
   # billable mark are a site's or a project's own choice (the boss,
-  # 2026-10-30: off unless someone turns them on).
-  @opt_in_gates [:project_time, :billable]
+  # 2026-10-30: off unless someone turns them on); so is the strict order,
+  # which stops work rather than offering it, conditions, and assignee access, which
+  # opens the project to people who are not on it.
+  @opt_in_gates [
+    :project_time,
+    :billable,
+    :strict_order,
+    :conditions,
+    :assignee_access,
+    :turn_passing,
+    :quick_done
+  ]
 
   @doc """
   EVERY catalog flag resolved for one project, `%{flag_key => boolean}`
@@ -490,7 +544,12 @@ defmodule PhoenixKitProjects.Features do
           "view_timeline" => false,
           "view_calendar" => false,
           "project_time" => false,
-          "billable" => false
+          "billable" => false,
+          "strict_order" => false,
+          "conditions" => false,
+          "assignee_access" => false,
+          "turn_passing" => false,
+          "quick_done" => false
         }
       },
       %{
@@ -537,6 +596,10 @@ defmodule PhoenixKitProjects.Features do
           "view_calendar" => true,
           "project_time" => false,
           "billable" => false,
+          "strict_order" => false,
+          "assignee_access" => false,
+          "turn_passing" => false,
+          "quick_done" => false,
           "project_comments" => false,
           "all_comments" => true,
           "portal_submit" => false,

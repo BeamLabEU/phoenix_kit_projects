@@ -152,7 +152,12 @@ defmodule PhoenixKitProjects.Web.Crumbs do
       ]
   end
 
-  defp viewable_chain(%Project{uuid: uuid}, scope) do
+  @doc """
+  The projects above `project` that `scope` may `:view`, the top one first:
+  whose names may be said to that viewer.
+  """
+  @spec viewable_chain(Project.t(), term()) :: [Project.t()]
+  def viewable_chain(%Project{uuid: uuid}, scope) do
     uuid
     |> Projects.parent_chain()
     |> Enum.filter(&Authz.can?(scope, &1, :view))

@@ -2172,8 +2172,9 @@ msgstr "Deckkraft"
 #: lib/phoenix_kit_projects/web/project_events_live.ex:666
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7600
 #, elixir-autogen, elixir-format
+msgctxt "button"
 msgid "Open"
-msgstr "Offen"
+msgstr "Öffnen"
 
 #: lib/phoenix_kit_projects/web/project_gantt_live.ex:456
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7613
@@ -4396,11 +4397,6 @@ msgstr "Priorität"
 msgid "Project setup updated"
 msgstr "Projekteinrichtung aktualisiert"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:115
-#, elixir-autogen, elixir-format
-msgid "Projects you are a member of."
-msgstr "Projekte, in denen du Mitglied bist."
-
 #: lib/phoenix_kit_projects/web/portal_headers.ex:99
 #: lib/phoenix_kit_projects/web/portal_live.ex:615
 #, elixir-autogen, elixir-format
@@ -4841,11 +4837,6 @@ msgstr[1] "Du + %{count} hinzugefügt"
 #, elixir-autogen, elixir-format
 msgid "You already own this project."
 msgstr "Dir gehört dieses Projekt bereits."
-
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:122
-#, elixir-autogen, elixir-format
-msgid "You are not a member of any project yet."
-msgstr "Du bist noch in keinem Projekt Mitglied."
 
 #: lib/phoenix_kit_projects/web/components/access_panel.ex:137
 #, elixir-autogen, elixir-format
@@ -7994,6 +7985,11 @@ msgstr "Alles darunter ist erledigt:"
 msgid "Friday"
 msgstr "Freitag"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}”"
+msgstr "Mach weiter mit „%{task}“"
+
 #: lib/phoenix_kit_projects/notices.ex:549
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” — “%{after}” is done again"
@@ -8021,6 +8017,11 @@ msgstr "Hier ist noch nichts passiert."
 #, elixir-autogen, elixir-format
 msgid "Older lines are not shown: this project's history is very long."
 msgstr "Ältere Zeilen werden nicht angezeigt: Der Verlauf dieses Projekts ist sehr lang."
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” — %{actor} reopened work before it"
+msgstr "Pausiert: „%{task}“ — %{actor} hat vorangehende Arbeit wieder geöffnet"
 
 #: lib/phoenix_kit_projects/notices.ex:599
 #, elixir-autogen, elixir-format
@@ -8387,12 +8388,26 @@ msgstr "%{actor} hat „%{task}“ kommentiert — der Kommentar wurde gelöscht
 msgid "%{weekday}, %{date}"
 msgstr "%{weekday}, %{date}"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}” and 1 more task"
+msgid_plural "Go on with “%{task}” and %{count} more tasks"
+msgstr[0] "Mach weiter mit „%{task}“ und 1 weiteren Aufgabe"
+msgstr[1] "Mach weiter mit „%{task}“ und %{count} weiteren Aufgaben"
+
 #: lib/phoenix_kit_projects/notices.ex:539
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” and 1 more task — “%{after}” is done again"
 msgid_plural "Go on with “%{task}” and %{count} more tasks — “%{after}” is done again"
 msgstr[0] "Mach weiter mit „%{task}“ und 1 weiteren Aufgabe — „%{after}“ ist wieder erledigt"
 msgstr[1] "Mach weiter mit „%{task}“ und %{count} weiteren Aufgaben — „%{after}“ ist wieder erledigt"
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” and 1 more task — %{actor} reopened work before them"
+msgid_plural "On hold: “%{task}” and %{count} more tasks — %{actor} reopened work before them"
+msgstr[0] "Pausiert: „%{task}“ und 1 weitere Aufgabe — %{actor} hat vorangehende Arbeit wieder geöffnet"
+msgstr[1] "Pausiert: „%{task}“ und %{count} weitere Aufgaben — %{actor} hat vorangehende Arbeit wieder geöffnet"
 
 #: lib/phoenix_kit_projects/notices.ex:588
 #, elixir-autogen, elixir-format
@@ -10806,8 +10821,8 @@ msgstr "Seitenleiste ausblenden"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8460
 #, elixir-autogen, elixir-format
-msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait. Cancel, and they stay as they are."
-msgstr "Die letzte Aufgabe ist erledigt, also können diese Aufgaben beginnen: Die Personen unten werden beim Bestätigen benachrichtigt, mit deinem Kommentar. Drücke „Ruhen lassen“ bei einer Aufgabe, die warten soll. Bei Abbrechen bleibt alles, wie es ist."
+msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "Die letzte Aufgabe ist erledigt, also können diese Aufgaben beginnen: Die Personen unten werden beim Bestätigen benachrichtigt, mit deinem Kommentar. Bei Abbrechen bleibt alles, wie es ist."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5911
 #, elixir-autogen, elixir-format
@@ -10856,8 +10871,13 @@ msgstr "Bei dieser Aufgabe"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
-msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait."
-msgstr "Sobald sie erledigt ist, können diese Aufgaben beginnen: Die Personen unten werden beim Bestätigen benachrichtigt, mit deinem Kommentar. Drücke „Ruhen lassen“ bei einer Aufgabe, die warten soll."
+msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment."
+msgstr "Sobald sie erledigt ist, können diese Aufgaben beginnen: Die Personen unten werden beim Bestätigen benachrichtigt, mit deinem Kommentar."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:8462
+#, elixir-autogen, elixir-format
+msgid "Press “Keep idle” on a task that should wait."
+msgstr "Drücke „Ruhen lassen“ bei einer Aufgabe, die warten soll."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format
@@ -11305,3 +11325,722 @@ msgstr "verfolgt ihren Fortschritt nicht mehr"
 #, elixir-autogen, elixir-format
 msgid "This project changed while you were offline. What you typed was not put back."
 msgstr "Dieses Projekt wurde geändert, während Sie offline waren. Ihre Eingaben wurden nicht wiederhergestellt."
+
+#: lib/phoenix_kit_projects/web/template_form_live.ex:503
+#, elixir-autogen, elixir-format
+msgid "This template changed while you were offline. What you typed was not put back."
+msgstr "Diese Vorlage wurde geändert, während du offline warst. Was du eingegeben hast, wurde nicht wiederhergestellt."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:6511
+#, elixir-autogen, elixir-format
+msgid "A task with conditions cannot become a sub-project. Remove its conditions first."
+msgstr "Eine Aufgabe mit Bedingungen kann kein Unterprojekt werden. Entferne zuerst ihre Bedingungen."
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:554
+#, elixir-autogen, elixir-format
+msgid "added: %{title} (%{phase})"
+msgstr "hinzugefügt: %{title} (%{phase})"
+
+#: lib/phoenix_kit_projects/checks.ex:62
+#, elixir-autogen, elixir-format
+msgid "at most %{count} conditions are allowed"
+msgstr "Es sind höchstens %{count} Bedingungen erlaubt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:577
+#, elixir-autogen, elixir-format
+msgid "before closing"
+msgstr "vor dem Abschluss"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:576
+#, elixir-autogen, elixir-format
+msgid "before start"
+msgstr "vor dem Start"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:284
+#, elixir-autogen, elixir-format
+msgid "changed the conditions"
+msgstr "hat die Bedingungen geändert"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:395
+#, elixir-autogen, elixir-format
+msgid "changed the conditions of"
+msgstr "hat die Bedingungen geändert bei"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:573
+#, elixir-autogen, elixir-format
+msgid "changed the order"
+msgstr "hat die Reihenfolge geändert"
+
+#: lib/phoenix_kit_projects/checks.ex:66
+#, elixir-autogen, elixir-format
+msgid "every condition needs a phase and a text of 1 to %{count} characters"
+msgstr "Jede Bedingung braucht eine Phase und einen Text von 1 bis %{count} Zeichen"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:287
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:398
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template"
+msgstr "hat einen Block aus einer Vorlage eingefügt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:401
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template:"
+msgstr "hat einen Block aus einer Vorlage eingefügt:"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:566
+#, elixir-autogen, elixir-format
+msgid "moved: %{title} (%{from} → %{phase})"
+msgstr "verschoben: %{title} (%{from} → %{phase})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:558
+#, elixir-autogen, elixir-format
+msgid "removed: %{title} (%{phase})"
+msgstr "entfernt: %{title} (%{phase})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:562
+#, elixir-autogen, elixir-format
+msgid "renamed: %{from} → %{title}"
+msgstr "umbenannt: %{from} → %{title}"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:279
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}”"
+msgstr "hat „%{what}“ abgehakt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:390
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}” on"
+msgstr "hat „%{what}“ abgehakt bei"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:282
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}”"
+msgstr "hat den Haken bei „%{what}“ entfernt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:393
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}” on"
+msgstr "hat den Haken bei „%{what}“ entfernt in"
+
+#: lib/phoenix_kit_projects.ex:738
+#, elixir-autogen, elixir-format
+msgid "Strict order"
+msgstr "Strenge Reihenfolge"
+
+#: lib/phoenix_kit_projects/projects.ex:6200
+#, elixir-autogen, elixir-format
+msgid "Tick the conditions first: %{list}"
+msgstr "Hake zuerst die Bedingungen ab: %{list}"
+
+#: lib/phoenix_kit_projects/projects.ex:6203
+#, elixir-autogen, elixir-format
+msgid "Close these first: %{list}"
+msgstr "Schließe zuerst diese ab: %{list}"
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "Close the previous step outside this project first."
+msgstr "Schließe zuerst den vorherigen Schritt außerhalb dieses Projekts ab."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Before it is closed"
+msgstr "Vor dem Abschluss"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Before it starts"
+msgstr "Vor dem Start"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Condition"
+msgstr "Bedingung"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions"
+msgstr "Bedingungen"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions: %{done} of %{all} ticked"
+msgstr "Bedingungen: %{done} von %{all} abgehakt"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "conditions %{done}/%{all}"
+msgstr "Bedingungen %{done}/%{all}"
+
+#: lib/phoenix_kit_projects/web/task_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Copied, unticked, into every task made from this one."
+msgstr "Wird ohne Haken in jede Aufgabe übernommen, die daraus entsteht."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Could not save the tick."
+msgstr "Der Haken konnte nicht gespeichert werden."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move down"
+msgstr "Nach unten"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move up"
+msgstr "Nach oben"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "New condition"
+msgstr "Neue Bedingung"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The conditions of a template are not ticked: they are ticked in a project."
+msgstr "Die Bedingungen einer Vorlage werden nicht abgehakt, das geschieht in einem Projekt."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The task has changed since this page was opened. Reload it and try again."
+msgstr "Die Aufgabe hat sich geändert, seit diese Seite geöffnet wurde. Lade sie neu und versuche es noch einmal."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The task is done: its conditions can no longer be changed. Reopen it first."
+msgstr "Die Aufgabe ist erledigt: ihre Bedingungen lassen sich nicht mehr ändern. Öffne sie zuerst wieder."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "What must be ticked before the task starts and before it is closed."
+msgstr "Was abgehakt sein muss, bevor die Aufgabe beginnt und bevor sie abgeschlossen wird."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "%{who}, %{when}"
+msgstr "%{who}, %{when}"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "A sub-project has no conditions of its own."
+msgstr "Ein Unterprojekt hat keine eigenen Bedingungen."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Save the changed conditions first, then close the task."
+msgstr "Speichere zuerst die geänderten Bedingungen und schließe die Aufgabe danach ab."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Insert a block"
+msgstr "Block einfügen"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "A copy of the template becomes a sub-project here. The template itself stays as it is."
+msgstr "Eine Kopie der Vorlage wird hier zu einem Unterprojekt. Die Vorlage selbst bleibt unverändert."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "There are no templates to insert."
+msgstr "Es gibt keine Vorlagen zum Einfügen."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Insert"
+msgstr "Einfügen"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Inserting…"
+msgstr "Wird eingefügt…"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Could not insert the block."
+msgstr "Der Block konnte nicht eingefügt werden."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Block inserted."
+msgstr "Block eingefügt."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This project is archived: nothing can be added to it."
+msgstr "Dieses Projekt ist archiviert: Es kann nichts hinzugefügt werden."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This is not a template of the library."
+msgstr "Das ist keine Vorlage der Bibliothek."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This template is archived."
+msgstr "Diese Vorlage ist archiviert."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "A template cannot be inserted into itself or into what it is part of."
+msgstr "Eine Vorlage kann nicht in sich selbst oder in etwas eingefügt werden, dessen Teil sie ist."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "Sub-projects are nested too deeply: a block of this template does not fit here."
+msgstr "Unterprojekte sind zu tief verschachtelt: Ein Block dieser Vorlage passt hier nicht hinein."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "The template changed while it was being copied. Try again."
+msgstr "Die Vorlage hat sich beim Kopieren geändert. Bitte erneut versuchen."
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "waiting for: %{list}"
+msgstr "wartet auf: %{list}"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "waiting for a step outside this project"
+msgstr "wartet auf einen Schritt außerhalb dieses Projekts"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "tick %{count} condition"
+msgid_plural "tick %{count} conditions"
+msgstr[0] "%{count} Bedingung abhaken"
+msgstr[1] "%{count} Bedingungen abhaken"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "conditions: %{count}"
+msgstr "Bedingungen: %{count}"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "Only someone who may change the module's settings can add, change or remove a condition that the system checks."
+msgstr "Nur wer die Einstellungen des Moduls ändern darf, kann eine Bedingung hinzufügen, ändern oder entfernen, die das System prüft."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticks this condition: a person cannot tick it or take the tick back."
+msgstr "Diese Bedingung hakt das System ab: eine Person kann sie weder abhaken noch zurücknehmen."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "That check is switched off or is not offered by the application."
+msgstr "Diese Prüfung ist abgeschaltet oder wird von der Anwendung nicht angeboten."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The list of conditions has changed — open the task again."
+msgstr "Die Liste der Bedingungen hat sich geändert — öffne die Aufgabe noch einmal."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#: lib/phoenix_kit_projects/web/task_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only someone who may change the module's settings can do that."
+msgstr "Das darf nur, wer die Einstellungen des Moduls ändern darf."
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticked “%{what}”"
+msgstr "Das System hat „%{what}“ abgehakt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticked “%{what}” on"
+msgstr "Das System hat „%{what}“ abgehakt bei"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system took back the tick of “%{what}”"
+msgstr "Das System hat den Haken bei „%{what}“ zurückgenommen"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system took back the tick of “%{what}” on"
+msgstr "Das System hat den Haken bei „%{what}“ zurückgenommen bei"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "took back the system's tick of “%{what}”"
+msgstr "hat den Haken des Systems bei „%{what}“ zurückgenommen"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "took back the system's tick of “%{what}” on"
+msgstr "hat den Haken des Systems bei „%{what}“ zurückgenommen bei"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "changed who ticks: %{title} (%{from} → %{to})"
+msgstr "Wer abhakt, geändert: %{title} (%{from} → %{to})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "the system"
+msgstr "das System"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "the system, else a person"
+msgstr "das System, sonst eine Person"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "a person"
+msgstr "eine Person"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check did not confirm"
+msgstr "Die Prüfung hat nicht bestätigt"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not available just now"
+msgstr "Die Prüfung ist gerade nicht verfügbar"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting for the system's check"
+msgstr "Wartet auf die Prüfung des Systems"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is switched off: tick the condition by hand"
+msgstr "Die Prüfung ist ausgeschaltet: Hake die Bedingung von Hand ab"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not offered any more"
+msgstr "Die Prüfung wird nicht mehr angeboten"
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "First: %{list}"
+msgstr "Zuerst: %{list}"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "first: %{list}"
+msgstr "zuerst: %{list}"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "System"
+msgstr "System"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "System, %{when}"
+msgstr "System, %{when}"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Take back the system's tick"
+msgstr "Haken des Systems zurücknehmen"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Who ticks it"
+msgstr "Wer hakt es ab"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Check"
+msgstr "Prüfung"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "+ Add a system check"
+msgstr "+ Systemprüfung hinzufügen"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Checks"
+msgstr "Prüfungen"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "A check lets a condition of a task be ticked by the system. A check is off until you switch it on here."
+msgstr "Eine Prüfung lässt die Bedingung einer Aufgabe vom System abhaken. Eine Prüfung ist aus, bis du sie hier einschaltest."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Could not get the list of checks from: %{apps}. Try again in a moment."
+msgstr "Die Liste der Prüfungen von %{apps} konnte nicht abgerufen werden. Versuche es gleich noch einmal."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "From: %{app}"
+msgstr "Von: %{app}"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Assignees can open and work their tasks"
+msgstr "Zugewiesene können öffnen und ihre Aufgaben bearbeiten"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments and files, the hours with their report and AI cost, and the history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
+msgstr "Wer hier eine Aufgabe hat, liest alles, was ein Betrachter liest, in diesem Projekt und in denen darunter: alle Aufgaben, Kommentare und Dateien, die Stunden mit Bericht und KI-Kosten und den Verlauf. Bearbeiten kann die Person nur ihre eigenen Aufgaben. Der Zugang bleibt, wenn die Aufgabe erledigt ist. Er endet, wenn die Person von der Aufgabe genommen wird, wenn ihr Konto oder ihr Mitarbeitereintrag deaktiviert wird oder wenn diese Funktion ausgeschaltet wird."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Can start next: %{tasks}"
+msgstr "Als Nächstes möglich: %{tasks}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Notify / add a comment"
+msgstr "Benachrichtigen / Kommentar hinzufügen"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Keep a task waiting, notify or comment"
+msgstr "Aufgabe warten lassen, benachrichtigen oder kommentieren"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only the people on this task can move it."
+msgstr "Nur die Personen dieser Aufgabe können sie verschieben."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:9925
+#, elixir-autogen, elixir-format
+msgid "Starts when you confirm — not yours to decide."
+msgstr "Startet, sobald du bestätigst — das entscheidest nicht du."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions on tasks"
+msgstr "Bedingungen an Aufgaben"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "assignee"
+msgstr "zuständig"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Projects you are a member of or have a task in."
+msgstr "Projekte, in denen du Mitglied bist oder eine Aufgabe hast."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "You have no projects yet."
+msgstr "Du hast noch keine Projekte."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "The next step opens by itself"
+msgstr "Der nächste Schritt öffnet sich von selbst"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "This project is archived. Restore it to change its tasks."
+msgstr "Dieses Projekt ist archiviert. Stelle es wieder her, um seine Aufgaben zu ändern."
+
+#: lib/phoenix_kit_projects/schemas/assignment.ex
+#, elixir-autogen, elixir-format
+msgid "only an optional task that is still open can be marked as not needed"
+msgstr "nur eine noch offene optionale Aufgabe kann als nicht nötig markiert werden"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Mark “%{task}” as not needed?"
+msgstr "„%{task}“ als nicht nötig markieren?"
+
+#: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
+#, elixir-autogen, elixir-format
+msgctxt "task action"
+msgid "Not needed"
+msgstr "Nicht nötig"
+
+#: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
+#, elixir-autogen, elixir-format
+msgctxt "task status"
+msgid "Not needed"
+msgstr "Nicht nötig"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "marked it as not needed"
+msgstr "hat sie als nicht nötig markiert"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "marked as not needed:"
+msgstr "hat als nicht nötig markiert:"
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "May not be needed"
+msgstr "Vielleicht nicht nötig"
+
+#: lib/phoenix_kit_projects/notices.ex
+#, elixir-autogen, elixir-format
+msgid "“%{task}”: “%{condition}” is met"
+msgstr "„%{task}“: „%{condition}“ ist erfüllt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met"
+msgstr "Eine Bedingung ist erfüllt"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met:"
+msgstr "Eine Bedingung ist erfüllt:"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned to: %{names}"
+msgstr "Zugewiesen an: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Nobody is told — nobody but you can be notified."
+msgstr "Niemand wird informiert — außer dir kann niemand benachrichtigt werden."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Already done by %{name}, %{time}"
+msgstr "Bereits erledigt von %{name}, %{time}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Already done."
+msgstr "Bereits erledigt."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Done without questions, with Undo"
+msgstr "Erledigt ohne Rückfrage, mit Rückgängig"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} is marking this done."
+msgstr "%{name} markiert das gerade als erledigt."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "This task is being marked done."
+msgstr "Diese Aufgabe wird gerade als erledigt markiert."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done."
+msgstr "Erledigt."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done. Next: %{steps}"
+msgstr "Erledigt. Als Nächstes: %{steps}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "It is done already. Reopen it if that was a mistake."
+msgstr "Sie ist schon erledigt. Öffne sie wieder, falls das ein Versehen war."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done with a comment…"
+msgstr "Erledigt mit Kommentar…"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "My steps"
+msgstr "Meine Schritte"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting: %{count}"
+msgstr "Wartend: %{count}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "It is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "Sie ist erledigt, also können diese Aufgaben beginnen: Die Personen unten werden beim Bestätigen benachrichtigt, mit deinem Kommentar. Bei Abbrechen bleibt alles, wie es ist."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "What comes next waits for a person: open the project."
+msgstr "Was danach kommt, wartet auf eine Person: Öffne das Projekt."
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} working day"
+msgid_plural "%{count} working days"
+msgstr[0] "%{count} Arbeitstag"
+msgstr[1] "%{count} Arbeitstage"
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgctxt "fractional amount"
+msgid "%{value} working days"
+msgstr "%{value} Arbeitstage"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "All tasks of “%{block}” are done."
+msgstr "Alle Aufgaben von „%{block}“ sind erledigt."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Depends on: %{task}"
+msgstr "Abhängig von: %{task}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the dependency on “%{task}”"
+msgstr "Abhängigkeit von „%{task}“ entfernen"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Each task's row also has its next step as a button."
+msgstr "Jede Aufgabenzeile hat dann auch ihren nächsten Schritt als Schaltfläche."
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr "Es wurde noch nichts gespeichert: Sieh das Formular durch und speichere noch einmal."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Bedingung „%{condition}“ nach oben"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Bedingung „%{condition}“ nach unten"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Bedingung „%{condition}“ entfernen"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (ohne Aufgaben)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Die ersten Schritte der Kopie warten, bis der Block gestartet wird."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Die Schritte der Kopie warten, bis jemand sie freigibt."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Dateien, Fristen und eigene Termine werden nicht kopiert."

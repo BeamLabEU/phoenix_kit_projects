@@ -37,6 +37,7 @@ defmodule PhoenixKitProjects.Notices do
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKit.Utils.RecipientLocale
   alias PhoenixKitProjects.{Activity, AssigneeSet, Authz, L10n, Paths, Projects}
+  alias PhoenixKitProjects.Extensions.Registry
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
 
   @task_actions ~w(projects.assignment_created projects.assignment_updated
@@ -131,6 +132,15 @@ defmodule PhoenixKitProjects.Notices do
           })
       )
     end)
+  end
+
+  @doc "Whether a notice about a task of the project would reach the user: they may open it."
+  @spec reaches?(binary(), binary()) :: boolean()
+  def reaches?(user_uuid, project_uuid) do
+    case Projects.get_project(project_uuid) do
+      %Project{} = project -> may_view?(user_uuid, project)
+      _ -> false
+    end
   end
 
   # The words someone wrote with the act — the "Can be started" / Done
@@ -315,9 +325,15 @@ defmodule PhoenixKitProjects.Notices do
               # The names in the READER's language too: `in_locale/2` sets
               # the Gettext locales only, and the content language would
               # otherwise be the sender's (the dialect of their page).
-              "notification_text" => line(action, subject, actor, meta, lang),
+              "notification_text" => line(action, subject, actor, meta, lang, target),
               "notification_icon" => icon(action),
-              "notification_link" => link(action, subject, meta),
+              "notification_link" =>
+                host_link(
+                  subject,
+                  recipient,
+                  reachable_link(recipient, action, subject, meta),
+                  lang
+                ),
               # Item 20 (2026-11-20): the email's subject and Telegram's
               # first line, and the button's label. A label, never a
               # sentence built from pieces.
@@ -474,10 +490,19 @@ defmodule PhoenixKitProjects.Notices do
 
   @doc false
   # The one line, in the current Gettext locale, the names in `lang` (the
-  # current content language when nil). Public for the tests.
-  @spec line(String.t(), Assignment.t() | Project.t(), String.t(), map(), String.t() | nil) ::
+  # current content language when nil). `reader` (a user uuid) is who it is
+  # for: the whole project is named only to someone who may open it. Public
+  # for the tests.
+  @spec line(
+          String.t(),
+          Assignment.t() | Project.t(),
+          String.t(),
+          map(),
+          String.t() | nil,
+          binary() | nil
+        ) ::
           String.t()
-  def line(action, subject, actor, meta, lang \\ nil) do
+  def line(action, subject, actor, meta, lang \\ nil, reader \\ nil) do
     lang = lang || L10n.current_content_lang()
 
     ctx = %{
@@ -489,8 +514,22 @@ defmodule PhoenixKitProjects.Notices do
     }
 
     case subject do
-      %Assignment{} -> with_note(text(action, ctx), action, meta) <> " · " <> ctx.project
-      %Project{} -> text(action, ctx)
+      %Assignment{} ->
+        placed(with_note(text(action, ctx), action, meta), subject, ctx, lang, reader)
+
+      %Project{} ->
+        text(action, ctx)
+    end
+  end
+
+  # A task of a block is named under the whole project it is part of, to a
+  # reader who may open that project.
+  defp placed(line, %Assignment{project_uuid: uuid}, ctx, lang, reader) do
+    with [top | _] <- Projects.parent_chain(uuid),
+         true <- is_binary(reader) and may_view?(reader, top) do
+      "#{project_name(top, lang)} · #{ctx.project}: #{line}"
+    else
+      _ -> line <> " · " <> ctx.project
     end
   end
 
@@ -533,6 +572,36 @@ defmodule PhoenixKitProjects.Notices do
 
   defp text("projects.assignment_reopened", c),
     do: gettext("%{actor} reopened your task “%{task}”", actor: c.actor, task: c.task)
+
+  defp text("projects.assignment_ready", %{meta: %{"met" => met}} = c) when is_list(met) do
+    # Titled here, in the reader's locale, as the page titles them.
+    titles =
+      Enum.map_join(met, ", ", fn m ->
+        PhoenixKitProjects.Checks.shown_title(%{
+          title: m["title"],
+          mode: m["mode"],
+          check_key: m["check_key"],
+          params: m["params"]
+        })
+      end)
+
+    gettext("“%{task}”: “%{condition}” is met", task: c.task, condition: titles)
+  end
+
+  # Without `"after"`: what was done lies in a project the reader may not open.
+  defp text("projects.assignment_ready", %{meta: %{"resume" => true, "more" => n} = meta} = c)
+       when is_integer(n) and n > 0 and not is_map_key(meta, "after") do
+    ngettext(
+      "Go on with “%{task}” and 1 more task",
+      "Go on with “%{task}” and %{count} more tasks",
+      n,
+      task: c.task
+    )
+  end
+
+  defp text("projects.assignment_ready", %{meta: %{"resume" => true} = meta} = c)
+       when not is_map_key(meta, "after"),
+       do: gettext("Go on with “%{task}”", task: c.task)
 
   defp text("projects.assignment_ready", %{meta: %{"resume" => true, "more" => n}} = c)
        when is_integer(n) and n > 0 do
@@ -582,6 +651,25 @@ defmodule PhoenixKitProjects.Notices do
 
   defp text("projects.assignment_ready", c),
     do: gettext("“%{task}” can be started", task: c.task)
+
+  defp text("projects.assignment_on_hold", %{meta: %{"more" => n} = meta} = c)
+       when is_integer(n) and n > 0 and not is_map_key(meta, "after") do
+    ngettext(
+      "On hold: “%{task}” and 1 more task — %{actor} reopened work before them",
+      "On hold: “%{task}” and %{count} more tasks — %{actor} reopened work before them",
+      n,
+      task: c.task,
+      actor: c.actor
+    )
+  end
+
+  defp text("projects.assignment_on_hold", %{meta: meta} = c)
+       when not is_map_key(meta, "after") do
+    gettext("On hold: “%{task}” — %{actor} reopened work before it",
+      task: c.task,
+      actor: c.actor
+    )
+  end
 
   defp text("projects.assignment_on_hold", %{meta: %{"more" => n}} = c)
        when is_integer(n) and n > 0 do
@@ -803,6 +891,86 @@ defmodule PhoenixKitProjects.Notices do
   end
 
   defp link(action, subject, _meta), do: link(action, subject)
+
+  # The admin page is closed to someone without the `projects` permission:
+  # their notice leads to the project on My Projects.
+  defp reachable_link(recipient, action, subject, meta) do
+    link = link(action, subject, meta)
+
+    # By uuid: dialyzer reads a built scope's MapSet wrongly.
+    if recipient && not Authz.module_reacher?(recipient.uuid),
+      do: member_link(subject, link),
+      else: link
+  end
+
+  # The task named to the page, and the admin link's anchor. A removed task
+  # has neither.
+  defp member_link(subject, admin_link) do
+    page =
+      case {subject, admin_link =~ "task="} do
+        {%Assignment{project_uuid: project_uuid, uuid: uuid}, true} ->
+          Paths.member_project(project_uuid) <> "&task=" <> uuid
+
+        {%Assignment{project_uuid: project_uuid}, false} ->
+          Paths.member_project(project_uuid)
+
+        {%Project{uuid: uuid}, _} ->
+          Paths.member_project(uuid)
+      end
+
+    case String.split(admin_link, "#", parts: 2) do
+      [_, anchor] -> page <> "#" <> anchor
+      _ -> page
+    end
+  end
+
+  # The host's own page for this notice and its reader, else `fallback`
+  # (`notice_path/3`'s contract), asked in the reader's language.
+  @notice_path :phoenix_kit_project_notice_path
+
+  defp host_link(subject, recipient, fallback, lang) do
+    case Enum.filter(Registry.config_providers(), &function_exported?(&1, @notice_path, 3)) do
+      [] ->
+        fallback
+
+      providers ->
+        path =
+          RecipientLocale.in_locale(lang, fn -> first_path(providers, subject, recipient) end)
+
+        if local_path?(path), do: path, else: fallback
+    end
+  end
+
+  # The first answer that is not nil, a provider that fails passed over.
+  defp first_path(providers, subject, recipient) do
+    {root, assignment} = notice_subject(subject)
+
+    Enum.find_value(providers, fn provider ->
+      try do
+        apply(provider, @notice_path, [root, assignment, recipient])
+      catch
+        _, _ -> nil
+      end
+    end)
+  catch
+    _, _ -> nil
+  end
+
+  # The project at the top of the tree, and the task (nil for a project's).
+  defp notice_subject(%Assignment{} = a), do: {root_of(a.project_uuid), a}
+  defp notice_subject(%Project{} = p), do: {root_of(p.uuid) || p, nil}
+
+  defp root_of(project_uuid) do
+    case Projects.parent_chain(project_uuid) do
+      [root | _] -> root
+      [] -> Projects.get_project(project_uuid)
+    end
+  end
+
+  defp local_path?("/" <> rest),
+    do: not String.starts_with?(rest, "/") and not String.match?(rest, ~r/[\\\x00-\x1f]/)
+
+  defp local_path?(_), do: false
 
   defp without_fragment(url), do: url |> String.split("#", parts: 2) |> hd()
 

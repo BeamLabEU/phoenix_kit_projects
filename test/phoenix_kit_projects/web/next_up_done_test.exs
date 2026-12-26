@@ -82,6 +82,36 @@ defmodule PhoenixKitProjects.Web.NextUpDoneTest do
     assert status(ctx.task) == "todo"
   end
 
+  test "opens short: one note field, folded with the rest", ctx do
+    {:ok, view, _html} = show(ctx)
+
+    render_click(view, "complete", %{"uuid" => ctx.task.uuid})
+
+    more = "#next-up-more-#{ctx.task.uuid}"
+    refute has_element?(view, "[name=done_note_line]")
+    assert has_element?(view, more <> " [name=done_note]")
+    assert has_element?(view, more <> " summary", "Notify / add a comment")
+    assert has_element?(view, more <> " [data-next-up-tell]")
+    refute has_element?(view, more <> "[open]")
+    refute has_element?(view, "#next-up-available-#{ctx.task.uuid}")
+  end
+
+  test "what can start next is named above the fold", ctx do
+    {:ok, %{assignment: next}} =
+      Projects.create_task_with_assignment(
+        ctx.project.uuid,
+        %{"title" => "Lay the floor", "ad_hoc" => true},
+        %{"status" => "waiting"}
+      )
+
+    {:ok, _} = Projects.add_dependency(next.uuid, ctx.task.uuid)
+    {:ok, view, _html} = show(ctx)
+
+    render_click(view, "complete", %{"uuid" => ctx.task.uuid})
+
+    assert has_element?(view, "#next-up-available-#{ctx.task.uuid}", "Lay the floor")
+  end
+
   test "confirm completes, keeps the comment and tells the creator with it quoted", ctx do
     :ok = PhoenixKitProjects.DataCase.with_comments_module()
     {:ok, view, _html} = show(ctx)

@@ -31,6 +31,8 @@
  * PkpTabScroll: the one scroll area under a tab strip, back to its top
  * only when the open tab changes.
  *
+ * PkpTabStay: on a phone, a shorter tab does not move the strip.
+ *
  * PkpDrawerUrl / PkpUrlMirror: the task open in a drawer in the page's
  * address (`?task=`), and the project page's tab address keeping it.
  *
@@ -43,6 +45,9 @@
  *
  * PkpKeepStack: a popup host's open frames survive a dropped connection —
  * handed back to the server on reconnect, with what was typed in them.
+ *
+ * PkpCheckBoxes: the box in focus among a task's conditions shows what the
+ * server has after a dropped connection, not what was typed last.
  */
 (function () {
   "use strict";
@@ -1263,6 +1268,8 @@
     // While no arrows show, a top-level card reaches over the gutter they
     // use (its contents stay put); `apply` draws it back while they show.
     ".pkp-links-gutter .pkp-row-card{margin-left:-2rem;padding-left:2rem;transition:margin-left .15s ease,padding-left .15s ease}",
+    // A phone has no width for a gutter: it is there only while a chain is traced.
+    "@media (max-width:639.98px){.pkp-links-gutter .pkp-row-card{margin-left:0;padding-left:0}}",
     ".pkp-links-gutter.sortable-dragging .pkp-row-card,.pkp-links-gutter .sortable-ghost .pkp-row-card{transition:none}",
     "@media (prefers-reduced-motion:reduce){[data-pkp-card],.pkp-links-gutter .pkp-row-card{transition:none}}"
   ].join("\n");
@@ -1478,6 +1485,7 @@
       rules.push(scope + "[data-pkp-card]{opacity:.4}");
       // The cards give the gutter back to the arrows.
       rules.push(scope + ".pkp-row-card{margin-left:0;padding-left:0}");
+      rules.push("@media (max-width:639.98px){" + scope.trim() + "{padding-left:2rem}}");
       rules.push(card(src) + "{opacity:1;box-shadow:inset 0 0 0 1px color-mix(in oklab,currentColor 28%,transparent)}");
       Object.keys(b1).forEach(function (id) { mark(id, LK_BEFORE, true, labels.before, LK_BEFORE); });
       Object.keys(a1).forEach(function (id) { if (!b1[id]) mark(id, LK_AFTER, true, labels.after, LK_AFTER_TEXT); });
@@ -1661,8 +1669,9 @@
         setTimeout(function () { card.classList.remove(cls); }, 1200);
       });
       // A drop the page refused (or a dialog now asks about): the card goes
-      // back where it was picked up. The server's columns did not change,
-      // so no patch would ever move it back. The column it came from
+      // back where it was picked up, or into the column it stands in by now
+      // (`column`: somebody moved it meanwhile). The server's columns did not
+      // change, so no patch would ever move it back. The column it came from
       // remembers the move and answers; the others ignore it.
       this.handleEvent("pkp-board:revert", function (payload) {
         var last = self.lastMove;
@@ -1671,6 +1680,18 @@
         var from = last.from;
         var item = last.item;
         if (!from || !from.isConnected || !item) return;
+        if (payload.column && payload.column !== from.dataset.boardStatus) {
+          var page = from.parentElement && from.parentElement.parentElement;
+          var now = page && Array.prototype.find.call(
+            page.querySelectorAll("[data-board-status]"),
+            function (n) { return n.dataset.boardStatus === payload.column; }
+          );
+          if (now) {
+            // Where the page has put it there already, it has its place.
+            if (item.parentNode !== now) now.appendChild(item);
+            return;
+          }
+        }
         var siblings = Array.prototype.filter.call(
           from.querySelectorAll(".sortable-item"),
           function (n) { return n !== item && n.parentNode === from; }
@@ -1763,9 +1784,13 @@
   //     element itself, sized from where it starts to the window's bottom,
   //     so the page around it has nothing to scroll and the strip above it
   //     stays where it is. Too far down the page to be worth it (an embed
-  //     under a host's own content): left at its own height.
+  //     under a host's own content): left at its own height. On a phone
+  //     too: there the whole page scrolls (`PkpTabStay`).
   var FILL_MIN_PX = 320;
   var FILL_GAP_PX = 16;
+  var PHONE_PX = 640;
+
+  function onPhone() { return window.innerWidth < PHONE_PX; }
 
   var TabScroll = {
     mounted: function () {
@@ -1777,14 +1802,23 @@
         this.fill();
       }
     },
+    // A patch takes off the height set here, and measuring without it lays
+    // the area out with nothing to scroll: the place is kept across.
+    beforeUpdate: function () {
+      if (this.onResize) this.kept = this.el.scrollTop;
+    },
     updated: function () {
       var tab = this.el.dataset.active;
-      if (tab !== this.tab) {
+      var same = tab === this.tab;
+      if (!same) {
         this.tab = tab;
         var area = this.area();
         if (area) area.scrollTop = 0;
       }
-      if (this.onResize) this.fill();
+      if (this.onResize) {
+        this.fill();
+        if (same) this.el.scrollTop = this.kept || 0;
+      }
     },
     destroyed: function () {
       if (this.onResize) window.removeEventListener("resize", this.onResize);
@@ -1801,9 +1835,62 @@
       // A tab that is not open has no place to measure from (the project
       // page's other tabs carry this hook too): sized when it shows.
       if (this.el.offsetParent === null) return;
+      if (onPhone()) { this.el.style.height = ""; return; }
       var top = this.el.getBoundingClientRect().top + window.scrollY;
       var height = window.innerHeight - top - FILL_GAP_PX;
       this.el.style.height = height < FILL_MIN_PX ? "" : height + "px";
+    }
+  };
+
+  // PkpTabStay: on a phone the whole page scrolls, so a tab shorter than the
+  // one before it would let the browser pull the page down, and the strip
+  // would jump away from the finger that pressed it. The page's root keeps
+  // the height it needs for the strip to stay, until the next tab
+  // (`data-tab`, the open one).
+  var TabStay = {
+    mounted: function () {
+      this.tab = this.el.dataset.tab;
+      this.hold = 0;
+      var self = this;
+      // Turned to a wide screen, nothing patches the page to take it off.
+      this.onResize = function () {
+        if (onPhone() || !self.hold) return;
+        self.hold = 0;
+        self.el.style.minHeight = "";
+      };
+      window.addEventListener("resize", this.onResize);
+    },
+    destroyed: function () { window.removeEventListener("resize", this.onResize); },
+    beforeUpdate: function () { this.top = this.el.getBoundingClientRect().top; },
+    updated: function () {
+      var same = this.el.dataset.tab === this.tab;
+      this.tab = this.el.dataset.tab;
+      if (!onPhone() || (same && !this.hold)) { this.hold = 0; return; }
+
+      var now = this.el.getBoundingClientRect();
+      var moved = now.top - this.top;
+      if (!same) this.hold = moved > 0 ? now.height + moved : 0;
+      if (!this.hold) return;
+      this.el.style.minHeight = this.hold + "px";
+      if (moved > 0) window.scrollBy(0, moved);
+      this.reach();
+    },
+    // The document ended above the window's bottom, or something below the
+    // root shrank: the page could not scroll that far. Given a window more it
+    // can; what it did not need of that is taken off again. Inside a frame that
+    // scrolls by itself the window moves nothing, and nothing is added.
+    reach: function () {
+      var left = this.el.getBoundingClientRect().top - this.top;
+      if (left < 1) return;
+      this.el.style.minHeight = this.hold + left + window.innerHeight + "px";
+      window.scrollBy(0, left);
+      if (this.el.getBoundingClientRect().top - this.top >= left) {
+        this.el.style.minHeight = this.hold + "px";
+        return;
+      }
+      var over = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+      this.hold = Math.ceil(this.hold + left + window.innerHeight - over);
+      this.el.style.minHeight = this.hold + "px";
     }
   };
 
@@ -1996,10 +2083,69 @@
   if (!window.__pkpSubmenu) {
     window.__pkpSubmenu = true;
     // The row menu is a popover, which the browser clips (`overflow:auto`):
-    // a menu holding a side list lets it out.
+    // a menu holding a side list lets it out. On a phone there is no room
+    // beside it: the list is drawn in the menu, which scrolls when it is
+    // higher than the screen.
     var subStyle = adoptStyle(document.createElement("style"));
-    subStyle.textContent = "[data-row-menu-content]:has([data-pkp-submenu]){overflow:visible}";
+    subStyle.textContent = "[data-row-menu-content]:has([data-pkp-submenu]){overflow:visible}" +
+      "@media (width < 40rem){[data-row-menu-content]:has([data-pkp-submenu])" +
+      "{overflow:hidden auto;overscroll-behavior:contain;max-height:calc(100dvh - 1rem)}}";
     document.head.appendChild(subStyle);
+    // Core places the menu as it opens. Grown by the list, it is moved up as
+    // far as it must to stay on the screen, then scrolled to the list.
+    var fitSubmenu = function (item, menu) {
+      if (!window.matchMedia("(width < 40rem)").matches) return;
+      var room = window.innerHeight - 8;
+      var box = menu.getBoundingClientRect();
+      if (box.bottom > room) {
+        menu.style.top = parseFloat(menu.style.top) + Math.max(8, room - box.height) - box.top + "px";
+        box = menu.getBoundingClientRect();
+      }
+      var part = item.getBoundingClientRect();
+      if (part.bottom > box.bottom) menu.scrollTop += Math.min(part.bottom - box.bottom, part.top - box.top);
+    };
+    // An update of the row while its menu is open puts fresh items into the
+    // menu (core's RowMenu), the list shut among them, and the focus falls to
+    // the page: the open one is opened again, the focus back on its item.
+    var subWatch = null, subWatched = null, subFocus = null;
+    // Whether a press went into the open list (its focus alone opens it too).
+    var subEntered = false;
+    var openSubmenu = function (item, open) {
+      if (open && item.hasAttribute("data-open") && subWatched === item) return;
+      if (subWatch && (open || subWatched === item)) {
+        subWatch.disconnect();
+        subWatch = subWatched = null;
+      }
+      if (!open) subEntered = false;
+      item.toggleAttribute("data-open", open);
+      item.querySelector("[data-pkp-submenu-toggle]").setAttribute("aria-expanded", open ? "true" : "false");
+      var menu = open && item.closest("[data-row-menu-content]");
+      if (!menu) return;
+      var at = Array.prototype.indexOf.call(menu.querySelectorAll("[data-pkp-submenu]"), item);
+      subWatch = new MutationObserver(function () {
+        if (menu.contains(item)) return;
+        var fresh = menu.querySelectorAll("[data-pkp-submenu]")[at];
+        if (!fresh) return;
+        openSubmenu(fresh, true);
+        var last = document.activeElement === document.body && subFocus && document.getElementById(subFocus);
+        if (last) last.focus({ preventScroll: true });
+      });
+      subWatch.observe(menu, { childList: true });
+      subWatched = item;
+      fitSubmenu(item, menu);
+    };
+    // The keyboard's focus opens it, and it stays open while the focus is in
+    // it. By CSS alone (`:focus-visible`) it closed between two items, as the
+    // focus left the one, and the other could not take it: the arrow keys
+    // fell out of the menu.
+    document.addEventListener("focusin", function (e) {
+      var item = e.target.closest && e.target.closest("[data-pkp-submenu]");
+      Array.prototype.forEach.call(document.querySelectorAll("[data-pkp-submenu][data-open]"), function (other) {
+        if (other !== item) openSubmenu(other, false);
+      });
+      subFocus = item ? e.target.id : null;
+      if (item && e.target.matches(":focus-visible")) openSubmenu(item, true);
+    });
     document.addEventListener("click", function (e) {
       var toggle = e.target && e.target.closest && e.target.closest("[data-pkp-submenu-toggle]");
       if (!toggle) return;
@@ -2007,10 +2153,12 @@
       e.preventDefault();
       var item = toggle.closest("[data-pkp-submenu]");
       if (!item) return;
-      var open = !item.hasAttribute("data-open");
-      item.toggleAttribute("data-open", open);
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      // From the keyboard or a screen reader (no `detail`) the first press goes
+      // into the list, open already by the focus; the next one closes it.
+      var open = !item.hasAttribute("data-open") || (e.detail === 0 && !subEntered);
+      openSubmenu(item, open);
       if (open) {
+        subEntered = true;
         var first = item.querySelector("[data-pkp-submenu-list] [role='menuitem']");
         if (first) first.focus({ preventScroll: true });
       }
@@ -2101,7 +2249,7 @@
    * places the panel under its trigger, above it when there is no room
    * below, inside the viewport, and keeps it there while the page scrolls.
    * A menu item, or anything marked `data-pop-close`, closes it once
-   * clicked (a form marked so: once submitted). Browsers without the
+   * clicked and not off (a form marked so: once submitted). Browsers without the
    * Popover API get a plain toggle.
    */
   var Pop = {
@@ -2139,7 +2287,8 @@
 
       panel.addEventListener("click", function (e) {
         var hit = e.target.closest("[role='menuitem'], [data-pop-close]");
-        if (hit && hit.tagName !== "FORM" && !hit.disabled) setTimeout(function () { self.close(); }, 0);
+        var off = hit && (hit.disabled || hit.getAttribute("aria-disabled") === "true");
+        if (hit && hit.tagName !== "FORM" && !off) setTimeout(function () { self.close(); }, 0);
       });
       panel.addEventListener("submit", function (e) {
         if (e.target.closest("[data-pop-close]")) setTimeout(function () { self.close(); }, 0);
@@ -2395,20 +2544,37 @@
   // attribute it did not render.
   var serverValues = typeof WeakMap === "function" ? new WeakMap() : null;
 
-  function noteServer(sync) {
-    if (serverValues && sync && !serverValues.has(sync)) {
-      serverValues.set(sync, sync.getAttribute("value") || "");
-    }
+  // An editor's latest sync input. In a form that renders none (the comment
+  // box) Leaf adds its own, and the server's next answer takes it out: its
+  // value is still what was typed, and one added after it starts with typed
+  // text, so it takes over what the first one had from the server.
+  var fields = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  // `parent`: what it was added to, for one already taken out again.
+  // `handedOn`: LiveView has given the input to another editor, id and value
+  // (a language tab opened): what it had from the server is that one's now.
+  function noteServer(sync, parent, handedOn) {
+    if (!serverValues || !sync || (serverValues.has(sync) && !handedOn)) return;
+    var form = sync.closest && (sync.closest("form") || (parent && parent.closest && parent.closest("form")));
+    var ed = form && form.querySelector('[data-editor-id="' + sync.dataset.leafSyncInput + '"]');
+    var before = !handedOn && ed && fields.get(ed);
+    serverValues.set(sync, before ? serverOf(before) : sync.getAttribute("value") || "");
+    if (ed) fields.set(ed, sync);
+  }
+
+  function syncOf(dialog, id) {
+    var ed = dialog.querySelector('[data-editor-id="' + id + '"]');
+    return dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + id + '"]') || (ed && fields && fields.get(ed)) || null;
   }
 
   function serverOf(sync) {
     return serverValues && serverValues.has(sync) ? serverValues.get(sync) : sync.getAttribute("value") || "";
   }
 
-  function noteSyncInputs(root) {
+  function noteSyncInputs(root, parent) {
     if (!root || root.nodeType !== 1) return;
-    if (root.matches && root.matches("input[data-leaf-sync-input]")) noteServer(root);
-    if (root.querySelectorAll) Array.prototype.forEach.call(root.querySelectorAll("input[data-leaf-sync-input]"), noteServer);
+    if (root.matches && root.matches("input[data-leaf-sync-input]")) noteServer(root, parent);
+    if (root.querySelectorAll) Array.prototype.forEach.call(root.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { noteServer(sync, parent); });
   }
 
   var watchingSync = false;
@@ -2418,29 +2584,220 @@
     noteSyncInputs(document.body);
     new MutationObserver(function (records) {
       records.forEach(function (r) {
-        Array.prototype.forEach.call(r.addedNodes || [], noteSyncInputs);
+        if (r.attributeName === "data-leaf-sync-input") noteServer(r.target, null, true);
+        if (r.attributeName === "data-pkp-entry") forget(r.target);
+        Array.prototype.forEach.call(r.addedNodes || [], function (node) { noteSyncInputs(node, r.target); });
       });
-    }).observe(document.body, { childList: true, subtree: true });
+    }).observe(document.body, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ["data-leaf-sync-input", "data-pkp-entry"]
+    });
+  }
+
+  // The fields the person has changed, by their form: only these may go back
+  // over a newer record, and a form without one keeps nothing. The events this
+  // script sends itself (`applyKept`) are not theirs.
+  var touched = typeof WeakMap === "function" ? new WeakMap() : null;
+  var replaying = false;
+
+  // The language tab an element stands on (`FormParts.words_block/1`), and the
+  // one open in a window. Only the open tab's fields are in the form.
+  function langOf(el) {
+    var words = el && typeof el.closest === "function" ? el.closest("[data-pkp-lang]") : null;
+    return words ? words.getAttribute("data-pkp-lang") : null;
+  }
+
+  function shownLang(dialog) {
+    var words = dialog.querySelector("[data-pkp-lang]");
+    return (words && typeof words.getAttribute === "function" && words.getAttribute("data-pkp-lang")) || null;
+  }
+
+  // A condition's mode, check, number and text stand in the main form's window
+  // but belong to small forms of their own (`CheckList.checks_forms/1`), each
+  // with a `data-pkp-part`. What the person changed there is kept with the
+  // main form, under the same rules.
+  function partOf(form) {
+    return (form && typeof form.getAttribute === "function" && form.getAttribute("data-pkp-part")) || null;
+  }
+
+  function mainOf(form) {
+    var dialog = partOf(form) && form.closest("dialog[data-frame-ref]");
+    return (dialog && dialog.querySelector(TYPED_FORM)) || form;
+  }
+
+  function touchKey(name, part) {
+    return part ? part + " " + name : name;
+  }
+
+  // With its value: a tab that is left takes its fields out of the form.
+  function touch(form, name, lang, value, part) {
+    if (!touched.has(form)) touched.set(form, Object.create(null));
+    touched.get(form)[touchKey(name, part)] = { name: name, lang: lang || null, value: value, part: part || null };
+  }
+
+  // The changed boxes of the small forms, in the order they depend on each
+  // other: the mode draws the check, the check its numbers.
+  var PARTS = ["mode", "pick", "param", "titles"];
+
+  function keptParts(form, own) {
+    return Object.keys(own).map(function (key) { return own[key]; }).filter(function (field) {
+      return field.part && placesOf(form, field).length > 0;
+    }).map(function (field) {
+      var el = placesOf(form, field)[0];
+      return {
+        name: field.name, own: true, part: field.part, lang: null, value: el.value, checked: null,
+        // Known by its place in the list only (a library task's condition).
+        loose: !!el.closest("[data-pkp-loose]")
+      };
+    }).sort(function (a, b) {
+      return PARTS.indexOf(a.part.split(":")[0]) - PARTS.indexOf(b.part.split(":")[0]);
+    });
+  }
+
+  // A new record's assignees, and the tab its task comes from, are pressed and
+  // not typed: hidden fields the server draws. Only these two are carried, and
+  // never to a saved record, where another person's choice may be newer.
+  var PICKED = ["[assignees][]", "task_mode"];
+
+  function picksOf(form, name) {
+    var els = form.querySelectorAll('input[type="hidden"][name$="' + name + '"]');
+    // A new record starts with nobody and with "new": nobody's choice.
+    return Array.prototype.filter.call(els, function (el) { return el.value && el.value !== "new"; }).map(function (el) { return el.value; });
+  }
+
+  function keepPicked(form) {
+    if (!form || versionOf(form)) return [];
+    return PICKED.map(function (name) {
+      return { name: name, own: true, lang: null, checked: null, picked: picksOf(form, name) };
+    }).filter(function (field) { return field.picked.length > 0; });
+  }
+
+  // Sends one the way the form itself posts it. True while the server has not
+  // drawn it yet: Save waits for that (`later`).
+  function putPicked(form, field, later) {
+    var shown = picksOf(form, field.name);
+    if (field.picked.every(function (value) { return shown.indexOf(value) >= 0; })) return false;
+    var place = form.querySelector('input[type="hidden"][name$="' + field.name + '"]');
+    if (!place || later.sent[field.name]) return true;
+    later.sent[field.name] = true;
+    var ours = field.picked.map(function (value) { return form.appendChild(Object.assign(place.cloneNode(), { value: value })); });
+    announce(ours[0]);
+    ours.forEach(function (el) { el.remove(); });
+    return true;
+  }
+
+  // What is still going back into a form (`applyKept`).
+  var waiting = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  function noteTouch(e) {
+    var el = e.target;
+    if (replaying || !el || ownChange(el)) return;
+    var part = partOf(el.form);
+    var form = mainOf(el.form || (typeof el.closest === "function" && el.closest("form")));
+    if (!form) return;
+    var later = waiting.get(form);
+    // Only the server's answer about what was picked is out: typing on is fine.
+    var answers = later && later.rich.length === 0 && later.saved.length > 0 && later.saved.every(function (field) { return later.sent[field.name]; });
+    // Another choice than the kept one: the note offers that one again, with
+    // the fields it draws.
+    if (later && !answers) later.stop(el.tagName === "SELECT" ? touchKey(el.name, part) : null);
+    if (el.form && el.name) touch(form, el.name, langOf(el), el.value, part);
+  }
+
+  // No "already loaded" guard: the hooks of a second copy of this file replace
+  // the first one's, and `touched` and `waiting` are what those hooks read. A
+  // copy that did not listen would forget what was typed; the first copy's own
+  // record is read by nobody then.
+  if (touched) {
+    document.addEventListener("input", noteTouch, true);
+    document.addEventListener("change", noteTouch, true);
+    document.addEventListener("click", function (e) {
+      var tab = e.target && typeof e.target.closest === "function" && e.target.closest('[phx-click*="switch_language"]');
+      var dialog = tab && e.target.closest("dialog[data-frame-ref]");
+      if (dialog) leaveTab(dialog);
+    }, true);
+    // Save pressed while values still go back waits for them (`applyKept`):
+    // a condition on its way was stored with its check's default number. Not
+    // in a form without the note (a comment's): a press that is not sent in
+    // the end has to be told.
+    document.addEventListener("submit", function (e) {
+      var later = waiting.get(e.target);
+      if (!later || !e.target.querySelector("[data-pkp-kept-note]")) return notSaved(e.target, false);
+      e.preventDefault();
+      e.stopPropagation();
+      later.save = { by: e.submitter };
+    }, true);
+  }
+
+  // A page of its own has no `PkpKeepStack`: what was typed last in a
+  // condition is not brought back, but LiveView leaves the box in focus as it
+  // was typed. It shows what the server has, which is what Save stores.
+  var CheckBoxes = {
+    mounted: function () { this.show(); },
+    reconnected: function () { this.show(); },
+    show: function () {
+      var el = document.activeElement;
+      if (!el || !this.el.contains(el) || !partOf(el.form)) return;
+      // LiveView does not touch a focused select's own attributes.
+      var value = (el.tagName === "SELECT" ? el.form : el).getAttribute("data-pkp-value");
+      if (value !== null) el.value = value;
+    }
+  };
+
+  // The rich editors of the language tabs that were left, per form: a tab that
+  // is left takes its editor out of the page.
+  var leftRich = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  // "Add & next" keeps the form for the next task (`data-pkp-entry`): what
+  // was typed belongs to the one just added, and its editors keep their ids
+  // with the next one's text.
+  function forget(form) {
+    var later = waiting && waiting.get(form);
+    if (later) later.end();
+    if (touched) touched.delete(form);
+    if (leftRich) leftRich.delete(form);
+    notSaved(form, false);
+    var note = form.querySelector("[data-pkp-kept-note]");
+    if (note) note.hidden = true;
+    Array.prototype.forEach.call(form.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { noteServer(sync, null, true); });
+  }
+
+  function leaveTab(dialog) {
+    var form = dialog.querySelector(TYPED_FORM);
+    if (form && leftRich) leftRich.set(form, richOf(dialog, form));
+  }
+
+  // What the person changed in the editors on the page and on the tabs left.
+  // One that is back on the page is held against what the server had rendered
+  // at first, not against its own text drawn again.
+  function richOf(dialog, form) {
+    var left = (form && leftRich && leftRich.get(form)) || [];
+    var here = keepRich(dialog, left);
+    return here.concat(left.filter(function (e) {
+      return !here.some(function (h) { return h.id === e.id; }) && !dialog.querySelector('[data-editor-id="' + e.id + '"]');
+    }));
   }
 
   // The rich (Leaf) editors of one frame: each editor's text as the person
   // left it (its live sync input; Leaf's markdown textarea as a fallback)
   // and what the server had rendered for it, so a newer server value is
   // never overwritten.
-  function keepRich(dialog) {
+  function keepRich(dialog, left) {
     return Array.prototype.slice
       .call(dialog.querySelectorAll("[data-editor-id]"))
       .map(function (ed) {
         var id = ed.dataset.editorId;
         var md = document.getElementById(id + "-markdown-textarea");
-        var sync = dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + id + '"]');
+        var sync = syncOf(dialog, id);
         var visual = ed.querySelector("[data-editor-visual]");
         var markdown = sync ? sync.value : md ? md.value : null;
+        var before = (left || []).filter(function (e) { return e.id === id; })[0];
         return {
           id: id,
+          name: (sync && sync.name) || null,
+          lang: langOf(ed),
           markdown: markdown,
           html: visual ? visual.innerHTML : null,
-          server: sync ? serverOf(sync) : null
+          server: before ? before.server : sync ? serverOf(sync) : null
         };
       })
       .filter(function (e) {
@@ -2449,38 +2806,94 @@
       });
   }
 
+  // "Add & next" and a library task picked give a new record's description an
+  // editor of its own, and a window that is back counts from the start again:
+  // the same field of its form, by another id.
+  function findAgain(dialog, e) {
+    if (!e.name || dialog.querySelector('[data-editor-id="' + e.id + '"]') || versionOf(dialog.querySelector(TYPED_FORM))) return;
+    var same = Array.prototype.filter.call(dialog.querySelectorAll("input[data-leaf-sync-input]"), function (sync) { return sync.name === e.name; });
+    if (same.length === 1) e.id = same[0].dataset.leafSyncInput;
+  }
+
   // Every kept editor of the frame is back (its sync input rendered).
   function richReady(dialog, kept) {
     return kept.every(function (e) {
-      return !!dialog.querySelector('[data-editor-id="' + e.id + '"]') &&
-        !!dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + e.id + '"]');
+      findAgain(dialog, e);
+      return !!dialog.querySelector('[data-editor-id="' + e.id + '"]') && !!syncOf(dialog, e.id);
     });
   }
 
   // Puts the kept text back through Leaf's own command (its hook listens
   // for `phx:leaf-command:<id>` on window), only while the server's value is
-  // still the one the page had. Answers the last sync input it filled, or
-  // null when it restored nothing.
+  // still the one the page had (or the kept text itself, recovered by
+  // LiveView) and nothing has been typed since. Answers the last sync input
+  // it filled, or null when it restored nothing.
   function restoreRich(dialog, kept, force) {
     var last = null;
     kept.forEach(function (e) {
-      var sync = dialog.querySelector('input[type="hidden"][data-leaf-sync-input="' + e.id + '"]');
-      if (!sync || (!force && serverOf(sync) !== e.server)) return;
+      var sync = syncOf(dialog, e.id);
+      if (!sync) return;
+      var now = serverOf(sync);
+      if (!force && (sync.value !== now || (now !== e.server && now !== e.markdown))) return;
       window.dispatchEvent(new CustomEvent("phx:leaf-command:" + e.id, {
         detail: { action: "set_content", content: e.markdown, html: e.html || "" }
       }));
       // Leaf fills the input itself; set it too, so the form's input event
       // carries the text even if the editor is in another mode.
+      sync = syncOf(dialog, e.id);
       sync.value = e.markdown;
       last = sync;
     });
     return last;
   }
 
+  // The popup host is a nested LiveView, and LiveView destroys those when the
+  // connection drops: the hook gets `destroyed`, never `disconnected`, and
+  // after the rejoin a new one is mounted on a new element. What was open goes
+  // from the one to the other here, under the page's own element, which a
+  // rejoin keeps and a navigation replaces.
+  var KEPT_MS = 60000;
+  var keptByPage = typeof WeakMap === "function" ? new WeakMap() : null;
+
+  // The outermost LiveView an element is in.
+  function pageOf(el) {
+    var page = null;
+    var view = el.closest("[data-phx-session]");
+    while (view) {
+      page = view;
+      view = view.parentElement && view.parentElement.closest("[data-phx-session]");
+    }
+    return page;
+  }
+
+  function leaveKept(el, kept) {
+    // Out of the document: the page took the host away itself.
+    var page = keptByPage && kept && el.isConnected ? pageOf(el) : null;
+    if (!page) return;
+    var hosts = keptByPage.get(page) || {};
+    hosts[el.id] = { kept: kept, at: Date.now(), href: window.location.href };
+    keptByPage.set(page, hosts);
+  }
+
+  function takeKept(el) {
+    var page = keptByPage && pageOf(el);
+    var hosts = page && keptByPage.get(page);
+    var left = hosts && hosts[el.id];
+    if (!left) return null;
+    delete hosts[el.id];
+    return left.href === window.location.href && Date.now() - left.at <= KEPT_MS ? left.kept : null;
+  }
+
+  // A window's form that holds what was typed. One that writes at once is left
+  // out: a project's page starts with its status picker, and an old status
+  // must not go back over a newer one.
+  var TYPED_FORM = 'form[phx-change]:not([phx-auto-recover="ignore"])';
+
   var KeepStack = {
     mounted: function () {
       watchSyncInputs();
       this.read();
+      this.giveBack(takeKept(this.el));
     },
     updated: function () {
       this.read();
@@ -2488,6 +2901,15 @@
     destroyed: function () {
       this.gone = true;
       if (this.timer) clearTimeout(this.timer);
+      this.disconnected();
+      leaveKept(this.el, this.kept);
+      // LiveView recovers a form of the same id by itself on the rejoin,
+      // whatever its record has become, without a new record's description,
+      // and into every window opened later; these go back by `replayFrame`.
+      this.dialogs().forEach(function (dialog) {
+        var form = dialog.querySelector(TYPED_FORM);
+        if (form) form.setAttribute("phx-auto-recover", "ignore");
+      });
     },
     read: function () {
       try {
@@ -2495,6 +2917,7 @@
       } catch (_e) {
         this.frames = [];
       }
+      if (!this.first && this.frames.length > 0) this.first = JSON.stringify(this.frames);
     },
     dialogs: function () {
       var host = this.el.closest("[data-phx-session]");
@@ -2503,7 +2926,19 @@
         return dialog.closest("[data-phx-session]") === host;
       });
     },
+    shows: function (kept) {
+      return JSON.stringify(this.frames) === JSON.stringify(kept.frames);
+    },
     disconnected: function () {
+      // Dropped again while a copy was going back. Until the host has
+      // answered, the page shows nothing, or the one task it reopened from the
+      // address: untouched, the copy goes on. After that the page counts, and
+      // the copy only for a window that is there but not filled in yet.
+      var giving = this.giving;
+      if (giving && !this.answered && this.frames.length < 2 && JSON.stringify(this.frames) === (this.first || "[]")) {
+        this.kept = giving;
+        return;
+      }
       if (!this.frames || this.frames.length === 0) {
         this.kept = null;
         return;
@@ -2511,14 +2946,34 @@
       var dialogs = this.dialogs();
       this.kept = {
         frames: this.frames,
-        rich: dialogs.map(keepRich),
+        rich: dialogs.map(function (dialog) {
+          var form = dialog.querySelector(TYPED_FORM);
+          var later = form && waiting && waiting.get(form);
+          return later ? richOf(dialog, form).concat(later.rich) : richOf(dialog, form);
+        }),
+        // The language tab open in each, to be open again.
+        langs: dialogs.map(function (dialog) {
+          var form = dialog.querySelector(TYPED_FORM);
+          var later = form && waiting && waiting.get(form);
+          return (later && later.lang) || shownLang(dialog);
+        }),
         // The record's version as the form had it (`data-pkp-version`).
         versions: dialogs.map(function (dialog) {
-          return versionOf(dialog.querySelector("form[phx-change]"));
+          return versionOf(dialog.querySelector(TYPED_FORM));
         }),
         values: dialogs.map(function (dialog) {
-          var form = dialog.querySelector("form[phx-change]");
-          if (!form) return [];
+          var form = dialog.querySelector(TYPED_FORM);
+          var later = form && waiting && waiting.get(form);
+          var own = (form && touched && touched.get(form)) || (later && {});
+          var picked = keepPicked(form);
+          if (!own) return picked;
+          var still = later ? later.saved.filter(function (field) { return !picked.some(function (p) { return p.name === field.name; }); }) : [];
+          var lang = shownLang(dialog);
+          var tabs = Object.keys(own).map(function (key) { return own[key]; }).filter(function (field) {
+            return field.lang && field.lang !== lang;
+          }).map(function (field) {
+            return { name: field.name, own: true, lang: field.lang, value: field.value, checked: null };
+          });
           return Array.prototype.slice
             .call(form.elements)
             .filter(function (el) {
@@ -2530,18 +2985,38 @@
             .map(function (el) {
               return {
                 name: el.name,
+                own: !!own[el.name],
+                lang: langOf(el),
                 value: el.value,
                 checked: el.type === "checkbox" || el.type === "radio" ? el.checked : null
               };
-            });
+            }).concat(tabs, keptParts(form, own), still, picked);
         })
       };
+      if (giving && this.shows(giving)) {
+        for (var i = 0; i < dialogs.length; i++) {
+          if (this.given[i]) continue;
+          this.kept.rich[i] = giving.rich[i];
+          this.kept.versions[i] = giving.versions[i];
+          this.kept.langs[i] = giving.langs[i];
+          this.kept.values[i] = giving.values[i];
+        }
+      }
     },
     reconnected: function () {
       var kept = this.kept;
       this.kept = null;
+      this.giveBack(kept);
+    },
+    giveBack: function (kept) {
       if (!kept) return;
       var self = this;
+      if (this.timer) clearTimeout(this.timer);
+      this.giving = kept;
+      this.given = [];
+      this.answered = false;
+      this.first = null;
+      this.read();
       // The rejoin's own render first: the host may have reopened a task
       // from the address, and then nothing is handed back.
       // The address's task (one view frame) may be back already: the host
@@ -2550,9 +3025,15 @@
       this.timer = setTimeout(function () {
         if (self.gone) return;
         self.read();
-        if (self.frames.length > 1) return;
-        if (JSON.stringify(self.frames) === JSON.stringify(kept.frames)) return;
-        self.pushEvent("pkp_restore_stack", { frames: kept.frames });
+        if (self.frames.length > 1 || self.shows(kept)) {
+          self.giving = null;
+          return;
+        }
+        var typed = kept.rich.concat(kept.values).some(function (list) { return list.length > 0; });
+        // Called with the host's answer already on the page.
+        self.pushEvent("pkp_restore_stack", { frames: kept.frames, typed: typed }, function () {
+          if (self.giving === kept) self.answered = true;
+        });
         self.replay(kept, 0);
       }, 50);
     },
@@ -2563,33 +3044,48 @@
     // frames that were kept (a different stack is not ours to fill). A frame
     // whose editor never comes back no longer holds the others up (kimi): at
     // the deadline its plain values still go in.
-    replay: function (kept, tries, done) {
+    replay: function (kept, tries) {
       var self = this;
       if (this.gone) return;
       var values = kept.values;
       var rich = kept.rich || [];
-      done = done || [];
+      var done = this.given || (this.given = []);
       var dialogs = this.dialogs();
       var last = tries >= 50;
-      if (JSON.stringify(this.frames) !== JSON.stringify(kept.frames) || dialogs.length !== values.length) {
-        if (!last) self.timer = setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
+      if (last) this.giving = null;
+      if (!this.shows(kept) || dialogs.length !== values.length) {
+        if (!last) self.timer = setTimeout(function () { self.replay(kept, tries + 1); }, 200);
         return;
       }
       var pending = false;
       for (var i = 0; i < values.length; i++) {
         if (done[i]) continue;
         var d = dialogs[i];
-        var formReady = d && (!values[i] || values[i].length === 0 || d.querySelector(".phx-connected form[phx-change]"));
-        var richOk = d && richReady(d, rich[i] || []);
+        // The window can be there before its form, and only the form says
+        // which language is open: an editor of a language waits for it too.
+        var needsForm = (values[i] || []).length > 0 || (rich[i] || []).some(function (e) { return e.lang; });
+        var formReady = d && (!needsForm || d.querySelector(".phx-connected " + TYPED_FORM));
+        // The editors of the open language; the others' come with their tab.
+        var lang = d && shownLang(d);
+        var here = (rich[i] || []).filter(function (e) { return !e.lang || e.lang === lang; });
+        var richOk = d && richReady(d, here);
         if (formReady && (richOk || last)) {
-          replayFrame(d, values[i] || [], richOk ? rich[i] || [] : [], (kept.versions || [])[i]);
+          // At the deadline an editor may still be missing: `applyKept` ends
+          // with the note for it.
+          replayFrame(this, d, values[i] || [], rich[i] || [], (kept.versions || [])[i], (kept.langs || [])[i]);
           done[i] = true;
         } else {
+          if (last && d) {
+            var form = d.querySelector(TYPED_FORM);
+            offerKept(this, d, form, values[i] || [], rich[i] || [], (kept.langs || [])[i], isNewer(form, (kept.versions || [])[i]));
+          }
           pending = true;
         }
       }
       if (pending && !last) {
-        self.timer = setTimeout(function () { self.replay(kept, tries + 1, done); }, 200);
+        self.timer = setTimeout(function () { self.replay(kept, tries + 1); }, 200);
+      } else {
+        this.giving = null;
       }
     }
   };
@@ -2600,14 +3096,13 @@
   // on its own: the form says so and offers the edits back (the panel,
   // 2026-11-26: codex, zai, grok — a reconnect must never write a stale
   // draft over a newer save by itself; a per-field guard could not tell).
-  function replayFrame(dialog, saved, kept, version) {
-    var form = dialog.querySelector("form[phx-change]");
-    var now = versionOf(form);
-    if (version && now && version !== now) {
-      offerKept(dialog, form, saved, kept);
+  function replayFrame(hook, dialog, saved, kept, version, lang) {
+    var form = dialog.querySelector(TYPED_FORM);
+    if (isNewer(form, version)) {
+      offerKept(hook, dialog, form, saved, kept, lang, true);
       return;
     }
-    applyKept(dialog, saved, kept, false);
+    applyKept(hook, dialog, saved, kept, false, lang);
   }
 
   function ownChange(el) {
@@ -2618,45 +3113,172 @@
     return form && typeof form.getAttribute === "function" ? form.getAttribute("data-pkp-version") : null;
   }
 
+  function isNewer(form, version) {
+    var now = versionOf(form);
+    return !!version && !!now && version !== now;
+  }
+
+  function placesOf(form, field) {
+    if (field.part) {
+      var dialog = form.closest("dialog[data-frame-ref]");
+      var small = dialog && dialog.querySelectorAll('form[data-pkp-part="' + field.part.replace(/"/g, '\\"') + '"]')[0];
+      return small ? Array.prototype.filter.call(small.elements, function (el) { return el.name === field.name; }) : [];
+    }
+    var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
+    return Array.prototype.filter.call(els, function (el) {
+      return el.type !== "hidden" && !ownChange(el);
+    });
+  }
+
   function keptDiffers(form, saved, kept) {
     if (kept.length > 0) return true;
     return saved.some(function (field) {
-      var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
-      return Array.prototype.some.call(els, function (el) {
-        if (el.type === "hidden") return false;
+      var els = placesOf(form, field);
+      if (els.length === 0) return field.own === true;
+      return els.some(function (el) {
         if (field.checked !== null) return el.value === field.value && el.checked !== field.checked;
         return el.value !== field.value;
       });
     });
   }
 
-  function offerKept(dialog, form, saved, kept) {
+  // `newer`: somebody has saved the record meanwhile. A field known by its
+  // place in a list may be another one there by now: no button for it.
+  function offerKept(hook, dialog, form, saved, kept, lang, newer) {
+    saved = saved.filter(function (field) { return field.own !== false; });
     if (!form || !keptDiffers(form, saved, kept)) return;
     var note = dialog.querySelector("[data-pkp-kept-note]");
     if (!note) return;
+    var words = note.querySelector("[data-pkp-kept-words]");
     note.hidden = false;
+    if (words) words.hidden = false;
     var button = note.querySelector("[data-pkp-apply-kept]");
+    var sure = saved.filter(function (field) { return !newer || !field.loose; });
     if (button) {
+      button.hidden = sure.length === 0 && kept.length === 0;
       button.onclick = function () {
-        note.hidden = true;
-        applyKept(dialog, saved, kept, true);
+        var all = sure.length === saved.length;
+        var line = note.querySelector("[data-pkp-not-saved]");
+        if (words) words.hidden = all;
+        note.hidden = all && !(line && !line.hidden);
+        button.hidden = true;
+        applyKept(hook, dialog, sure, kept, true, lang);
       };
     }
   }
 
-  function applyKept(dialog, saved, kept, force) {
-    var form = dialog.querySelector("form[phx-change]");
-    var restoredRich = restoreRich(dialog, kept, force);
-    if (!form || (saved.length === 0 && !restoredRich)) return;
+  // The note's line "nothing is saved yet". A Save held back for the values
+  // (`later.save`) is not sent when the waiting ends early: the form may lack
+  // some of them, or stand over a newer record. The person is told instead, and
+  // the line goes with the next Save.
+  function notSaved(root, on) {
+    var note = root && typeof root.querySelector === "function" && root.querySelector("[data-pkp-kept-note]");
+    var line = note && note.querySelector("[data-pkp-not-saved]");
+    if (!line || line.hidden === !on) return;
+    var words = note.querySelector("[data-pkp-kept-words]");
+    var button = note.querySelector("[data-pkp-apply-kept]");
+    if (on && note.hidden) {
+      // Nothing to put back: the line alone.
+      if (words) words.hidden = true;
+      if (button) button.hidden = true;
+      note.hidden = false;
+    }
+    if (!on && words && words.hidden) note.hidden = true;
+    line.hidden = !on;
+  }
+
+  // Puts the kept values back, in steps: what has a place now; then what the
+  // server draws in answer (the number and unit of a repeat of one's own) and
+  // what stands on another language tab, which is opened for it, the person's
+  // own tab last. For five seconds without progress, or until the person
+  // touches the form or the record is a newer one: the rest goes to the note.
+  // A window closed or replaced meanwhile gets nothing.
+  function applyKept(hook, dialog, saved, kept, force, lang) {
+    if (saved.length === 0 && kept.length === 0) return;
+    var form = dialog.querySelector(TYPED_FORM);
+    var version = versionOf(form);
+    var shown = shownLang(dialog);
+    var asked = null;
+    var tries = 0;
+    var later = { saved: saved, rich: kept, lang: lang, sent: {} };
+    var ended = false;
+    function end() {
+      ended = true;
+      if (form && waiting) waiting.delete(form);
+    }
+    later.end = end;
+    later.stop = function (chosen, newer) {
+      if (ended) return;
+      end();
+      var offer = saved.filter(function (field) {
+        return later.saved.indexOf(field) >= 0 || (field.own && touchKey(field.name, field.part) === chosen);
+      });
+      offerKept(hook, dialog, form, offer, later.rich, lang, newer);
+      if (later.save) notSaved(dialog, true);
+    };
+    function step() {
+      if (ended || hook.gone) return;
+      if (dialog.isConnected === false || dialog.querySelector(TYPED_FORM) !== form) return end();
+      if (versionOf(form) !== version) return later.stop(null, true);
+      var now = shownLang(dialog);
+      // Another tab than the one asked for: the person has pressed it.
+      if (now !== shown && now !== asked) return later.stop();
+      var before = later.saved.length + later.rich.length;
+      replaying = true;
+      try {
+        putBack(dialog, form, later, now, force);
+      } finally {
+        replaying = false;
+      }
+      var rest = later.saved.concat(later.rich);
+      if (now !== shown || rest.length < before) tries = 0;
+      shown = now;
+      var langs = rest.map(function (item) { return item.lang; }).filter(Boolean);
+      var want = null;
+      if (langs.indexOf(now) < 0) {
+        want = langs.filter(function (l) { return l !== lang; })[0] || langs[0] || (now && lang && lang !== now ? lang : null);
+      }
+      if (!form || (rest.length === 0 && !want)) {
+        end();
+        var save = later.save;
+        if (save) form.requestSubmit(save.by && save.by.form === form ? save.by : null);
+        return;
+      }
+      if (tries++ >= 25) return later.stop();
+      if (waiting) waiting.set(form, later);
+      if (want && want !== asked) {
+        asked = want;
+        leaveTab(dialog);
+        hook.pushEventTo(form, "switch_language", { lang: want });
+      }
+      setTimeout(step, 200);
+    }
+    step();
+  }
+
+  // One step of it. What has no place yet stays in `later`: only fields the
+  // person changed, and editors not drawn yet.
+  function putBack(dialog, form, later, lang, force) {
+    var ready = later.rich.filter(function (e) { return (!e.lang || e.lang === lang) && richReady(dialog, [e]); });
+    var last = restoreRich(dialog, ready, force);
+    later.rich = later.rich.filter(function (e) { return ready.indexOf(e) < 0; });
+    if (!form) return;
     // The input event goes out from a field the FORM's `phx-change`
     // answers: LiveView sends an element's own `phx-change` in place of the
     // form's, so announcing on the "Add dependency" select sent that event
     // and the server never heard the restored values.
-    var last = restoredRich;
-    saved.forEach(function (field) {
-      var els = form.querySelectorAll('[name="' + field.name.replace(/"/g, '\\"') + '"]');
-      Array.prototype.forEach.call(els, function (el) {
-        if (el.type === "hidden" || ownChange(el)) return;
+    later.saved = later.saved.filter(function (field) {
+      if (field.picked) return true;
+      var els = placesOf(form, field);
+      if (els.length === 0) return field.own === true;
+      if (field.own && touched) touch(form, field.name, field.lang, field.value, field.part);
+      if (field.part) {
+        // Its own form, so its own event.
+        els[0].value = field.value;
+        announce(els[0]);
+        return false;
+      }
+      els.forEach(function (el) {
         if (field.checked !== null && (el.type === "checkbox" || el.type === "radio")) {
           if (el.value === field.value) el.checked = field.checked;
         } else if (el.type !== "checkbox" && el.type !== "radio") {
@@ -2664,8 +3286,17 @@
         }
         last = el;
       });
+      return false;
     });
-    if (last) last.dispatchEvent(new Event("input", { bubbles: true }));
+    if (last) announce(last);
+    later.saved = later.saved.filter(function (field) { return !field.picked || putPicked(form, field, later); });
+  }
+
+  // A debounced field sends on blur, at once: before its tab is left, and
+  // before the server's answer to another field draws its old value again.
+  function announce(el) {
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    if (el.getAttribute && el.getAttribute("phx-debounce")) el.dispatchEvent(new Event("blur"));
   }
 
   // ── PkpListDrag: the card list's drag, levels included ─────────────
@@ -3089,6 +3720,7 @@
   window.PhoenixKitProjectsInternals.keepRich = keepRich;
   window.PhoenixKitProjectsInternals.restoreRich = restoreRich;
   window.PhoenixKitProjectsInternals.noteServer = noteServer;
+  window.PhoenixKitProjectsInternals.noteTouch = noteTouch;
   window.PhoenixKitProjectsInternals.keepStackReplay = function (values, rich, versions) {
     var hook = Object.create(KeepStack);
     hook.dialogs = function () {
@@ -3225,11 +3857,13 @@
     PkpBoard: Board,
     PkpListDrag: ListDrag,
     PkpTabScroll: TabScroll,
+    PkpTabStay: TabStay,
     PkpDrawerUrl: DrawerUrl,
     PkpUrlMirror: UrlMirror,
     PkpCalendarWorkday: CalendarWorkday,
     PkpZone: Zone,
     PkpFrameClose: FrameClose,
-    PkpKeepStack: KeepStack
+    PkpKeepStack: KeepStack,
+    PkpCheckBoxes: CheckBoxes
   };
 })();

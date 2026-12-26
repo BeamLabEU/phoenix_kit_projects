@@ -657,6 +657,79 @@ defmodule PhoenixKitProjects.Schemas.Project do
     end
   end
 
+  @doc """
+  `eta_from/3` walked back: when `hours` of work that end at `to` began.
+  """
+  @spec start_before(t(), DateTime.t(), number()) :: DateTime.t()
+  def start_before(_project, %DateTime{} = to, hours) when hours <= 0, do: to
+
+  def start_before(%__MODULE__{counts_weekends: true}, %DateTime{} = to, hours),
+    do: DateTime.add(to, -round(hours * 3600), :second)
+
+  def start_before(%__MODULE__{}, %DateTime{} = to, hours),
+    do: weekday_start(to, round(hours * 3.0 * 3600))
+
+  defp weekday_start(to, seconds) do
+    # The day that ends at `to`: at midnight, the one before.
+    last = DateTime.add(to, -1, :second)
+    day_start = DateTime.new!(DateTime.to_date(last), ~T[00:00:00.000], to.time_zone)
+    held = if weekday?(DateTime.to_date(last)), do: DateTime.diff(to, day_start, :second), else: 0
+
+    if seconds <= held,
+      do: DateTime.add(to, -seconds, :second),
+      else: weekday_start(day_start, seconds - held)
+  end
+
+  @doc """
+  The first moment from `at` on that holds working time: `at` itself, or the
+  Monday after it when it falls on a weekend that does not count.
+  """
+  @spec working_moment(t(), DateTime.t()) :: DateTime.t()
+  def working_moment(%__MODULE__{counts_weekends: true}, %DateTime{} = at), do: at
+
+  def working_moment(%__MODULE__{} = project, %DateTime{} = at) do
+    if weekday?(DateTime.to_date(at)),
+      do: at,
+      else: working_moment(project, next_calendar_day_start(at))
+  end
+
+  @doc """
+  When the working day `at` falls on is over: the midnight after it, moved on to
+  the Monday when the weekend that follows does not count. A moment exactly at
+  midnight belongs to the day before.
+  """
+  @spec working_day_end(t(), DateTime.t()) :: DateTime.t()
+  def working_day_end(%__MODULE__{} = project, %DateTime{} = at) do
+    midnight? = Time.compare(DateTime.to_time(at), ~T[00:00:00]) == :eq
+    working_moment(project, if(midnight?, do: at, else: next_calendar_day_start(at)))
+  end
+
+  @doc """
+  The hours of work between two moments, by the project's weekend rule: what
+  `eta_from/3` would have to be given to get from `from` to `to`. Zero when
+  `to` is not later.
+  """
+  @spec work_hours_between(t(), DateTime.t(), DateTime.t()) :: number()
+  def work_hours_between(%__MODULE__{} = project, %DateTime{} = from, %DateTime{} = to) do
+    cond do
+      DateTime.compare(from, to) != :lt -> 0
+      project.counts_weekends -> DateTime.diff(to, from, :second) / 3600
+      true -> weekday_seconds(from, to, 0) / 3600 / 3.0
+    end
+  end
+
+  defp weekday_seconds(from, to, sum) do
+    next = next_calendar_day_start(from)
+    until = if DateTime.compare(next, to) == :lt, do: next, else: to
+
+    sum =
+      if weekday?(DateTime.to_date(from)),
+        do: sum + DateTime.diff(until, from, :second),
+        else: sum
+
+    if until == to, do: sum, else: weekday_seconds(next, to, sum)
+  end
+
   defp weekday?(%Date{} = d), do: Date.day_of_week(d) <= 5
 
   defp seconds_until_end_of_day(%DateTime{} = dt) do

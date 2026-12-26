@@ -2172,8 +2172,9 @@ msgstr "Läbipaistmatus"
 #: lib/phoenix_kit_projects/web/project_events_live.ex:666
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7600
 #, elixir-autogen, elixir-format
+msgctxt "button"
 msgid "Open"
-msgstr "Avatud"
+msgstr "Ava"
 
 #: lib/phoenix_kit_projects/web/project_gantt_live.ex:456
 #: lib/phoenix_kit_projects/web/project_show_live.ex:7613
@@ -4396,11 +4397,6 @@ msgstr "Prioriteet"
 msgid "Project setup updated"
 msgstr "Projekti seadistus uuendatud"
 
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:115
-#, elixir-autogen, elixir-format
-msgid "Projects you are a member of."
-msgstr "Projektid, mille liige sa oled."
-
 #: lib/phoenix_kit_projects/web/portal_headers.ex:99
 #: lib/phoenix_kit_projects/web/portal_live.ex:615
 #, elixir-autogen, elixir-format
@@ -4841,11 +4837,6 @@ msgstr[1] "Sina ja veel %{count}"
 #, elixir-autogen, elixir-format
 msgid "You already own this project."
 msgstr "See projekt on juba sinu oma."
-
-#: lib/phoenix_kit_projects/web/member_projects_live.ex:122
-#, elixir-autogen, elixir-format
-msgid "You are not a member of any project yet."
-msgstr "Sa pole veel ühegi projekti liige."
 
 #: lib/phoenix_kit_projects/web/components/access_panel.ex:137
 #, elixir-autogen, elixir-format
@@ -7994,6 +7985,11 @@ msgstr "Kõik selle all on tehtud:"
 msgid "Friday"
 msgstr "Reede"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}”"
+msgstr "Jätka ülesannet „%{task}“"
+
 #: lib/phoenix_kit_projects/notices.ex:549
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” — “%{after}” is done again"
@@ -8021,6 +8017,11 @@ msgstr "Siin pole veel midagi juhtunud."
 #, elixir-autogen, elixir-format
 msgid "Older lines are not shown: this project's history is very long."
 msgstr "Vanemaid ridu ei näidata: selle projekti ajalugu on väga pikk."
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” — %{actor} reopened work before it"
+msgstr "Peatatud: „%{task}“ — %{actor} avas eelneva töö uuesti"
 
 #: lib/phoenix_kit_projects/notices.ex:599
 #, elixir-autogen, elixir-format
@@ -8387,12 +8388,26 @@ msgstr "%{actor} kommenteeris ülesannet „%{task}“ — kommentaar on kustuta
 msgid "%{weekday}, %{date}"
 msgstr "%{weekday}, %{date}"
 
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "Go on with “%{task}” and 1 more task"
+msgid_plural "Go on with “%{task}” and %{count} more tasks"
+msgstr[0] "Jätka ülesannet „%{task}“ ja veel 1 ülesannet"
+msgstr[1] "Jätka ülesannet „%{task}“ ja veel %{count} ülesannet"
+
 #: lib/phoenix_kit_projects/notices.ex:539
 #, elixir-autogen, elixir-format
 msgid "Go on with “%{task}” and 1 more task — “%{after}” is done again"
 msgid_plural "Go on with “%{task}” and %{count} more tasks — “%{after}” is done again"
 msgstr[0] "Jätka ülesannet „%{task}“ ja veel 1 ülesannet — „%{after}“ on jälle tehtud"
 msgstr[1] "Jätka ülesannet „%{task}“ ja veel %{count} ülesannet — „%{after}“ on jälle tehtud"
+
+#: lib/phoenix_kit_projects/notices.ex:599
+#, elixir-autogen, elixir-format
+msgid "On hold: “%{task}” and 1 more task — %{actor} reopened work before them"
+msgid_plural "On hold: “%{task}” and %{count} more tasks — %{actor} reopened work before them"
+msgstr[0] "Peatatud: „%{task}“ ja veel 1 ülesanne — %{actor} avas eelneva töö uuesti"
+msgstr[1] "Peatatud: „%{task}“ ja veel %{count} ülesannet — %{actor} avas eelneva töö uuesti"
 
 #: lib/phoenix_kit_projects/notices.ex:588
 #, elixir-autogen, elixir-format
@@ -10806,8 +10821,8 @@ msgstr "Peida külgpaan"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8460
 #, elixir-autogen, elixir-format
-msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait. Cancel, and they stay as they are."
-msgstr "Selle viimane ülesanne on tehtud, seega saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga. Vajuta „Jäta ootele” ülesandel, mis peab ootama. Tühista ja kõik jääb nii, nagu on."
+msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "Selle viimane ülesanne on tehtud, seega saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga. Tühista ja kõik jääb nii, nagu on."
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5911
 #, elixir-autogen, elixir-format
@@ -10856,8 +10871,13 @@ msgstr "Selle ülesande juures"
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:8462
 #, elixir-autogen, elixir-format
-msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment. Press “Keep idle” on a task that should wait."
-msgstr "Kui see on tehtud, saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga. Vajuta „Jäta ootele” ülesandel, mis peab ootama."
+msgid "Once it is done, these tasks can start: the people below are told when you confirm, with your comment."
+msgstr "Kui see on tehtud, saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:8462
+#, elixir-autogen, elixir-format
+msgid "Press “Keep idle” on a task that should wait."
+msgstr "Vajuta „Jäta ootele“ ülesandel, mis peab ootama."
 
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1790
 #, elixir-autogen, elixir-format
@@ -11305,3 +11325,722 @@ msgstr "lõpetas selle edenemise jälgimise"
 #, elixir-autogen, elixir-format
 msgid "This project changed while you were offline. What you typed was not put back."
 msgstr "See projekt muutus sel ajal, kui olid võrguühenduseta. Sinu sisestatut ei taastatud."
+
+#: lib/phoenix_kit_projects/web/template_form_live.ex:503
+#, elixir-autogen, elixir-format
+msgid "This template changed while you were offline. What you typed was not put back."
+msgstr "See mall muutus sel ajal, kui olid võrguühenduseta. Sinu sisestatut ei taastatud."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:6511
+#, elixir-autogen, elixir-format
+msgid "A task with conditions cannot become a sub-project. Remove its conditions first."
+msgstr "Tingimustega ülesandest ei saa alamprojekti. Eemalda esmalt tingimused."
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:554
+#, elixir-autogen, elixir-format
+msgid "added: %{title} (%{phase})"
+msgstr "lisatud: %{title} (%{phase})"
+
+#: lib/phoenix_kit_projects/checks.ex:62
+#, elixir-autogen, elixir-format
+msgid "at most %{count} conditions are allowed"
+msgstr "lubatud on kuni %{count} tingimust"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:577
+#, elixir-autogen, elixir-format
+msgid "before closing"
+msgstr "enne sulgemist"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:576
+#, elixir-autogen, elixir-format
+msgid "before start"
+msgstr "enne algust"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:284
+#, elixir-autogen, elixir-format
+msgid "changed the conditions"
+msgstr "muutis tingimusi"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:395
+#, elixir-autogen, elixir-format
+msgid "changed the conditions of"
+msgstr "muutis tingimusi ülesandel"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:573
+#, elixir-autogen, elixir-format
+msgid "changed the order"
+msgstr "muutis järjekorda"
+
+#: lib/phoenix_kit_projects/checks.ex:66
+#, elixir-autogen, elixir-format
+msgid "every condition needs a phase and a text of 1 to %{count} characters"
+msgstr "igal tingimusel peab olema etapp ja tekst pikkusega 1 kuni %{count} märki"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:287
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:398
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template"
+msgstr "lisas malli põhjal ploki"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:401
+#, elixir-autogen, elixir-format
+msgid "inserted a block from a template:"
+msgstr "lisas malli põhjal ploki:"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:566
+#, elixir-autogen, elixir-format
+msgid "moved: %{title} (%{from} → %{phase})"
+msgstr "tõstetud: %{title} (%{from} → %{phase})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:558
+#, elixir-autogen, elixir-format
+msgid "removed: %{title} (%{phase})"
+msgstr "eemaldatud: %{title} (%{phase})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:562
+#, elixir-autogen, elixir-format
+msgid "renamed: %{from} → %{title}"
+msgstr "ümber nimetatud: %{from} → %{title}"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:279
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}”"
+msgstr "märkis tehtuks „%{what}“"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:390
+#, elixir-autogen, elixir-format
+msgid "ticked “%{what}” on"
+msgstr "märkis tehtuks „%{what}“ ülesandel"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:282
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}”"
+msgstr "võttis märke maha „%{what}“"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex:393
+#, elixir-autogen, elixir-format
+msgid "unticked “%{what}” on"
+msgstr "võttis märke maha „%{what}“ ülesandel"
+
+#: lib/phoenix_kit_projects.ex:738
+#, elixir-autogen, elixir-format
+msgid "Strict order"
+msgstr "Range järjekord"
+
+#: lib/phoenix_kit_projects/projects.ex:6200
+#, elixir-autogen, elixir-format
+msgid "Tick the conditions first: %{list}"
+msgstr "Märgi kõigepealt tingimused tehtuks: %{list}"
+
+#: lib/phoenix_kit_projects/projects.ex:6203
+#, elixir-autogen, elixir-format
+msgid "Close these first: %{list}"
+msgstr "Lõpeta kõigepealt need: %{list}"
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "Close the previous step outside this project first."
+msgstr "Sulge kõigepealt eelmine samm, mis on väljaspool seda projekti."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Before it is closed"
+msgstr "Enne sulgemist"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Before it starts"
+msgstr "Enne algust"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Condition"
+msgstr "Tingimus"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions"
+msgstr "Tingimused"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions: %{done} of %{all} ticked"
+msgstr "Tingimused: %{done} / %{all} tehtud"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "conditions %{done}/%{all}"
+msgstr "tingimused %{done}/%{all}"
+
+#: lib/phoenix_kit_projects/web/task_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Copied, unticked, into every task made from this one."
+msgstr "Kopeeritakse märkimata kujul igasse sellest tehtud ülesandesse."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Could not save the tick."
+msgstr "Märget ei õnnestunud salvestada."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move down"
+msgstr "Liiguta alla"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move up"
+msgstr "Liiguta üles"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "New condition"
+msgstr "Uus tingimus"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The conditions of a template are not ticked: they are ticked in a project."
+msgstr "Malli tingimusi ei märgita tehtuks: need märgitakse projektis."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The task has changed since this page was opened. Reload it and try again."
+msgstr "Ülesanne on pärast selle lehe avamist muutunud. Laadi leht uuesti ja proovi uuesti."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The task is done: its conditions can no longer be changed. Reopen it first."
+msgstr "Ülesanne on tehtud: selle tingimusi enam muuta ei saa. Ava see kõigepealt uuesti."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "What must be ticked before the task starts and before it is closed."
+msgstr "Mis peab olema tehtuks märgitud enne ülesande algust ja enne selle sulgemist."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "%{who}, %{when}"
+msgstr "%{who}, %{when}"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "A sub-project has no conditions of its own."
+msgstr "Alamprojektil pole oma tingimusi."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Save the changed conditions first, then close the task."
+msgstr "Salvesta kõigepealt muudetud tingimused ja sulge ülesanne alles seejärel."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Insert a block"
+msgstr "Lisa plokk"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "A copy of the template becomes a sub-project here. The template itself stays as it is."
+msgstr "Malli koopia muutub siin alamprojektiks. Mall ise jääb samaks."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "There are no templates to insert."
+msgstr "Lisamiseks pole ühtegi malli."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Insert"
+msgstr "Lisa"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Inserting…"
+msgstr "Lisan…"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Could not insert the block."
+msgstr "Plokki ei õnnestunud lisada."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Block inserted."
+msgstr "Plokk lisatud."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This project is archived: nothing can be added to it."
+msgstr "See projekt on arhiveeritud: sinna ei saa midagi lisada."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This is not a template of the library."
+msgstr "See ei ole raamatukogu mall."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "This template is archived."
+msgstr "See mall on arhiveeritud."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "A template cannot be inserted into itself or into what it is part of."
+msgstr "Malli ei saa lisada iseendasse ega sellesse, mille osa ta on."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "Sub-projects are nested too deeply: a block of this template does not fit here."
+msgstr "Alamprojektid on liiga sügavalt pesastatud: selle malli plokk siia ei mahu."
+
+#: lib/phoenix_kit_projects/errors.ex
+#, elixir-autogen, elixir-format
+msgid "The template changed while it was being copied. Try again."
+msgstr "Mall muutus kopeerimise ajal. Proovi uuesti."
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "waiting for: %{list}"
+msgstr "ootab: %{list}"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "waiting for a step outside this project"
+msgstr "ootab sammu väljaspool seda projekti"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "tick %{count} condition"
+msgid_plural "tick %{count} conditions"
+msgstr[0] "märgi %{count} tingimus"
+msgstr[1] "märgi %{count} tingimust"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "conditions: %{count}"
+msgstr "tingimusi: %{count}"
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "Only someone who may change the module's settings can add, change or remove a condition that the system checks."
+msgstr "Süsteemi kontrollitavat tingimust võib lisada, muuta või eemaldada ainult see, kes tohib mooduli seadeid muuta."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticks this condition: a person cannot tick it or take the tick back."
+msgstr "Seda tingimust märgib süsteem: inimene ei saa seda märkida ega märget tagasi võtta."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "That check is switched off or is not offered by the application."
+msgstr "See kontroll on välja lülitatud või rakendus seda ei paku."
+
+#: lib/phoenix_kit_projects/checks.ex
+#, elixir-autogen, elixir-format
+msgid "The list of conditions has changed — open the task again."
+msgstr "Tingimuste loend on muutunud — ava ülesanne uuesti."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#: lib/phoenix_kit_projects/web/task_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only someone who may change the module's settings can do that."
+msgstr "Seda tohib teha ainult see, kes tohib mooduli seadeid muuta."
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticked “%{what}”"
+msgstr "Süsteem märkis „%{what}“"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system ticked “%{what}” on"
+msgstr "Süsteem märkis „%{what}“ ülesandes"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system took back the tick of “%{what}”"
+msgstr "Süsteem võttis „%{what}“ märke tagasi"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "The system took back the tick of “%{what}” on"
+msgstr "Süsteem võttis „%{what}“ märke tagasi ülesandes"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "took back the system's tick of “%{what}”"
+msgstr "võttis süsteemi märke „%{what}“ juures tagasi"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "took back the system's tick of “%{what}” on"
+msgstr "võttis süsteemi märke „%{what}“ juures tagasi ülesandes"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "changed who ticks: %{title} (%{from} → %{to})"
+msgstr "muutis, kes märgib: %{title} (%{from} → %{to})"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "the system"
+msgstr "süsteem"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "the system, else a person"
+msgstr "süsteem, muidu inimene"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "a person"
+msgstr "inimene"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check did not confirm"
+msgstr "Kontroll ei kinnitanud"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not available just now"
+msgstr "Kontroll pole praegu saadaval"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting for the system's check"
+msgstr "Ootab süsteemi kontrolli"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is switched off: tick the condition by hand"
+msgstr "Kontroll on välja lülitatud: märgi tingimus käsitsi"
+
+#: lib/phoenix_kit_projects/check_catalog.ex
+#, elixir-autogen, elixir-format
+msgid "The check is not offered any more"
+msgstr "Kontrolli ei pakuta enam"
+
+#: lib/phoenix_kit_projects/projects.ex
+#, elixir-autogen, elixir-format
+msgid "First: %{list}"
+msgstr "Kõigepealt: %{list}"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "first: %{list}"
+msgstr "kõigepealt: %{list}"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "System"
+msgstr "Süsteem"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "System, %{when}"
+msgstr "Süsteem, %{when}"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Take back the system's tick"
+msgstr "Võta süsteemi linnuke tagasi"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Who ticks it"
+msgstr "Kes selle linnukese paneb"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Check"
+msgstr "Kontroll"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "+ Add a system check"
+msgstr "+ Lisa süsteemikontroll"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Checks"
+msgstr "Kontrollid"
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "A check lets a condition of a task be ticked by the system. A check is off until you switch it on here."
+msgstr "Kontroll laseb süsteemil ülesande tingimuse ära märkida. Kontroll on välja lülitatud, kuni lülitad selle siin sisse."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "Could not get the list of checks from: %{apps}. Try again in a moment."
+msgstr "Kontrollide loendit ei õnnestunud saada: %{apps}. Proovi hetke pärast uuesti."
+
+#: lib/phoenix_kit_projects/web/projects_settings_live.ex
+#, elixir-autogen, elixir-format
+msgid "From: %{app}"
+msgstr "Allikas: %{app}"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Assignees can open and work their tasks"
+msgstr "Täitjad saavad avada ja oma ülesandeid teha"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments and files, the hours with their report and AI cost, and the history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
+msgstr "Kellel on siin üks ülesanne, see näeb kõike, mida näeb vaataja, selles projektis ja selle all olevates: kõiki ülesandeid, kommentaare ja faile, tunde koos aruande ja AI-kuluga ning ajalugu. Teha saab ta ainult oma ülesandeid. Ligipääs jääb alles ka siis, kui ülesanne on tehtud. See lõpeb, kui ta ülesandelt maha võetakse, kui tema konto või töötaja kirje välja lülitatakse või kui see funktsioon välja lülitatakse."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Can start next: %{tasks}"
+msgstr "Järgmisena saab alustada: %{tasks}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Notify / add a comment"
+msgstr "Teavita / lisa kommentaar"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Keep a task waiting, notify or comment"
+msgstr "Jäta ülesanne ootele, teavita või kommenteeri"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Only the people on this task can move it."
+msgstr "Seda ülesannet saavad liigutada ainult sellel olevad inimesed."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:9925
+#, elixir-autogen, elixir-format
+msgid "Starts when you confirm — not yours to decide."
+msgstr "Algab, kui kinnitad — see pole sinu otsustada."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Conditions on tasks"
+msgstr "Ülesannete tingimused"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "assignee"
+msgstr "vastutaja"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Projects you are a member of or have a task in."
+msgstr "Projektid, mille liige sa oled või milles sul on ülesanne."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "You have no projects yet."
+msgstr "Sul pole veel ühtegi projekti."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "The next step opens by itself"
+msgstr "Järgmine samm avaneb iseenesest"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "This project is archived. Restore it to change its tasks."
+msgstr "See projekt on arhiveeritud. Ülesannete muutmiseks taasta see."
+
+#: lib/phoenix_kit_projects/schemas/assignment.ex
+#, elixir-autogen, elixir-format
+msgid "only an optional task that is still open can be marked as not needed"
+msgstr "mittevajalikuks saab märkida ainult valikulist, veel avatud ülesannet"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Mark “%{task}” as not needed?"
+msgstr "Kas märkida „%{task}“ mittevajalikuks?"
+
+#: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
+#, elixir-autogen, elixir-format
+msgctxt "task action"
+msgid "Not needed"
+msgstr "Pole vaja"
+
+#: lib/phoenix_kit_projects/web/components/assignment_status_badge.ex
+#, elixir-autogen, elixir-format
+msgctxt "task status"
+msgid "Not needed"
+msgstr "Pole vaja"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "marked it as not needed"
+msgstr "märkis mittevajalikuks"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "marked as not needed:"
+msgstr "märkis mittevajalikuks:"
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex
+#, elixir-autogen, elixir-format
+msgid "May not be needed"
+msgstr "Võib olla mittevajalik"
+
+#: lib/phoenix_kit_projects/notices.ex
+#, elixir-autogen, elixir-format
+msgid "“%{task}”: “%{condition}” is met"
+msgstr "„%{task}“: „%{condition}“ on täidetud"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met"
+msgstr "Tingimus on täidetud"
+
+#: lib/phoenix_kit_projects/web/components/history_feed.ex
+#, elixir-autogen, elixir-format
+msgid "A condition is met:"
+msgstr "Tingimus on täidetud:"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned to: %{names}"
+msgstr "Määratud: %{names}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Nobody is told — nobody but you can be notified."
+msgstr "Kedagi ei teavitata — peale sinu ei saa kedagi teavitada."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Already done by %{name}, %{time}"
+msgstr "Juba tehtud: %{name}, %{time}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Already done."
+msgstr "Juba tehtud."
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Done without questions, with Undo"
+msgstr "Tehtuks märkimine ilma küsimusteta, saab tagasi võtta"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} is marking this done."
+msgstr "%{name} märgib seda praegu tehtuks."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "This task is being marked done."
+msgstr "Seda ülesannet märgitakse praegu tehtuks."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done."
+msgstr "Tehtud."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done. Next: %{steps}"
+msgstr "Tehtud. Järgmine: %{steps}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "It is done already. Reopen it if that was a mistake."
+msgstr "See on juba tehtud. Kui see oli eksitus, ava uuesti."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Done with a comment…"
+msgstr "Tehtud koos kommentaariga…"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "My steps"
+msgstr "Minu ülesanded"
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting: %{count}"
+msgstr "Ootel: %{count}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "It is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
+msgstr "See on tehtud, seega saab neid ülesandeid alustada: allolevatele inimestele antakse kinnitamisel teada koos sinu kommentaariga. Tühista ja kõik jääb nii, nagu on."
+
+#: lib/phoenix_kit_projects/web/member_projects_live.ex
+#, elixir-autogen, elixir-format
+msgid "What comes next waits for a person: open the project."
+msgstr "Edasi on vaja inimese otsust: ava projekt."
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} working day"
+msgid_plural "%{count} working days"
+msgstr[0] "%{count} tööpäev"
+msgstr[1] "%{count} tööpäeva"
+
+#: lib/phoenix_kit_projects/work_amount.ex
+#, elixir-autogen, elixir-format
+msgctxt "fractional amount"
+msgid "%{value} working days"
+msgstr "%{value} tööpäeva"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "All tasks of “%{block}” are done."
+msgstr "Kõik ploki „%{block}“ ülesanded on tehtud."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Depends on: %{task}"
+msgstr "Sõltub: %{task}"
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the dependency on “%{task}”"
+msgstr "Eemalda sõltuvus ülesandest „%{task}“"
+
+#: lib/phoenix_kit_projects.ex
+#, elixir-autogen, elixir-format
+msgid "Each task's row also has its next step as a button."
+msgstr "Iga ülesande real on siis ka nupp järgmise sammu jaoks."
+
+#: lib/phoenix_kit_projects/web/components/form_parts.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing has been saved yet: look the form over and save again."
+msgstr "Midagi pole veel salvestatud: vaata vorm üle ja salvesta uuesti."
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” up"
+msgstr "Liiguta tingimus „%{condition}“ üles"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Move the condition “%{condition}” down"
+msgstr "Liiguta tingimus „%{condition}“ alla"
+
+#: lib/phoenix_kit_projects/web/components/check_list.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the condition “%{condition}”"
+msgstr "Eemalda tingimus „%{condition}“"
+
+#: lib/phoenix_kit_projects/web/gate_hints.ex
+#, elixir-autogen, elixir-format
+msgid "%{block} (has no tasks)"
+msgstr "%{block} (ülesandeid pole)"
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The first steps of the copy wait until the block is started."
+msgstr "Koopia esimesed sammud ootavad, kuni plokki alustatakse."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "The steps of the copy wait until somebody lets them go."
+msgstr "Koopia sammud ootavad, kuni keegi lubab neid alustada."
+
+#: lib/phoenix_kit_projects/web/insert_block.ex
+#, elixir-autogen, elixir-format
+msgid "Files, deadlines and own dates are not copied."
+msgstr "Faile, tähtaegu ja oma kuupäevi ei kopeerita."

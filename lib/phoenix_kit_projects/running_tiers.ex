@@ -5,18 +5,22 @@ defmodule PhoenixKitProjects.RunningTiers do
   embeddable `Web.OverviewLive` rank projects identically.
 
   Input is a tree summary (`Projects.project_tree_summary/1`) per active
-  project; `tag/2` stamps `:tier` + `:late` on it, `prioritize/4` sorts and
+  project; `tag_all/2` stamps `:tier` + `:late` on it, `prioritize/4` sorts and
   caps. Four tiers, in order:
 
   - `:late` — past `planned_end` (started_at + summed estimated durations)
     with progress < 100; with no durations at all, started ≥ 14 days ago.
-    Most overdue first.
+    A route is late when its own page says so (`Schedule.with_routes/2`),
+    so never without durations.
+    Longest past its planned end first; a route late with its end still
+    ahead comes after those, the nearest end first.
   - `:near_done` — progress ≥ 75 %. Highest progress first.
   - `:on_track` — the rest with tasks. Most recently started first.
   - `:empty` — no tasks. Sinks to the bottom regardless of age: nothing to
     measure, and recency alone would rank them above real work.
   """
 
+  alias PhoenixKitProjects.Schedule
   alias PhoenixKitProjects.Schemas.Project
 
   # Fallback "late" threshold (days since `started_at`) when a project has
@@ -35,6 +39,14 @@ defmodule PhoenixKitProjects.RunningTiers do
   @doc "The Overview's default cap on displayed running projects."
   @spec default_display_limit() :: pos_integer()
   def default_display_limit, do: @default_display_limit
+
+  @doc """
+  `tag/2` for a whole list, a route judged by its plan. The routes are read once
+  for the list.
+  """
+  @spec tag_all([map()], DateTime.t()) :: [map()]
+  def tag_all(summaries, %DateTime{} = now),
+    do: summaries |> Schedule.with_routes(now) |> Enum.map(&tag(&1, now))
 
   @doc "Stamps `:tier` and `:late` on a tree summary."
   @spec tag(map(), DateTime.t()) :: map()
@@ -70,7 +82,7 @@ defmodule PhoenixKitProjects.RunningTiers do
       Project.ongoing?(project) ->
         :near_done
 
-      late?(planned_end, project, now, pct) ->
+      Map.get_lazy(summary, :late?, fn -> late?(planned_end, project, now, pct) end) ->
         :late
 
       pct >= @near_done_threshold_pct ->

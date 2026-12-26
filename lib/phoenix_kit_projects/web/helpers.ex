@@ -37,9 +37,13 @@ defmodule PhoenixKitProjects.Web.Helpers do
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
   alias PhoenixKit.Utils.RecipientLocale
-  alias PhoenixKitProjects.{Authz, Extensions, Projects}
+  alias PhoenixKitComments.Web.CommentsComponent
+  alias PhoenixKitProjects.{Authz, Extensions, Paths, Projects}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
+  alias PhoenixKitProjects.Web.WriteGate
   alias PhoenixKitWeb.Components.Core.Input
+
+  import Phoenix.Component, only: [sigil_H: 2]
 
   require Logger
 
@@ -80,12 +84,20 @@ defmodule PhoenixKitProjects.Web.Helpers do
   defdelegate task_counts_weekends?(a, project), to: PhoenixKitProjects.ScheduleLayout
 
   @doc """
-  The estimated hours for an assignment: its own duration override if set,
-  otherwise the underlying task's duration (nil-safe). Weekends are honored
-  per `task_counts_weekends?/2`. Delegates to
-  `PhoenixKitProjects.ScheduleLayout`.
+  The version of a saved record as a form opened it: a digest of its stored
+  fields, `nil` for a new one (nothing to write over). A form in a window
+  carries it as `data-pkp-version`, so what was typed before a dropped
+  connection goes back only over the record it was typed on. A digest and not
+  `updated_at`, which counts whole seconds.
   """
-  defdelegate assignment_hours(a, project), to: PhoenixKitProjects.ScheduleLayout
+  @spec record_version(struct()) :: String.t() | nil
+  def record_version(%schema{uuid: uuid} = record) when is_binary(uuid) do
+    fields = Map.take(record, schema.__schema__(:fields))
+    data = :erlang.term_to_binary(fields, [:deterministic])
+    :crypto.hash(:sha256, data) |> Base.url_encode64(padding: false)
+  end
+
+  def record_version(_record), do: nil
 
   # ─────────────────────────────────────────────────────────────────
   # Embeddable LV whitelist
@@ -652,11 +664,14 @@ defmodule PhoenixKitProjects.Web.Helpers do
       opens forms as frames over itself — links `emit` into that host)
     * `"pubsub_topic"` — string; required when mode is `"emit"` or `"popup"`
     * `"frame_ref"` — opaque integer stamped by `PopupHostLive` (may be nil)
+    * `"host_ref"` — opaque string stamped by `PopupHostLive`, which of the
+      hosts on the topic this view is in (nil without one)
 
   Socket assigns produced:
     * `:embed_mode` — `:navigate | :emit | :popup`
     * `:embed_pubsub_topic` — string or nil
     * `:embed_frame_ref` — integer or nil
+    * `:embed_host_ref` — string or nil
 
   Raises `ArgumentError` if the mode is `"emit"` or `"popup"` but
   `pubsub_topic` is missing — fail-fast at mount rather than silently
@@ -686,6 +701,7 @@ defmodule PhoenixKitProjects.Web.Helpers do
       embed_mode: mode,
       embed_pubsub_topic: topic,
       embed_frame_ref: frame_ref,
+      embed_host_ref: Map.get(session, "host_ref"),
       dom_scope: decode_dom_scope(Map.get(session, "dom_scope"))
     )
   end
@@ -789,10 +805,11 @@ defmodule PhoenixKitProjects.Web.Helpers do
   > **This helper reconstructs identity, NOT authorization.** Core's
   > `:phoenix_kit_ensure_admin` `on_mount` (the `permission: "projects"`
   > gate) runs only for router-mounted admin pages — never for an
-  > off-router `live_render` mount. Embedded mutation handlers are therefore
-  > NOT role-gated, so the **host MUST gate the embedding page** to
-  > projects-authorized users. The reconstructed user only drives audit
-  > attribution (`Activity.actor_uuid/1`) and the comments composer.
+  > off-router `live_render` mount. So every embeddable page asks its own
+  > rights of this user's scope (`Authz`), at mount and at its events, and
+  > an embed without the uuid is refused what needs one. The user it names
+  > is what those checks trust, besides audit attribution
+  > (`Activity.actor_uuid/1`) and the comments composer.
   >
   > The reconstructed scope is a **snapshot** taken at mount. Unlike the
   > standalone admin page it carries no live scope-refresh hook, so a
@@ -906,6 +923,105 @@ defmodule PhoenixKitProjects.Web.Helpers do
 
         Phoenix.LiveView.push_navigate(socket, to: target)
     end
+  end
+
+  @doc """
+  Refuses a page of the module, at mount or later: says why, takes no
+  further event (`Web.WriteGate.seal/1`) and closes it.
+
+  A refusal at mount is final. One after the page opened lasts only while
+  the right is missing: a page that asks again calls `lift_refusal/1` when
+  the answer is yes.
+
+  The seal halts the page's own events only. A component's events and the
+  messages it sends the page run past it, so a page whose markup holds
+  components renders `refused_frame/1` instead when `refused?` is set, and
+  names its comment boxes (`comment_boxes/2`): one that is not drawn any more
+  is still there until the browser lets it go. Hooks attached before the
+  refusal still run first (`open_embed`, the AI translate gate).
+  """
+  @spec close_refused(Phoenix.LiveView.Socket.t(), String.t(), String.t()) ::
+          Phoenix.LiveView.Socket.t()
+  def close_refused(socket, message, fallback_path) do
+    empty_comment_boxes(socket)
+
+    socket
+    |> Phoenix.LiveView.put_flash(:error, message)
+    |> Phoenix.Component.assign(:refused?, true)
+    |> WriteGate.seal()
+    |> close_or_navigate(fallback_path)
+  end
+
+  @doc """
+  Names the comment boxes the page may draw (their component ids), for
+  `close_refused/3` to empty.
+
+  LiveView removes a component on the server only when the browser says that
+  it has let it go, and answers it until then. A client that never says so
+  would go on reading the thread, and posting to it as the viewer the box was
+  given.
+  """
+  @spec comment_boxes(Phoenix.LiveView.Socket.t(), [String.t()]) :: Phoenix.LiveView.Socket.t()
+  def comment_boxes(socket, ids), do: Phoenix.Component.assign(socket, :comment_boxes, ids)
+
+  # Nobody to post as, on a record nobody has written about. Drawn again, a
+  # box gets both from the page.
+  defp empty_comment_boxes(socket) do
+    for id <- socket.assigns[:comment_boxes] || [] do
+      Phoenix.LiveView.send_update(CommentsComponent,
+        id: id,
+        current_user: nil,
+        resource_uuid: Ecto.UUID.generate()
+      )
+    end
+  end
+
+  @doc "Undoes `close_refused/3` on a page that was given the right back."
+  @spec lift_refusal(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def lift_refusal(%{assigns: %{refused?: true}} = socket) do
+    socket
+    |> Phoenix.LiveView.clear_flash(:error)
+    |> Phoenix.Component.assign(:refused?, false)
+    |> WriteGate.unseal()
+  end
+
+  def lift_refusal(socket), do: socket
+
+  @doc """
+  Asks an open page's viewer again before `reload` reads `project` for
+  them, as its mount did (`template_or_viewable?/2`). Somebody who may not
+  view it any more is refused, once, however many changes follow; a refusal
+  is lifted when the answer is yes again. Give it the project as it is now
+  where the change may be to the project itself.
+  """
+  @spec while_viewable(
+          Phoenix.LiveView.Socket.t(),
+          map(),
+          (Phoenix.LiveView.Socket.t() -> Phoenix.LiveView.Socket.t())
+        ) :: Phoenix.LiveView.Socket.t()
+  def while_viewable(socket, project, reload) do
+    if template_or_viewable?(project, socket.assigns[:phoenix_kit_current_scope]),
+      do: socket |> lift_refusal() |> reload.(),
+      else: refuse_view(socket)
+  end
+
+  @doc "Refuses an open page whose viewer may not view its project any more, once."
+  @spec refuse_view(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def refuse_view(%{assigns: %{refused?: true}} = socket), do: socket
+
+  def refuse_view(socket) do
+    close_refused(
+      socket,
+      gettext("You no longer have access to this project."),
+      Paths.projects()
+    )
+  end
+
+  @doc "What a refused page renders: the reason, and nothing to send events to."
+  def refused_frame(assigns) do
+    ~H"""
+    <p class="p-4 text-sm text-base-content/70">{Phoenix.Flash.get(@flash, :error)}</p>
+    """
   end
 
   @doc """
@@ -1061,7 +1177,8 @@ defmodule PhoenixKitProjects.Web.Helpers do
       mode when mode in [:emit, :popup] ->
         with {:ok, lv} <- decode_embeddable_lv(lv_str),
              {:ok, session} <- decode_session(Map.get(params, "session")) do
-          emit_opened(socket, lv, sanitize_session_overrides(session))
+          session = session |> sanitize_session_overrides() |> from_page(socket)
+          emit_opened(socket, lv, session)
         else
           _ ->
             Logger.warning(
@@ -1081,6 +1198,15 @@ defmodule PhoenixKitProjects.Web.Helpers do
   end
 
   defp handle_open_embed(_event, _params, socket), do: {:cont, socket}
+
+  # A project's page runs the steps of the windows it opens itself.
+  defp from_page(
+         %{"step_intents" => _} = session,
+         %{view: PhoenixKitProjects.Web.ProjectShowLive} = socket
+       ),
+       do: Map.put(session, "step_intents", socket.assigns.project.uuid)
+
+  defp from_page(session, _socket), do: session
 
   @doc """
   Decodes a stringified module name into an atom, validating that the
@@ -1118,9 +1244,9 @@ defmodule PhoenixKitProjects.Web.Helpers do
   # Session keys the host owns. A session that came over the wire
   # (`phx-value-session` on an `open_embed` button is client-editable)
   # must never set identity or routing: `current_user_uuid` is what the
-  # embedded LV rebuilds its scope from, the other three route the
-  # frame's events.
-  @reserved_session_keys ~w(current_user_uuid mode pubsub_topic frame_ref)
+  # embedded LV rebuilds its scope from, the others route the frame's
+  # events.
+  @reserved_session_keys ~w(current_user_uuid mode pubsub_topic frame_ref host_ref)
 
   @doc """
   Drops the keys the host owns from a client-supplied session override.
@@ -1199,6 +1325,40 @@ defmodule PhoenixKitProjects.Web.Helpers do
   end
 
   @doc """
+  Who runs the next step of a task's window, from its session: the uuid of the
+  project whose page opened it, `"1"` when the host did not say which page, nil
+  when nobody does (the window links to the project's page instead).
+  """
+  @spec step_intents(map()) :: String.t() | nil
+  def step_intents(session) do
+    case Map.get(session, "step_intents") do
+      on when on in ["1", true] -> "1"
+      page when is_binary(page) -> page |> Ecto.UUID.cast() |> cast_or_nil()
+      _ -> nil
+    end
+  end
+
+  defp cast_or_nil({:ok, uuid}), do: uuid
+  defp cast_or_nil(:error), do: nil
+
+  @doc """
+  For the root of a page a host may lay in a flex item: on a phone what is in
+  the page (a strip of tabs that does not wrap) must not widen the item past the
+  screen. The page takes the width it is given and asks for none.
+  """
+  @spec phone_width() :: String.t()
+  def phone_width, do: "max-sm:w-0 max-sm:min-w-full"
+
+  @doc "The session of a window opened from this one: the same page runs its steps."
+  @spec with_step_intents(map(), Phoenix.LiveView.Socket.t()) :: map()
+  def with_step_intents(session, %{assigns: assigns}) do
+    case assigns[:step_intents] do
+      nil -> session
+      page -> Map.put(session, "step_intents", page)
+    end
+  end
+
+  @doc """
   Asks the page under the drawer to do something it owns — a task's
   "Ready to start", "Done" or "Reopen" opens that page's dialog
   (`ProjectShowLive` listens on its popup topic). The page runs it as its
@@ -1208,14 +1368,22 @@ defmodule PhoenixKitProjects.Web.Helpers do
   often one record's (an order) and shared by everyone who has it open, so
   every viewer's page hears it — and a page acts only on its own viewer's,
   never running one person's click under another's name.
+
+  One viewer may have several pages on the topic too, a sub-project's open over
+  its project's. The intent names the project whose page opened the window
+  (`page`, nil when the host did not say), and only that page acts.
   """
-  @spec emit_intent(Phoenix.LiveView.Socket.t(), String.t(), String.t()) :: :ok
-  def emit_intent(socket, event, uuid) when is_binary(event) and is_binary(uuid) do
-    do_broadcast(socket, :intent, %{
+  @spec emit_intent(Phoenix.LiveView.Socket.t(), String.t(), String.t(), map()) :: :ok
+  def emit_intent(socket, event, uuid, extra \\ %{})
+      when is_binary(event) and is_binary(uuid) do
+    payload = %{
       event: event,
       uuid: uuid,
-      user_uuid: PhoenixKitProjects.Activity.actor_uuid(socket)
-    })
+      user_uuid: PhoenixKitProjects.Activity.actor_uuid(socket),
+      page: if(socket.assigns[:step_intents] != "1", do: socket.assigns[:step_intents])
+    }
+
+    do_broadcast(socket, :intent, Map.merge(extra, payload))
 
     :ok
   end
@@ -1284,9 +1452,20 @@ defmodule PhoenixKitProjects.Web.Helpers do
     :ok
   end
 
+  @doc """
+  Whether an event of a host topic is for the popup host `host_ref`, or for a
+  page in it: one person may have the same page open twice, and both hosts hear
+  the topic. An event that names no host (the application's own) is for all, and
+  so is every event for a page that is in none.
+  """
+  @spec for_host?(map(), String.t() | nil) :: boolean()
+  def for_host?(payload, host_ref),
+    do: is_nil(host_ref) or Map.get(payload, :host_ref) in [nil, host_ref]
+
   defp do_broadcast(socket, event, payload) do
     case socket.assigns[:embed_pubsub_topic] do
       topic when is_binary(topic) and topic != "" ->
+        payload = Map.put(payload, :host_ref, socket.assigns[:embed_host_ref])
         ProjectsPubSub.broadcast_embed(topic, event, payload)
 
       _ ->

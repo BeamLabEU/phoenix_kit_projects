@@ -76,8 +76,8 @@ portal), dashboard widgets and a public issue portal.
   `priv/gettext/` and in core's for the shared strings (see Conventions →
   Gettext).
 - **No Errors module for HTTP error shapes** — `Errors.message/1` covers
-  `:not_found` / `:template_not_found` / `:task_not_found` plus a generic
-  fallback. Add a branch when a context function introduces a new
+  the context's own reasons (a record not found, why a block cannot be
+  inserted, …) plus a generic fallback. Add a branch when a context function introduces a new
   `{:error, atom}` shape.
 - **No direct `PhoenixKitStaff.*` calls** — the People doorway is the only
   sanctioned path (see Conventions).
@@ -316,12 +316,18 @@ Repo-local aliases:
   comment rendering.
 - **Embedding: identity ≠ authorization.** The `permission: "projects"` gate
   lives in core's `:phoenix_kit_ensure_admin` `on_mount`, which runs only for
-  router-mounted admin pages — never for an off-router `live_render`. Embedded
-  mutation handlers are therefore NOT role-gated;
-  `session["current_user_uuid"]` reconstructs the viewer for audit and the
-  comments composer only. The **host** must gate the embedding page to
-  projects-authorized users and source the uuid from its own trusted
-  server-side scope, never request params. Pass a string UUID, never a `%User{}`
+  router-mounted admin pages — never for an off-router `live_render`. So every
+  embeddable page asks its own rights (`Authz`) of the viewer it rebuilds from
+  `session["current_user_uuid"]`, at mount and at its events, and an embed
+  without the uuid is refused what needs one. A page that shows a project and
+  reloads on its messages asks `:view` again first
+  (`WebHelpers.while_viewable/3`; the task view in its own `load/3`) and
+  renders `refused_frame/1` while refused. One question is several reads: fold
+  a burst before it, as the project page does. A comment box on such a page is
+  named in `WebHelpers.comment_boxes/2`: the browser keeps its component for a
+  moment, and it would go on answering. Those checks trust the uuid: the
+  **host** must source it from its own trusted server-side scope, never request
+  params. Pass a string UUID, never a `%User{}`
   struct — a struct serializes the password hash into the client-readable
   signed session.
 - **Client-supplied embed sessions are sanitized.** `phx-value-session` on an
@@ -463,6 +469,12 @@ lib/phoenix_kit_projects/
 │                            # the assignee SET of a task / project / library task
 ├── calendar_display.ex, gantt_display.ex   # The two display-settings customizers
 ├── refs.ex, project_move.ex # Short names (key / `KEY-42`); moving a project in the tree
+├── gate.ex, checks.ex, order.ex   # What holds a step back: its conditions, the strict order
+├── check_catalog.ex, system_checks.ex   # Conditions the application answers
+├── handoffs.ex, quick_done.ex     # Whose turn it is; a Done held for a few seconds
+├── assignee_access.ex       # What being on a task gives (`assignee_access`)
+├── open_steps.ex, my_steps.ex     # What can be worked now, in many projects / for one person
+├── schedule.ex, work_amount.ex    # A project against its plan; hours and days added up
 ├── activity.ex, pub_sub.ex, resource_links.ex, errors.ex, paths.ex
 ├── gettext.ex, l10n.ex      # Own backend + content-locale helpers
 ├── ai_translatable.ex, ai_translate_binding.ex, dashboard_widgets.ex
@@ -475,6 +487,10 @@ lib/phoenix_kit_projects/
     ├── helpers.ex       # embed identity, translate_catalog/1, smart-link glue
     ├── list_ui.ex       # column visibility, search coercion, client haystacks
     ├── project_list_columns.ex  # the projects list's columns as data: families, sorts, filters
+    ├── check_draft.ex   # the conditions a form holds until it is saved
+    ├── gate_hints.ex    # why a step is held back, said before the press
+    ├── insert_block.ex  # "Insert a block": who may, which templates, the window
+    ├── view_guard.ex    # `:view` asked again while a page is open (`assignee_access`)
     ├── routes.ex        # the public portal routes (route_module/0)
     ├── *_live.ex        # the LiveViews (below)
     └── widgets/*.ex     # the dashboards LiveComponents
@@ -541,6 +557,7 @@ dashboard); `PortalLive` (public); `ProjectsSettingsLive`; `ListRedirectLive`
 | `Schemas.ProjectKey` | `phoenix_kit_project_keys` (V22 — every key a project has had; trigger-maintained, read-only schema) |
 | `Schemas.AssignmentFile` | `phoenix_kit_project_assignment_files` (V27 — which task holds which Storage file; `inline` for a description picture) |
 | `Schemas.AssignmentAssignee` | `phoenix_kit_project_assignment_assignees` (V29 — a task's assignees, one person/team/department each; written only through `Assignment.changeset/2`, under the task row's lock) |
+| `Schemas.AssignmentCheck` | `phoenix_kit_project_assignment_checks` (V32 — a task's conditions, before it starts / before it is closed: who ticks each and who ticked it; written only through `Checks`) |
 | `Schemas.ProjectAssignee` | `phoenix_kit_project_assignees` (V30 — a project's assignees, a sub-project's too; same shape as the task's, written only through `Project.changeset/2`, under the project row's lock) |
 | `Schemas.TaskDefaultAssignee` | `phoenix_kit_project_task_assignees` (V30 — a library task's default assignees; written only through `Task.changeset/2`, under the task row's lock) |
 | (no schema module) | `phoenix_kit_project_task_counters` (V22 — the last task number handed out per project) |
@@ -573,6 +590,7 @@ Messages are `{:projects, event_atom, payload_map}` tuples.
 | `projects:templates` | template-project mutations |
 | `projects:project:<uuid>` | one project (safe against cross-tenant fan-out — you need the uuid) |
 | `projects:popup:<socket id>` | one router-mounted project page's private frame topic; UI-intent verbs only, never content verbs |
+| `projects:done:<user uuid>` | one person's held Dones (`quick_done`, `QuickDone`): `:held`, `:undone`, `:written` with its outcome |
 
 `{:projects, :assignment_status_changed, %{uuid, project_uuid, from, to}}` goes
 to `projects:all` and the project's topic from every path that changes an
@@ -664,8 +682,10 @@ it answers false, and fails closed when it is missing.
 
 These gates are checked against the embed's reconstructed scope too, so an
 embed of `TasksLive` (writes), `TaskFormLive` or `ProjectsSettingsLive` must
-pass a `current_user_uuid` holding the sub-key — an anonymous embed is
-read-only or refused, unlike the other embeddable pages.
+pass a `current_user_uuid` holding the sub-key. `TemplatesLive`, the list of
+`TasksLive` and the new-project form ask the module key: without it they show
+the refusal and read no template and no library task, and `OverviewLive` counts
+0 on its Task Library and Templates tiles.
 
 Comment moderation (`phoenix_kit_comments`' `moderatable_resources/2`, on
 `ResourceLinks` and `CommentNotices`, answered by `CommentModeration`):
@@ -694,7 +714,11 @@ orthogonal to "may this caller use it"). Roles are ordered
 `:comment`, `:upload_files`, `:manage_members`, `:manage_modules`,
 `:edit_settings`, `:set_health`, `:archive_project`, `:delete_project`, plus
 whatever an extension declares in `permission_actions`. Unknown actions resolve
-fail-closed for non-admin callers. `opts[:context]` is `:admin` (default) or
+fail-closed for non-admin callers. An archived project's tasks are read-only:
+`:create_tasks`, `:edit_tasks`, `:delete_tasks`, `:assign_tasks`,
+`:update_status` and `:set_health` are false for everyone, the admin override
+included, on the project's own `archived_at` only (`archived_read_only?/2`;
+context functions and `can_role?/3` do not ask it). `opts[:context]` is `:admin` (default) or
 `:public`; the admin override does NOT apply under `:public` — a site admin
 browsing the public portal is a visitor.
 
@@ -735,6 +759,11 @@ browsing the public portal is a visitor.
   default, so an install that never saved the tab reads what it read
   before. Read in one cached batch (`Settings.get_settings_cached/1`) per
   `Features` context, never per row.
+- `projects_check_enabled:<key>` — whether the site switched on a check the
+  application declares (`CheckCatalog.set_enabled/2`: on only for a key the
+  catalog holds, off for any key; off unless set). Read through `Settings`,
+  `module: "projects"`. The function checks no right and writes no history:
+  the caller checks `Authz.settings?/1` and logs the change.
 - `projects_admin_all_backfilled`, `projects_api_keys_permissions_backfilled`,
   `projects_manage_library_backfilled`, `projects_settings_backfilled`,
   `projects_checklist_flags_backfilled` — one-time `migrate_legacy/0` flags. One-way and one-time on purpose:
@@ -754,7 +783,7 @@ browsing the public portal is a visitor.
   `metadata.via = "api"`, `metadata.api_key` and `metadata.api_key_name`, with the
   key's minter as `actor_uuid`.
 - `projects.task_dependency_added/removed`, `projects.dependency_added/removed`
-- `projects.assignment_created/updated/started/completed/reopened/removed`
+- `projects.assignment_created/updated/started/completed/reopened/removed/skipped`
 - `projects.assignment_made_ready` / `projects.assignment_made_idle` (a person moved a
   task between `waiting` and `todo`), `projects.assignment_ready` (the
   notice that a task can start, written by `Handoffs`)
@@ -774,6 +803,8 @@ browsing the public portal is a visitor.
   files, V27; `resource_uuid` the task)
 - `projects.feature_default_set` (Settings → Project Features;
   `resource_type: "projects_settings"`, `metadata.flag` / `enabled`)
+- `projects.system_check_set` (Settings → Checks, a check switched on or off;
+  `resource_type: "projects_settings"`, `metadata.check_key` / `enabled`)
 - a repeating task's next occurrence is a `projects.assignment_created` with
   `metadata.repeat_of` (the finished task) and `auto: true`, under the actor
   whose write finished it (`Repeats.next/2`, called from `Handoffs`)
@@ -788,7 +819,7 @@ browsing the public portal is a visitor.
 
 Owns a versioned chain: `PhoenixKitProjects.Migrations.Schema` via
 `migration_module/0`, marker `pkp_schema:<N>` as a `COMMENT ON TABLE` on
-`phoenix_kit_projects`, currently **V30** (V27: `phoenix_kit_project_assignment_files`,
+`phoenix_kit_projects`, currently **V32** (V27: `phoenix_kit_project_assignment_files`,
 a task's own files — `assignment_uuid` / `file_uuid` both `ON DELETE CASCADE`,
 `inline` for an image placed in the description; V28: `repeat_rule JSONB` on
 assignments; V29: `phoenix_kit_project_assignment_assignees`, several
@@ -797,8 +828,17 @@ mirror, and `down` refuses while a task has several; V30:
 `phoenix_kit_project_assignees` and `phoenix_kit_project_task_assignees`, the
 same for a project — a sub-project is one — and a library task's defaults,
 backfilled from the single columns for a holder with exactly one and none
-otherwise; `down` rebuilds the mirror and refuses while a holder has several).
-⚠️ `ExpectedSchema` was extended by hand for V27–V30: core's
+otherwise; `down` rebuilds the mirror and refuses while a holder has several;
+V31 is not here: it is #73's, an event called off, if #73 is merged first; if
+not, #73 takes V33, because a database at 32 is not offered a V31 that comes
+later; V32:
+`phoenix_kit_project_assignment_checks`, the conditions of a task, with `mode` /
+`check_key` / `params` and the system's tick and hint for those the application
+answers, `tasks.checks JSONB`, a library task's defaults copied into the tasks
+made from it, and `optional` / `skipped` on assignments, a step that may not be
+needed and one closed that way — `down` refuses rather than lose what people
+entered).
+⚠️ `ExpectedSchema` was extended by hand for V27–V32: core's
 generator cannot build this chain without the staff/entities prerequisites —
 regenerate it with core when that is possible. `mix phoenix_kit.update` applies it
 in hosts by comparing `current_version/0` against
@@ -1645,7 +1685,100 @@ secret, retries with backoff, and a delivery log). Until then an agent polls
 | Whiteboards | A board's shapes are core annotations anchored by `target_type: "projects_whiteboard"` + `target_uuid`; `file_uuid` stays nullable so file-backed boards keep rendering through the file viewer. | [`dev_docs/guides/whiteboards.md`](dev_docs/guides/whiteboards.md) |
 | Dashboard widgets | One-way contract: this module never depends on `phoenix_kit_dashboards`. Every widget guards its reads behind `Helpers.available?/0` and `Statuses.available?/0` and renders an empty state rather than crashing the host board; a stateful LiveComponent's `render/1` returns a single static root. | [`dev_docs/guides/dashboard-widgets.md`](dev_docs/guides/dashboard-widgets.md) |
 | History, hand-offs and notices | A project's story is READ, never copied: `History.list/2` merges the activity rows of the project and its tasks, the comments and the ledger at read time. Every status change passes `Handoffs.status_changed/2` from the two announce sites (`Projects.broadcast_status_changed/3`, `Outline.announce_status_change/1`) — a new status path must go through one of them. Notices are written per recipient in THEIR language (`Notices`); `Activity.log/2` decorates any entry with a `target_uuid` and writes history actions `permanent`. Times print in the viewer's zone (`L10n`, settled in `assign_embed_user/2`); a typed time is read with `L10n.from_wall/1`. | [`dev_docs/guides/history-and-handoffs.md`](dev_docs/guides/history-and-handoffs.md) |
-| Schedule math and completion | Durations normalize to hours through `Task.to_hours/3` only; per-task `counts_weekends` overrides the project setting. `recompute_project_completion/1` runs after every assignment status/progress/removal change. | [`dev_docs/guides/schedule-math.md`](dev_docs/guides/schedule-math.md) |
+| Schedule math and completion | Durations normalize to hours through `Task.to_hours/3` only; per-task `counts_weekends` overrides the project setting. Back into days only step by step (`WorkAmount`, `Task.to_days/2`), never a total by one divisor; `WorkAmount.text/2` is the one wording. Where the strict order acts on a started project, `ScheduleLayout` lays the tree out from the facts and `Schedule` says behind only when an open step is past what a person promised for it (`deadline`, own dates), else past the working day its planned end falls on. `recompute_project_completion/1` runs after every assignment status/progress/removal change. | [`dev_docs/guides/schedule-math.md`](dev_docs/guides/schedule-math.md) |
+
+### System checks host contract (conditions the system answers)
+
+A condition has a `mode` (`manual` | `system` | `system_or_manual`) and, for
+the last two, a `check_key` the application declares. Nothing here names a
+host concept (`host.*` are examples). The declaration, `translate/1`, the
+degraded catalog and when the host is asked are in the moduledocs of
+`PhoenixKitProjects.CheckCatalog` and `PhoenixKitProjects.SystemChecks`. What
+a host has to do:
+
+1. **Declare** `phoenix_kit_project_checks/0` (the shape is in `CheckCatalog`;
+   the only param type is `:integer`). A check is off until the site switches
+   it on.
+2. **Answer**: `answer/1` is **pure** — it gets a batch and reads nothing of the
+   calling process. It runs in a task of `PhoenixKitProjects.AskSupervisor`,
+   3 s per batch. An API `transition` with an `Idempotency-Key` holds a pool
+   connection for the whole question, so do not depend on a second one.
+
+   ```elixir
+   # [%{ref: 1, key: "host.paid_at_least", params: %{"percent" => 50},
+   #    root_project_uuid: uuid, project_uuid: uuid}, …]
+   %{1 => {:ok, true}}   # {:ok, false, "awaiting"} | {:error, term}
+   ```
+
+   The hint code (`[a-z0-9_]`, ≤ 64) is all the module stores and the API
+   shows; `hint_text/1` words it, in the viewer's process.
+3. **Supervisors**: `PhoenixKitProjects.children/0` returns `AskSupervisor` and
+   `SignalSupervisor`. A host that does not collect module children starts
+   them itself; without them nothing is asked. While the host is not heard
+   (also when it is down or slow) a standing tick stays and a never-ticked
+   `system` condition stays open: nobody can tick it by hand while its check
+   is switched on. Say so in the release notes.
+4. **Signal** what a check reads changing:
+   `PhoenixKitProjects.SystemChecks.data_changed(project_uuid | [uuid])`,
+   **after the commit**.
+
+### What holds a step back: conditions and the strict order
+
+`Gate` is the one place for the rule; every way to start or close a task (the
+page, the board, the forms, the typed list, the API, a parent closing with its
+subtasks) ends in it, and only a move forward is judged. A new way to change a
+status goes through `Projects` / `Outline`, never past them.
+
+- **Conditions** (`Checks`, the `conditions` flag). Off, none can be added; the
+  ones a task has are shown, ticked, removed and enforced all the same. A copy
+  of a task carries them unticked; a task made from the library takes its
+  conditions only where the flag acts (`Checks.from_library/2`). The system
+  neither ticks nor asks in an archived project.
+- **The strict order** (`strict_order`, `Order`). A task cannot be started or
+  closed while a dependency of it, of a task above it or of the block it sits
+  in is open. Like `assignee_access`, `turn_passing` and `quick_done` it is off
+  by default, not in "Full", and acts on everything below a project that turns
+  it on: ask `Order.enabled_map/1`, never `Features.on?/2` of the one project.
+  Where it acts, a dependency or a move that would close a circle through a
+  parent is refused (`:dependency_cycle`); one nested in the typed list is
+  not, and a circle that was there before, or comes with a template, stays.
+- **The turn** (`turn_passing`, `Handoffs`) passes when the last thing a step
+  waits on is gone, by a Done or otherwise: a dependency taken off, a step
+  before it deleted, held or moved away, a block taken out of the project. A
+  new write of that kind reads `Handoffs.held_up/1` before and calls
+  `let_go/2` after. It is judged once per write, so several changes that
+  belong together go in one `Handoffs.batch/1`. By itself it passes in a
+  started project only; the start opens the first steps (`release_first/1`)
+  and tells nobody of them. The people inside a block hear that it is on hold
+  and that it goes on, without the name of a task in a project they may not
+  open.
+- **A step that may not be needed** (`optional`, set on the task's form where
+  the strict order acts). "Not needed" closes it: `status` is `done` and
+  `skipped` is set, so what waits on it goes on. The order is asked, the
+  conditions are not. A reopen takes the mark away.
+- **What the page says in advance** (`Web.GateHints`). The page reads the
+  conditions, the order and the switches once for all the projects it draws
+  (`build_many/3`); keep it so, the reads must not grow with the sub-projects
+  that are open. A step held back is `aria-disabled`, not `disabled`: the keys
+  reach it, and where the press goes to the server it answers with the reason.
+- **The next step as a button on the row** is drawn only where `strict_order` or
+  `quick_done` acts; with both off a row is what it was before them. A flag may
+  carry a `note`, one line under its name on the project's modules page and on
+  the creation form: these two say it there.
+
+### Inserting a block
+
+`Projects.insert_template_copy/3` copies a root template into a project or a
+template as a sub-project, its row the last one, with no dependencies. The
+rights are the caller's to ask (`Web.InsertBlock.allowed?/2`). The template's
+`settings` are cut down to how the block works; who may see or do what is the
+new sub-project's default. Every step is copied as waiting, its conditions
+unticked; files, deadlines, own dates, the repeat rule and the description's
+translations stay behind, as in a project made from a template. Nothing is
+released by the insert itself: with `turn_passing` the block's start (or the
+end of what it waits on) lets its first steps go, elsewhere a person does. An
+ongoing block starts at once. A block without a task is never done by itself and
+holds what waits on it; the caption says so.
 
 ### Embedding host contract
 
@@ -1906,14 +2039,58 @@ reference:
   sub-project's own page; each row's release right is checked in its own
   project, Keep idle and the notify ticks work as for a task, Cancel leaves
   them waiting. The API, a job or any other process collects nothing, so
-  nothing is released.
+  nothing is released. Under `turn_passing` the turn passes all the same:
+  the blocks behind the finished one are entered at once (no dialog lists
+  them), and the waiting steps go on wherever no dialog holds them.
+- **Access by a task** (`assignee_access`, opt-in, `AssigneeAccess`): someone
+  with one task in the tree, by themselves or through a team or a department,
+  reads all of it as a viewer does and works their own tasks. It is not a
+  role, and the API does not read it. It stays after the task is done; it ends
+  when they are taken off the task, when the account or the staff record is
+  not active, or when the flag goes off. The flag's `note` says the same to
+  whoever switches it on: change both together. The project page and the task
+  window ask `:view` again before every click there (`Web.ViewGuard`).
+- **"My steps"** (`MySteps`, the top of My Projects): the viewer's open steps
+  in `Members.listed_projects/1` and the blocks inside, counted as
+  `AssigneeAccess.tasks_among/3` counts them, with the SHOWN status (a step
+  the strict order holds waits). Everything is read for all projects at once;
+  keep it so, the page reloads on every burst of changes in or above its
+  projects (`MySteps.around/1`), and on what can list another one. What is
+  under way and what a step reads as is one rule, `OpenSteps` (over `Order.blockers/2`
+  and `Handoffs.under_way/1`); a host asks `OpenSteps.by_root/1` for the
+  steps that can be worked now in many projects. It checks no rights. A Done
+  the viewer holds reads as held there, with Undo, and its outcome is said
+  there unless the project page inside says it; a refusal stays until it is
+  closed. The words and the button are `Web.HeldDone`, shared with the page.
+- **The bell on My Projects** is core's own (`NotificationsBell`), embedded as
+  `LayoutWrapper` does it: core draws it in the admin header only.
+- **Done without the dialog** (`quick_done`, opt-in, off in every archetype,
+  acts on the projects below): a Done is held for six seconds by `QuickDone`,
+  one supervised process of the application, and then written by
+  `ProjectShowLive.write_held_done/1` — the dialog confirmed untouched, run
+  with no page, everything judged again with the person's rights read afresh.
+  Never write it from the page or from the page's `terminate/2`: the page may
+  be gone or be a nested embed. An application that stops in order has the held
+  ones written first; a crash or a kill loses them, and the task stays open. The dialog stays where only a person can answer
+  (`Handoffs.asks_someone?/2`: the turn does not pass and something would be
+  ready, here or in a project above that this Done finishes), for "Done with a
+  comment…" (`"ask" => "1"`) and in the typed list, which has no place for
+  "Undo". The question is asked AGAIN at the write: two steps held together, or
+  `turn_passing` switched off meanwhile, can leave a row to a person; the step
+  is closed, the row stays waiting, and the page asks. The write acts as the
+  role the person was acting in (`held.acting`), and refuses when that role is
+  gone. A held step is found by its project, not by the rows drawn (folded
+  blocks). A new thing the dialog does by default belongs in
+  `confirm_next_up/4` / `after_done/3`, which both ways run.
 - **Task ⇄ sub-project in place** (`TaskConversion`): needs `:edit_tasks` +
   `:create_tasks` on the project the row sits in (an expanded sub-project's
   task is converted in ITS project), and, back to a task, `:edit_tasks` in
   BOTH the project the row sits in and the sub-project (Max, 2026-10-31:
-  "Go with B"); the sub-project is archived as part of the conversion under
-  that rule, not the owner-level `:archive_project`, and its tasks move
-  into the list.
+  "Go with B"). What waited on an open subtask waits on the new sub-project
+  where the order is strict or the turn passes (`wait_on_block/3`), and keeps
+  waiting on the row on the way back. The sub-project is archived as part of
+  the conversion under that rule, not the owner-level `:archive_project`, and
+  its tasks move into the list.
 - **A task's files** (`Attachments.store_task_file/…`, V27,
   `Web.Components.TaskFiles`, registered in `FileReferences`): stored through
   core Storage in a folder per task; each upload, paste and removal re-checks

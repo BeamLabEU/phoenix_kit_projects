@@ -727,6 +727,64 @@ defmodule PhoenixKitProjects do
             default: true,
             requires: ["subprojects"],
             site_default: true
+          },
+          # A task cannot be started or closed while what it waits on is
+          # open (its dependencies, and those of the tasks above it and of
+          # the block it sits in). Off by default, and not in "Full": a
+          # project opts in; it acts on everything below a project that
+          # turns it on. This switch and "quick_done" also put the next step
+          # on the task's row as a button.
+          %{
+            key: "strict_order",
+            label: gettext_noop("Strict order"),
+            note: gettext_noop("Each task's row also has its next step as a button."),
+            default: false,
+            requires: ["dependencies"]
+          },
+          # The conditions of a task: what is ticked before it starts and
+          # before it is closed. Off, none can be added; the ones a task has
+          # are shown, ticked, removed and enforced all the same. It acts on
+          # everything below a project that turns it on.
+          %{
+            key: "conditions",
+            label: gettext_noop("Conditions on tasks"),
+            default: false,
+            site_default: true
+          },
+          # The people on a task — a team's and a department's members too —
+          # may see the project's tree and work their own tasks
+          # (`AssigneeAccess`). Off by default and not in "Full": a project
+          # opts in; it acts on everything below a project that turns it on.
+          %{
+            key: "assignee_access",
+            label: gettext_noop("Assignees can open and work their tasks"),
+            note:
+              gettext_noop(
+                "A person with one task here reads everything a viewer reads, in this project and the ones below it: all tasks, comments and files, the hours with their report and AI cost, and the history. They work only their own tasks. Access stays after the task is done. It ends when they are taken off the task, when their account or staff record is switched off, or when this is switched off."
+              ),
+            default: false,
+            requires: []
+          },
+          # The turn passes on by itself: a Done releases what waited on it
+          # and a block whose turn has come is entered (`Handoffs`). Off by
+          # default and not in "Full"; it acts on everything below a project
+          # that turns it on. Separate from who may open the tree.
+          %{
+            key: "turn_passing",
+            label: gettext_noop("The next step opens by itself"),
+            default: false,
+            requires: ["dependencies"]
+          },
+          # Done closes a task without the "Next up" dialog, after a few
+          # seconds in which it can be taken back (`QuickDone`). Off by
+          # default and not in "Full"; it acts on everything below a project
+          # that turns it on.
+          %{
+            key: "quick_done",
+            label: gettext_noop("Done without questions, with Undo"),
+            note: gettext_noop("Each task's row also has its next step as a button."),
+            default: false,
+            requires: []
           }
         ],
         # Hours: the work ledger read back — who worked, on what, when —
@@ -1539,6 +1597,40 @@ defmodule PhoenixKitProjects do
     ]
   end
 
+  # First the two supervisors of the system's answers (`SystemChecks`): the
+  # questions put to the host (no limit: each is bounded by its own timeout)
+  # and the host's signals (`data_changed/1`; at most 50 at a time, so a burst
+  # of signals cannot take the places of the questions). The host's core
+  # collects them from every module and starts them with the application.
+  # Then what holds a Done that can be taken back (`QuickDone`), after the
+  # supervisor its writes run under.
+  @impl PhoenixKit.Module
+  def children do
+    [
+      Supervisor.child_spec({Task.Supervisor, name: PhoenixKitProjects.AskSupervisor},
+        id: PhoenixKitProjects.AskSupervisor
+      ),
+      Supervisor.child_spec(
+        {Task.Supervisor, name: PhoenixKitProjects.SignalSupervisor, max_children: 50},
+        id: PhoenixKitProjects.SignalSupervisor
+      ),
+      Supervisor.child_spec({Task.Supervisor, name: PhoenixKitProjects.DoneSupervisor},
+        id: PhoenixKitProjects.DoneSupervisor
+      ),
+      PhoenixKitProjects.QuickDone
+    ]
+  end
+
+  # The Checks tab is searched for only where the tab is there.
+  defp with_checks_search(search) do
+    if PhoenixKitProjects.CheckCatalog.declared?() do
+      entry = %{label: "Checks", tab: "checks", keywords: "system condition automatic enable"}
+      List.insert_at(search, 2, entry)
+    else
+      search
+    end
+  end
+
   @impl PhoenixKit.Module
   def settings_tabs do
     [
@@ -1562,22 +1654,28 @@ defmodule PhoenixKitProjects do
         metadata: %{
           description: "Defaults for the projects module.",
           keywords: "project task tasks workflow",
-          search: [
-            %{
-              label: "New Project Page",
-              tab: "creation",
-              keywords: "form create preset blocks"
-            },
-            %{label: "Project Features", tab: "features", keywords: "flags defaults billable"},
-            %{
-              label: "Workflow Statuses",
-              tab: "statuses",
-              keywords: "status entity translations"
-            },
-            %{label: "Task List Controls", tab: "list_controls", keywords: "lens sort threshold"},
-            %{label: "Timeline Chart", tab: "timeline", keywords: "gantt bars labels"},
-            %{label: "Calendar", tab: "calendar", keywords: "overdue weekends month"}
-          ]
+          search:
+            [
+              %{
+                label: "New Project Page",
+                tab: "creation",
+                keywords: "form create preset blocks"
+              },
+              %{label: "Project Features", tab: "features", keywords: "flags defaults billable"},
+              %{
+                label: "Workflow Statuses",
+                tab: "statuses",
+                keywords: "status entity translations"
+              },
+              %{
+                label: "Task List Controls",
+                tab: "list_controls",
+                keywords: "lens sort threshold"
+              },
+              %{label: "Timeline Chart", tab: "timeline", keywords: "gantt bars labels"},
+              %{label: "Calendar", tab: "calendar", keywords: "overdue weekends month"}
+            ]
+            |> with_checks_search()
         }
       )
     ]

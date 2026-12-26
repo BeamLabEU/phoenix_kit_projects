@@ -46,12 +46,11 @@ ran in our own UI yet stayed un-insertable until it was added to the list.)
 > ⚠️ **Identity ≠ authorization.** The `permission: "projects"` gate lives
 > in core's `:phoenix_kit_ensure_admin` `on_mount`, which runs only for
 > router-mounted admin pages — **never** for an off-router `live_render`
-> mount. So embedded mutation handlers are NOT role-gated, and
-> `current_user_uuid` reconstructs the viewer for audit + the comments
-> composer only. **The host MUST gate the embedding page to
-> projects-authorized users** (and source the uuid from its own trusted
-> scope, never request params — the signed session stops client tampering,
-> not unauthorized hosts).
+> mount. So every embeddable page asks its own rights of the user named by
+> `current_user_uuid`, at mount and at its events, and an embed without the
+> uuid is refused what needs one. Those checks trust the uuid: **source it
+> from the host's own trusted scope, never request params** (the signed
+> session stops client tampering, not a host passing on what it was sent).
 
 Common shape for **read-only LVs** (Overview / Projects / Templates /
 Tasks / ProjectShow / ProjectGantt):
@@ -61,7 +60,9 @@ Tasks / ProjectShow / ProjectGantt):
    id: "embedded-projects-overview",
    session: %{
      "wrapper_class" => "flex flex-col w-full px-4 py-6 gap-6",
-     # Viewer identity — needed for the comments composer + activity actor.
+     # Viewer identity — what the page's rights are asked of, besides the
+     # comments composer + activity actor. Templates and Tasks list nothing
+     # without a viewer who may enter the module.
      # Source from the host's own authenticated scope, never request params.
      "current_user_uuid" => @phoenix_kit_current_scope.user.uuid
    })}
@@ -158,10 +159,18 @@ live_render(@socket, PhoenixKitProjects.Web.PopupHostLive,
   struct — a struct would serialize the password hash into the
   client-readable signed `live_render` session. Absent / unknown / inactive
   uuid degrades to an anonymous scope (composer disabled), never crashes.
-  Backward-compatible. The reconstructed scope is a mount-time snapshot
+  A page that needs a right refuses an anonymous viewer. The
+  reconstructed scope is a mount-time snapshot
   with no live refresh hook, so a mid-session permission change isn't
-  reflected until remount. `PopupHostLive` forwards this key into every
-  child session, so a host using it passes the uuid once.
+  reflected until remount. A seat in the project is read each time it is
+  asked: the project page, its Timeline and Calendar and the task view ask
+  `:view` again when the project or its members change, and a viewer who has
+  lost it gets `:closed` (navigate mode: leaves the page) and a page with
+  the reason alone, until the project says the right is back. One that comes
+  or goes through the project above, or through a team, is not announced
+  there: it shows with the next change, or when the page is opened again.
+  `PopupHostLive` forwards this key into every child session, so a host
+  using it passes the uuid once.
 - `session["redirect_to"]` — form LVs only. String path. When set,
   `push_navigate` on save / mount-error fires to this path instead of
   the admin default. Lets the host close a modal, refresh state, etc.
@@ -181,6 +190,16 @@ live_render(@socket, PhoenixKitProjects.Web.PopupHostLive,
 - `id:` opt on `live_render` should be unique per logical embed (e.g.
   include the resource UUID) so two embeddings of the same LV on one
   page don't collide.
+
+## A sticky bar of the host's own: `--pkp-sticky-top`
+
+On a phone what the project page says (a held Done with its Undo, a refusal)
+sticks `4.5rem` from the top of the window, right under core's header. A host
+with a bar of its own below that header sets the CSS variable
+`--pkp-sticky-top` on an element around the page, or on `:root`, to where its
+bar ends, e.g. `--pkp-sticky-top: calc(4.5rem + 40px)`. The rows a link scrolls
+to keep clear of the bar too. Inside a popup, which
+scrolls by itself, it is `0.5rem` whatever the host says.
 
 ## Behavior notes
 
@@ -213,6 +232,7 @@ a PubSub broadcast on a host topic:
 | `"mode"` | `"navigate"` | — | `"emit"` switches all nav sites to broadcast; `"popup"` broadcasts only the sites that opt in (forms) and keeps page links |
 | `"pubsub_topic"` | `nil` | `mode in ["emit", "popup"]` | Host-supplied topic |
 | `"frame_ref"` | `nil` | inherited from PopupHost | Race-safe pop identity |
+| `"host_ref"` | `nil` | inherited from PopupHost | Which host the view is in; in every payload, so two tabs of one person do not share their windows |
 | `"close_on"` | `["closed"]` | — | Subset of `["closed", "saved", "deleted"]` |
 
 Event vocabulary (UI-intent verbs, disjoint from
@@ -278,7 +298,7 @@ page as another frame.
 **Client-supplied sessions are sanitized.** The `phx-value-session`
 on an `open_embed` button is client-editable; `sanitize_session_overrides/1`
 drops the host-owned keys (`current_user_uuid`, `mode`, `pubsub_topic`,
-`frame_ref`) at both ends — the emitter's `open_embed` handler and
+`frame_ref`, `host_ref`) at both ends — the emitter's `open_embed` handler and
 `PopupHostLive` before it stamps the frame's session — so a crafted
 payload cannot open a form as another user or re-route its events.
 Never `put_new` an identity key from a wire session.

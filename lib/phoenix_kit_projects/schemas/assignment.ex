@@ -14,7 +14,14 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
 
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKitProjects.L10n
-  alias PhoenixKitProjects.Schemas.{AssignmentAssignee, Dependency, Project, Task}
+
+  alias PhoenixKitProjects.Schemas.{
+    AssignmentAssignee,
+    Dependency,
+    Project,
+    Task
+  }
+
   # SHADOW schemas (staff-optional seam): projects' own read-only
   # mappings over the core-owned staff tables — see PhoenixKitProjects.People.
   alias PhoenixKitProjects.People.{Department, Person, Team}
@@ -62,6 +69,8 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
           started_at: DateTime.t() | nil,
           deadline: DateTime.t() | nil,
           repeat_rule: map() | nil,
+          optional: boolean(),
+          skipped: boolean(),
           start_time: Time.t() | nil,
           end_time: Time.t() | nil,
           parent_uuid: UUIDv7.t() | nil,
@@ -140,6 +149,10 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
     # How the task comes back once done (V28, `PhoenixKitProjects.Repeats`):
     # `%{"every" => n, "unit" => "day" | "week" | "month"}`, nil: it does not.
     field(:repeat_rule, :map)
+    # V32 — `optional`: the step may not be needed; `skipped`: it was closed
+    # as not needed (its status is `done`). Server-set, never cast from a form.
+    field(:optional, :boolean, default: false)
+    field(:skipped, :boolean, default: false)
 
     belongs_to(:project, Project, foreign_key: :project_uuid, references: :uuid)
     belongs_to(:task, Task, foreign_key: :task_uuid, references: :uuid)
@@ -197,12 +210,12 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
                estimated_duration_unit counts_weekends progress_pct track_progress priority
                translations assigned_team_uuid assigned_department_uuid assigned_person_uuid
                waiting_on origin start_date end_date start_time end_time deadline
-               repeat_rule)a
+               repeat_rule optional)a
 
   # Server-only fields: set by trusted server code (completion tracking,
   # provenance), never cast from untrusted form params. Use `status_changeset/2`.
   @server_only ~w(completed_by_uuid completed_at created_by_uuid created_by_key_uuid
-                  started_by_uuid started_by_key_uuid words_by_key_uuid started_at)a
+                  started_by_uuid started_by_key_uuid words_by_key_uuid started_at skipped)a
 
   @doc """
   Form-facing changeset. Does NOT allow setting `completed_by_uuid` or
@@ -231,6 +244,7 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
 
   defp validate(changeset) do
     changeset
+    |> mark_skipped()
     |> stamp_started()
     |> validate_required(@required)
     |> inline_image_refs()
@@ -270,6 +284,28 @@ defmodule PhoenixKitProjects.Schemas.Assignment do
     )
     |> task_xor_child_constraints()
   end
+
+  # "Not needed" is a way of closing an optional row, set in the write that
+  # closes it. Every other change of status takes the mark off; forced, so
+  # it is written over a row marked since the caller read it.
+  defp mark_skipped(changeset) do
+    cond do
+      get_change(changeset, :skipped) == true ->
+        if get_change(changeset, :status) == "done" and get_field(changeset, :optional),
+          do: changeset,
+          else: add_error(changeset, :skipped, not_skippable_message())
+
+      get_change(changeset, :status) ->
+        force_change(changeset, :skipped, false)
+
+      true ->
+        changeset
+    end
+  end
+
+  @doc false
+  def not_skippable_message,
+    do: gettext("only an optional task that is still open can be marked as not needed")
 
   defp validate_dates(changeset) do
     with %Date{} = from <- get_field(changeset, :start_date),

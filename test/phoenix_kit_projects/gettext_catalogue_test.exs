@@ -61,6 +61,26 @@ defmodule PhoenixKitProjects.GettextCatalogueTest do
     end
   end
 
+  test "the button \"Open\" is a verb in every language, not the state of a thing" do
+    said =
+      for locale <- @locales, into: %{} do
+        {locale,
+         Gettext.with_locale(PhoenixKitProjects.Gettext, locale, fn ->
+           Gettext.pgettext(PhoenixKitProjects.Gettext, "button", "Open")
+         end)}
+      end
+
+    assert said == %{
+             "de" => "Öffnen",
+             "es" => "Abrir",
+             "et" => "Ava",
+             "fr" => "Ouvrir",
+             "it" => "Apri",
+             "pl" => "Otwórz",
+             "ru" => "Открыть"
+           }
+  end
+
   # ── Code against catalogue ───────────────────────────────────────
 
   @lib Path.expand("../../lib", __DIR__)

@@ -15,6 +15,8 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
     * `words_block/1` — the language tabs (with the AI translate button)
       over the translatable fields, and only those: the wrapper re-mounts
       on a language switch;
+    * `kept_note/1` — "changed while you were offline", with the button that
+      puts the typed text back;
     * `status_choices/1` — the status as a row of coloured choices, one
       press each.
 
@@ -323,6 +325,39 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
 
   # ── The words, per language ───────────────────────────────────────
 
+  attr(:id, :string, required: true)
+  slot(:inner_block, required: true)
+
+  @doc """
+  The hidden note inside a form that carries its record's version
+  (`Helpers.record_version/1`). The `PkpKeepStack` hook shows it when the
+  record has changed during a dropped connection, instead of putting the typed
+  text back over the newer save. Its second line is for a Save pressed while the
+  text was still coming back and not sent.
+  """
+  def kept_note(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      phx-update="ignore"
+      data-pkp-kept-note
+      hidden
+      role="status"
+      class="alert alert-warning text-sm py-2"
+    >
+      <span>
+        <span data-pkp-kept-words>{render_slot(@inner_block)}</span>
+        <span data-pkp-not-saved hidden>
+          {gettext("Nothing has been saved yet: look the form over and save again.")}
+        </span>
+      </span>
+      <button type="button" class="btn btn-sm" data-pkp-apply-kept>
+        {gettext("Put my edits back")}
+      </button>
+    </div>
+    """
+  end
+
   @doc """
   The language tabs (the AI translate button in their row) over the
   translatable fields — which go in the inner block, and nothing else:
@@ -345,7 +380,13 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
     <%!-- Tight under the language row (the boss, 2026-11-02: a large gap
          between the languages and the title field); core's switcher keeps
          a margin of its own, taken off here. --%>
-    <div id={@id} class={["flex flex-col gap-2", @translated? && "rounded-box border border-base-300 p-3"]}>
+    <%!-- `data-pkp-lang`: the open tab, for what is put back after a dropped
+         connection (`PkpKeepStack`). --%>
+    <div
+      id={@id}
+      data-pkp-lang={@translated? && @current_lang}
+      class={["flex flex-col gap-2", @translated? && "rounded-box border border-base-300 p-3"]}
+    >
       <%!-- Keep naming inside the tracked expression. Typing in the fields
            below must not reread language settings on each validation. --%>
       <.ai_multilang_tabs
@@ -427,6 +468,8 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
   attr(:value, :string, required: true)
   attr(:options, :list, required: true)
   attr(:label, :string, default: nil)
+  # Why the status asked for was not taken (a condition not ticked, a task to close first).
+  attr(:error, :string, default: nil)
 
   def status_choices(assigns) do
     ~H"""
@@ -442,6 +485,7 @@ defmodule PhoenixKitProjects.Web.Components.FormParts do
           {label}
         </label>
       </div>
+      <p :if={@error} id={"#{@id}-error"} role="alert" class="mt-1.5 text-sm text-error">{@error}</p>
     </fieldset>
     """
   end

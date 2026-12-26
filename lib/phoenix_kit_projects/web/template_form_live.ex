@@ -12,7 +12,9 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
   use PhoenixKitProjects.Web.Components
 
   import PhoenixKitWeb.Components.MultilangForm
-  import PhoenixKitProjects.Web.Components.FormParts, only: [form_header: 1, words_block: 1]
+
+  import PhoenixKitProjects.Web.Components.FormParts,
+    only: [form_header: 1, kept_note: 1, words_block: 1]
 
   alias PhoenixKitAI.Components.AITranslate.FormGlue
   alias PhoenixKitProjects.{Activity, L10n, Paths, Projects, Statuses}
@@ -83,7 +85,7 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
   # status-source list its cloned projects inherit. Shared logic via
   # `WorkflowStatusFields` (imported through `use ...Web.Components`).
   defp assign_status_init(socket) do
-    available = available?()
+    available = socket.assigns[:refused?] != true and available?()
 
     socket
     |> assign(
@@ -111,8 +113,10 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
       socket
       |> assign(page_title: "", project: %Project{is_template: true}, live_action: live_action)
       |> assign_form(Projects.change_project(%Project{is_template: true}))
-      |> WriteGate.refuse()
-      |> WebHelpers.close_or_navigate(Paths.templates())
+      |> WebHelpers.close_refused(
+        gettext("You don't have permission to do that here."),
+        Paths.templates()
+      )
     end
   end
 
@@ -140,8 +144,7 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
           live_action: :edit
         )
         |> assign_form(Projects.change_project(%Project{is_template: true}))
-        |> put_flash(:error, gettext("Template not found."))
-        |> WebHelpers.close_or_navigate(Paths.templates())
+        |> WebHelpers.close_refused(gettext("Template not found."), Paths.templates())
 
       project ->
         socket
@@ -173,8 +176,7 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
       live_action: :edit
     )
     |> assign_form(Projects.change_project(%Project{is_template: true}))
-    |> put_flash(:error, gettext("Template not found."))
-    |> WebHelpers.close_or_navigate(Paths.templates())
+    |> WebHelpers.close_refused(gettext("Template not found."), Paths.templates())
   end
 
   defp assign_form(socket, cs), do: assign(socket, form: to_form(cs))
@@ -470,6 +472,8 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
   end
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>
@@ -496,7 +500,10 @@ defmodule PhoenixKitProjects.Web.TemplateFormLive do
         </:context>
       </.form_header>
 
-      <.form for={@form} id="template-form" phx-change="validate" phx-submit="save" phx-debounce="300" class="flex flex-col gap-3">
+      <.form for={@form} id="template-form" phx-change="validate" phx-submit="save" phx-debounce="300" class="flex flex-col gap-3" data-pkp-version={WebHelpers.record_version(@project)}>
+        <.kept_note id="template-kept-note">
+          {gettext("This template changed while you were offline. What you typed was not put back.")}
+        </.kept_note>
         <%!-- Translatable card: name + description with language tabs.
              Wrapper id keys on @current_lang so morphdom re-mounts the
              inputs when the user switches languages — that's what swaps

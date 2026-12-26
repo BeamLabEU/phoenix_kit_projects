@@ -244,6 +244,8 @@ defmodule PhoenixKitProjects.Integration.MoveLockTest do
       {:ok, view, html} = live(ctx.conn, "/en/admin/projects/#{p.uuid}")
 
       assert html =~ "Page reason"
+      # In reach of the arrow keys.
+      assert has_element?(view, "[title='Page reason'] [role=menuitem][tabindex='-1']")
       assert html =~ ~s(aria-disabled="true")
       refute has_element?(view, ~s(button[phx-click="move_project_open"]))
     end

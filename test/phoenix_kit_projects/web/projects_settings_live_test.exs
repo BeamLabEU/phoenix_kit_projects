@@ -12,10 +12,27 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLiveTest do
   import PhoenixKitProjects.StatusFixtures
 
   alias PhoenixKit.Users.Auth
+  alias PhoenixKitProjects.Extensions.Registry
   alias PhoenixKitProjects.GanttDisplay
   alias PhoenixKitProjects.Statuses
 
   @path "/en/admin/settings/projects"
+
+  defmodule NotedFlags do
+    @moduledoc false
+    def phoenix_kit_project_extensions do
+      [
+        %{
+          key: "noted",
+          name: "Noted",
+          feature_flags: [
+            %{key: "noted_flag", label: "Noted", note: "What it also does.", site_default: true},
+            %{key: "plain_flag", label: "Plain", site_default: true}
+          ]
+        }
+      ]
+    end
+  end
 
   setup %{conn: conn} do
     {:ok, user} =
@@ -40,6 +57,28 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLiveTest do
         assert hidden_text(html) =~ "Timeline chart"
       end
     end
+  end
+
+  test "a project feature's note stands under its switch, where it has one", %{conn: conn} do
+    Application.put_env(:phoenix_kit_projects, :extension_providers, [NotedFlags])
+    Registry.refresh()
+
+    on_exit(fn ->
+      Application.delete_env(:phoenix_kit_projects, :extension_providers)
+      Registry.refresh()
+    end)
+
+    {:ok, view, _html} = live(conn, @path <> "?tab=features")
+
+    for key <- ~w(noted_flag plain_flag), do: assert(has_element?(view, "#site-flag-#{key}"))
+
+    assert has_element?(
+             view,
+             "#site-flag-note-noted_flag[data-flag-note='noted_flag']",
+             "What it also does."
+           )
+
+    refute has_element?(view, "[data-flag-note='plain_flag']")
   end
 
   # The text of every section the page keeps hidden (the other tabs).

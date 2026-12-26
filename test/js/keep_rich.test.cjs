@@ -41,8 +41,9 @@ function matches(n, sel) {
   let m;
   if ((m = sel.match(/^\[data-editor-id(?:="([^"]+)")?\]$/))) return m[1] ? n.attrs["data-editor-id"] === m[1] : "data-editor-id" in n.attrs;
   if ((m = sel.match(/^input\[type="hidden"\]\[data-leaf-sync-input="([^"]+)"\]$/))) return n.attrs.type === "hidden" && n.attrs["data-leaf-sync-input"] === m[1];
+  if (sel === "input[data-leaf-sync-input]") return "data-leaf-sync-input" in n.attrs;
   if (sel === "[data-editor-visual]") return "data-editor-visual" in n.attrs;
-  if (sel === "form[phx-change]" || sel === ".phx-connected form[phx-change]") return n.attrs.tag === "form";
+  if (/^(\.phx-connected )?form\[phx-change\]/.test(sel)) return n.attrs.tag === "form" && !(sel.includes(":not") && n.attrs["phx-auto-recover"] === "ignore");
   if ((m = sel.match(/^\[name="([^"]+)"\]$/))) return n.attrs.name === m[1];
   return false;
 }
@@ -76,6 +77,7 @@ function load(byId, dialogs = []) {
   });
   const src = fs.readFileSync(path.join(__dirname, "../../priv/static/assets/phoenix_kit_projects.js"), "utf8");
   vm.runInContext(src, ctx);
+  events.hooks = window.PhoenixKitProjectsHooks;
   return { api: window.PhoenixKitProjectsInternals, events };
 }
 
@@ -165,4 +167,180 @@ test("one frame whose editor never comes back does not hold the others' fields",
   assert.equal(formB.children[0].value, "Typed B");
   // At the deadline A's plain field goes in too, without its lost editor.
   assert.equal(formA.children[0].value, "Typed A");
+});
+
+// The comment box: the field Leaf keeps in step is one Leaf adds to the form
+// itself, and the server's next answer takes it out again.
+function commentBox(id, api, first = "") {
+  const visual = el({ "data-editor-visual": "" });
+  visual.innerHTML = "<p>x</p>";
+  const editor = el({ "data-editor-id": id }, [visual]);
+  const form = el({ tag: "form" }, [editor]);
+  const box = { dialog: el({}, [form]), form, editor };
+  // Leaf on a keystroke: the field if it is there, else a new one.
+  box.type = (text) => {
+    let field = form.children.find((c) => c !== editor);
+    if (!field) {
+      field = el({ type: "hidden", "data-leaf-sync-input": id, value: text });
+      field.dataset.leafSyncInput = id;
+      field.closest = () => form;
+      field.dispatchEvent = () => { box.told = (box.told || 0) + 1; };
+      form.children.push(field);
+      field.value = text;
+      api.noteServer(field);
+    }
+    field.value = text;
+  };
+  box.answered = () => { form.children.splice(0, form.children.length, editor); };
+  box.field = () => form.children.find((c) => c !== editor);
+  form.closest = () => form;
+  if (first !== null) box.type(first);
+  return box;
+}
+
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+test("a comment is kept though its field was taken out of the form", () => {
+  const { api } = load({});
+  const box = commentBox("c-1", api);
+  box.type("Hello");
+  box.answered();
+  assert.equal(plain(api.keepRich(box.dialog))[0].markdown, "Hello");
+  // Typed on: the new field holds typed text from the start.
+  box.type("Hello there");
+  const [kept] = plain(api.keepRich(box.dialog));
+  assert.equal(kept.markdown, "Hello there");
+  assert.equal(kept.server, "");
+});
+
+// Added and taken out before the page hears of either: only the form it was
+// added to is known by then.
+test("a field already gone when it is noted still counts as the box's first", () => {
+  const { api } = load({});
+  const box = commentBox("c-1", api, null);
+  const first = el({ type: "hidden", "data-leaf-sync-input": "c-1", value: "" });
+  first.dataset.leafSyncInput = "c-1";
+  first.closest = () => null;
+  api.noteServer(first, box.form);
+  box.type("Hello");
+  const [kept] = plain(api.keepRich(box.dialog));
+  assert.equal(kept.markdown, "Hello");
+  assert.equal(kept.server, "");
+});
+
+test("a posted comment, whose box the server emptied, is not kept", () => {
+  const { api } = load({});
+  const box = commentBox("c-1", api);
+  box.type("Hello");
+  box.answered();
+  box.type("");
+  box.answered();
+  assert.equal(api.keepRich(box.dialog).length, 0);
+});
+
+test("the comment goes back into the same box, its field there or not, and the form hears it", () => {
+  for (const answered of [false, true]) {
+    const { api, events } = load({}, []);
+    const box = commentBox("c-1", api);
+    if (answered) box.answered();
+    const last = api.restoreRich(box.dialog, [{ id: "c-1", markdown: "Hello", html: "<p>Hello</p>", server: "" }]);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].type, "phx:leaf-command:c-1");
+    assert.equal(last.value, "Hello");
+  }
+});
+
+test("a box of another task or comment gets nothing", () => {
+  const { api, events } = load({});
+  const box = commentBox("c-2", api);
+  assert.equal(api.restoreRich(box.dialog, [{ id: "c-1", markdown: "Hello", html: "", server: "" }]), null);
+  assert.equal(events.length, 0);
+});
+
+test("a box that has text of its own by then is left alone", () => {
+  for (const answered of [false, true]) {
+    const { api, events } = load({});
+    const box = commentBox("c-1", api);
+    box.type("Something new");
+    if (answered) box.answered();
+    assert.equal(api.restoreRich(box.dialog, [{ id: "c-1", markdown: "Hello", html: "", server: "" }]), null);
+    assert.equal(events.length, 0);
+  }
+});
+
+test("a reply box that is not open again does not hold the comment back for good", () => {
+  const dialogs = [];
+  const { api, events } = load({}, dialogs);
+  const box = commentBox("c-1", api);
+  dialogs.push(box.dialog);
+  api.keepStackReplay([[]], [[
+    { id: "reply", markdown: "x", html: "", server: "" },
+    { id: "c-1", markdown: "Hello", html: "", server: "" }
+  ]]);
+  assert.deepEqual(events.map((e) => e.type), ["phx:leaf-command:c-1"]);
+  assert.equal(box.told, 1);
+});
+
+// A form LiveView recovered by itself: its field has the text, the editor not.
+test("text the server already has again is shown in the editor too", () => {
+  const { api, events } = load({});
+  const box = commentBox("d-1", api, "Hello");
+  api.restoreRich(box.dialog, [{ id: "d-1", markdown: "Hello", html: "<p>Hello</p>", server: "" }]);
+  assert.equal(events.length, 1);
+});
+
+test("text typed since the page came back is not written over", () => {
+  const a = frame("ed-a", { typed: "Newer", server: "Hello" });
+  const { api, events } = load({});
+  assert.equal(api.restoreRich(a.dialog, [{ id: "ed-a", markdown: "Hello", html: "", server: "" }]), null);
+  assert.equal(events.length, 0);
+  assert.equal(a.sync.value, "Newer");
+});
+
+// "Add & next" gives the next task's description an editor of its own
+// (`editor_seq`), and a window that is back counts from the start again: the
+// same field of the form, with another id.
+function descriptionForm(id, name, version) {
+  const editor = frame(id, { typed: "", server: "" });
+  editor.sync.attrs.name = name;
+  editor.sync.name = name;
+  editor.sync.dataset.leafSyncInput = id;
+  editor.sync.dispatchEvent = () => {};
+  const form = el({ tag: "form", "data-pkp-version": version }, editor.dialog.children);
+  form.elements = [editor.sync];
+  return { dialog: el({}, [form]), form, sync: editor.sync };
+}
+
+function replayed(back, kept) {
+  const { events } = load({}, [back.dialog]);
+  const hook = Object.create(events.hooks.PkpKeepStack);
+  hook.dialogs = () => [back.dialog];
+  hook.shows = () => true;
+  hook.replay({ frames: ["new"], values: [[]], versions: [null], rich: [[kept]] }, 50);
+  return events;
+}
+
+const second = { id: "d--en--new-1", name: "assignment[description]", lang: null, markdown: "Second", html: "<p>Second</p>", server: "" };
+
+test("a new record's text goes to the same field's editor, whatever its id is now", () => {
+  const back = descriptionForm("d--en--new", "assignment[description]");
+  const events = replayed(back, { ...second });
+  assert.deepEqual(events.map((e) => e.type), ["phx:leaf-command:d--en--new"]);
+  assert.equal(back.sync.value, "Second");
+});
+
+test("not to another field's editor, and not to another saved record's", () => {
+  const other = descriptionForm("d--fr--new", "task[translations][fr][description]");
+  assert.equal(replayed(other, { ...second }).length, 0);
+  assert.equal(other.sync.value, "");
+  const saved = descriptionForm("d--en--u2", "assignment[description]", "v1");
+  assert.equal(replayed(saved, { ...second, id: "d--en--u1" }).length, 0);
+  assert.equal(saved.sync.value, "");
+});
+
+test("the field's name is kept with an editor's text", () => {
+  const typed = descriptionForm("d--en--new-1", "assignment[description]");
+  typed.sync.value = "Second";
+  const { api } = load({});
+  assert.equal(plain(api.keepRich(typed.dialog))[0].name, "assignment[description]");
 });

@@ -15,7 +15,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   use Gettext, backend: PhoenixKitProjects.Gettext
   use PhoenixKitProjects.Web.Components
 
-  alias PhoenixKitProjects.{GanttDisplay, L10n, Paths, Projects, ScheduleLayout}
+  alias PhoenixKitProjects.{Authz, GanttDisplay, L10n, Paths, Projects, ScheduleLayout}
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Web.Components.AssignmentStatusBadge
@@ -55,8 +55,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
         {:ok,
          socket
          |> assign(default_assigns(session))
-         |> put_flash(:error, gettext("Project not found."))
-         |> WebHelpers.close_or_navigate(Paths.projects())}
+         |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
 
       project ->
         # Same :view gate as the show page, and for the same reason: this
@@ -95,8 +94,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
           {:ok,
            socket
            |> assign(default_assigns(session))
-           |> put_flash(:error, gettext("Project not found."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
+           |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
         end
     end
   end
@@ -161,12 +159,12 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
              :project_started,
              :project_status_changed,
              :project_archived,
-             :project_unarchived
+             :project_unarchived,
+             # The viewer's own seat may be the one that changed.
+             :project_members_changed,
+             :project_grants_changed
            ] do
-    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
-      nil -> {:noreply, socket}
-      project -> {:noreply, socket |> assign(project: project) |> load_gantt()}
-    end
+    {:noreply, reload(socket)}
   end
 
   # This tab listens on every project of the tree it draws: only THIS
@@ -183,10 +181,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   end
 
   def handle_info({:projects, :project_deleted, _payload}, socket) do
-    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
-      nil -> {:noreply, socket}
-      project -> {:noreply, socket |> assign(project: project) |> load_gantt()}
-    end
+    {:noreply, reload(socket)}
   end
 
   # Announced for consumers outside the page; its own reloads follow
@@ -279,6 +274,20 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
 
   # ── Data loading ────────────────────────────────────────────────
 
+  # Asked again on every reload, as the calendar does: somebody taken off
+  # the project stops seeing its schedule with the next change.
+  defp reload(socket) do
+    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
+      nil ->
+        socket
+
+      project ->
+        WebHelpers.while_viewable(socket, project, fn socket ->
+          socket |> assign(project: project) |> load_gantt()
+        end)
+    end
+  end
+
   defp load_gantt(socket) do
     project = socket.assigns.project
     lang = L10n.current_content_lang()
@@ -290,12 +299,48 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
     socket = subscribe_tree(socket, [project.uuid])
 
     {events, connectors, project_uuids} = build_gantt(project, lang)
+    events = offered_actions(events, socket.assigns[:phoenix_kit_current_scope], project)
 
     socket
     |> subscribe_tree(project_uuids)
     |> assign(events: events, connectors: connectors, gantt_loading: false)
     |> reflow_display()
   end
+
+  # A bar's "Edit" is drawn only where the viewer may edit that task's
+  # project and this one.
+  defp offered_actions(events, scope, project) do
+    if Authz.assignee_access_state(project) == :off and is_nil(project.archived_at) do
+      events
+    else
+      editable = editable_projects(events, scope, project)
+
+      Enum.map(events, fn event ->
+        update_in(event.extra.actions, fn actions ->
+          Enum.reject(actions, &hidden_edit?(&1, editable))
+        end)
+      end)
+    end
+  end
+
+  # The projects of the bars the viewer may edit, asked once each.
+  defp editable_projects(events, scope, project) do
+    if Authz.can?(scope, project, :edit_tasks) do
+      for event <- events,
+          %{phx_value: %{"project" => uuid}} <- event.extra.actions,
+          uniq: true,
+          do: uuid
+    else
+      []
+    end
+    |> Enum.filter(&Authz.can?(scope, &1, :edit_tasks))
+    |> MapSet.new()
+  end
+
+  defp hidden_edit?(%{id: "edit", phx_value: %{"project" => uuid}}, editable),
+    do: not MapSet.member?(editable, uuid)
+
+  defp hidden_edit?(_action, _editable), do: false
 
   # Live updates: a sub-project's tasks and dependencies broadcast on the CHILD
   # project's topic, so subscribing to just the root misses every edit inside a
@@ -607,6 +652,8 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   # ── Render ──────────────────────────────────────────────────────
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>
@@ -648,6 +695,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
           >
           <:cta>
             <.smart_link
+              :if={Authz.offers?(@phoenix_kit_current_scope, @project, :create_tasks)}
               navigate={Paths.new_assignment(@project.uuid)}
               emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
               embed_mode={@embed_mode}

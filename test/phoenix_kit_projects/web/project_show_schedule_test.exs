@@ -1,16 +1,9 @@
 defmodule PhoenixKitProjects.Web.ProjectShowScheduleTest do
   @moduledoc """
-  Coverage extension for `ProjectShowLive` — exercises the
-  schedule-math private helpers (`calculate_schedule/2`,
-  `build_schedule/3`, `sum_hours/2`, `accumulate_hours/5`,
-  `work_hours_elapsed/2`, `humanize_hours/1`, `progress_attrs/2`,
-  `progress_action/2`, `assignee_label/1`, `assignee_type/1`,
-  `task_counts_weekends?/2`) by mounting the LV with realistic
-  fixture state.
-
-  These helpers don't have a public API — they only run on render —
-  so the cheapest coverage shape is to populate the DB with the
-  state they branch on, mount, and let them fire.
+  What `ProjectShowLive` draws from the schedule and from a task's progress
+  slider, over a project with realistic rows: the figures are worked out while
+  the page renders, so each test fills the database, mounts the page and reads
+  it.
   """
 
   use PhoenixKitProjects.LiveCase, async: false

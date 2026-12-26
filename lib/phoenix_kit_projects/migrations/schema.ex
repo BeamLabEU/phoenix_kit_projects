@@ -43,7 +43,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
 
   alias PhoenixKit.Migrations.Postgres.Helpers
 
-  @current_version 30
+  @current_version 32
   @marker_prefix "pkp_schema:"
 
   @doc "Target schema version of the projects module chain."
@@ -139,6 +139,10 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     v28_repeating_tasks(p)
     v29_assignment_assignees(p, prefix)
     v30_holder_assignees(p, prefix)
+    # No V31 here: it is #73's (an event called off) if #73 is merged first,
+    # and its step goes in this place. If this is merged first, #73 takes V33:
+    # a database at 32 is not offered a V31 that comes later.
+    v32_conditions_and_optional(p, prefix)
     document_creator_project_fk(p, prefix)
 
     execute("COMMENT ON TABLE #{p}phoenix_kit_projects IS '#{@marker_prefix}#{@current_version}'")
@@ -1151,6 +1155,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   # table); newest first.
   defp down_task_columns(p, target) do
     [
+      {32, &down_v32/1},
       {30, &down_v30/1},
       {29, &down_v29/1},
       {28, &down_v28/1},
@@ -1349,6 +1354,143 @@ defmodule PhoenixKitProjects.Migrations.Schema do
         AND NOT EXISTS (SELECT 1 FROM #{p}#{table} x WHERE x.#{holder_col} = h.uuid)
       """)
     end
+  end
+
+  # V32 — what a step can hold.
+  #
+  # Conditions: lines to tick "before it starts" and "before it is closed",
+  # remembered with who and when. A row of its own per condition, not a list
+  # on the task: two people tick two conditions of one task at once, and each
+  # keeps its own "who and when". `checked_by_*` name a person or an API key
+  # and are not foreign keys on purpose — the same as `started_by_uuid`
+  # (V19): the history outlives the person. Only task rows carry them (a
+  # sub-project's row has none; the context holds that, a CHECK cannot reach
+  # another table).
+  #
+  # Who answers a condition: `mode` is `manual` (a person), `system` or
+  # `system_or_manual`; `check_key` + `params` name the check the host
+  # declares; `checked_by_system` marks a tick the system put (it has no
+  # person and no key, so the table holds it apart); `system_hint` is a CODE
+  # for why the host said "no" (text is built when shown, in the viewer's
+  # language); `system_asked_at` is the moment the condition was last taken
+  # for a question, to order two answers (microseconds: the clock of the
+  # database server).
+  #
+  # `phoenix_kit_project_tasks.checks` is a library task's defaults,
+  # `[{"phase", "title"}]`, copied onto the rows made from it; an element may
+  # carry `mode`, `check_key` and `params`, and one without `mode` is manual.
+  #
+  # A step that may not be needed: `optional` says the task may be closed as
+  # not needed; `skipped` marks one closed that way (its status is `done`, so
+  # everything that waits on it goes on).
+  defp v32_conditions_and_optional(p, prefix) do
+    execute("""
+    CREATE TABLE IF NOT EXISTS #{p}phoenix_kit_project_assignment_checks (
+      uuid UUID PRIMARY KEY DEFAULT #{prefix}.uuid_generate_v7(),
+      assignment_uuid UUID NOT NULL
+        REFERENCES #{p}phoenix_kit_project_assignments(uuid) ON DELETE CASCADE,
+      phase TEXT NOT NULL,
+      title TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      checked_at TIMESTAMPTZ,
+      checked_by_uuid UUID,
+      checked_by_key_uuid UUID,
+      inserted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      mode TEXT NOT NULL DEFAULT 'manual',
+      check_key TEXT,
+      params JSONB NOT NULL DEFAULT '{}',
+      checked_by_system BOOLEAN NOT NULL DEFAULT false,
+      system_hint TEXT,
+      system_asked_at TIMESTAMPTZ,
+      CONSTRAINT phoenix_kit_project_assignment_checks_phase_check
+        CHECK (phase IN ('start', 'finish')),
+      CONSTRAINT phoenix_kit_project_assignment_checks_title_check
+        CHECK (char_length(title) BETWEEN 1 AND 200),
+      CONSTRAINT phoenix_kit_project_assignment_checks_mode_check
+        CHECK (mode IN ('manual', 'system', 'system_or_manual')),
+      CONSTRAINT phoenix_kit_project_assignment_checks_key_check
+        CHECK (mode = 'manual' OR check_key IS NOT NULL),
+      CONSTRAINT phoenix_kit_project_assignment_checks_key_len_check
+        CHECK (check_key IS NULL OR char_length(check_key) <= 100),
+      CONSTRAINT phoenix_kit_project_assignment_checks_hint_len_check
+        CHECK (system_hint IS NULL OR char_length(system_hint) <= 64),
+      CONSTRAINT phoenix_kit_project_assignment_checks_params_check
+        CHECK (jsonb_typeof(params) = 'object'),
+      CONSTRAINT phoenix_kit_project_assignment_checks_checked_check
+        CHECK (checked_at IS NOT NULL OR (checked_by_uuid IS NULL AND checked_by_key_uuid IS NULL AND NOT checked_by_system)),
+      CONSTRAINT phoenix_kit_project_assignment_checks_system_tick_check
+        CHECK (NOT checked_by_system OR (checked_by_uuid IS NULL AND checked_by_key_uuid IS NULL))
+    )
+    """)
+
+    execute("""
+    CREATE INDEX IF NOT EXISTS phoenix_kit_project_assignment_checks_order_index
+    ON #{p}phoenix_kit_project_assignment_checks (assignment_uuid, phase, position)
+    """)
+
+    execute("""
+    ALTER TABLE #{p}phoenix_kit_project_tasks
+      ADD COLUMN IF NOT EXISTS checks JSONB NOT NULL DEFAULT '[]'
+    """)
+
+    execute("""
+    ALTER TABLE #{p}phoenix_kit_project_assignments
+      ADD COLUMN IF NOT EXISTS optional BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS skipped BOOLEAN NOT NULL DEFAULT false
+    """)
+  end
+
+  # Down refuses while a condition exists, a library task has defaults, a
+  # step is skipped (without the mark it would read as work that was done) or
+  # optional (nothing would say it may be left out): dropping them silently
+  # would lose what people entered (the same rule as V29's and V30's). A
+  # column that is not there has nothing to lose.
+  defp down_v32(p) do
+    checks = "#{p}phoenix_kit_project_assignment_checks"
+
+    execute("""
+    DO $$
+    BEGIN
+      IF to_regclass('#{checks}') IS NOT NULL THEN
+        IF EXISTS (SELECT 1 FROM #{checks}) THEN
+          RAISE EXCEPTION 'phoenix_kit_projects V32 down: some tasks have conditions; remove them first';
+        END IF;
+      END IF;
+    END $$;
+    """)
+
+    for {table, column, entered, message} <- [
+          {"phoenix_kit_project_tasks", "checks", "checks <> '[]'::jsonb",
+           "some library tasks have default conditions; clear them first"},
+          {"phoenix_kit_project_assignments", "skipped", "skipped",
+           "some tasks are marked as not needed; reopen them first"},
+          {"phoenix_kit_project_assignments", "optional", "optional",
+           "some tasks are optional; make them ordinary ones first"}
+        ] do
+      execute("""
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM pg_attribute
+          WHERE attrelid = to_regclass('#{p}#{table}') AND attname = '#{column}' AND NOT attisdropped
+        ) THEN
+          IF EXISTS (SELECT 1 FROM #{p}#{table} WHERE #{entered}) THEN
+            RAISE EXCEPTION 'phoenix_kit_projects V32 down: #{message}';
+          END IF;
+        END IF;
+      END $$;
+      """)
+    end
+
+    execute("DROP TABLE IF EXISTS #{checks}")
+    execute("ALTER TABLE IF EXISTS #{p}phoenix_kit_project_tasks DROP COLUMN IF EXISTS checks")
+
+    execute("""
+    ALTER TABLE IF EXISTS #{p}phoenix_kit_project_assignments
+      DROP COLUMN IF EXISTS skipped,
+      DROP COLUMN IF EXISTS optional
+    """)
   end
 
   # Down refuses while a project or library task has several: the old
