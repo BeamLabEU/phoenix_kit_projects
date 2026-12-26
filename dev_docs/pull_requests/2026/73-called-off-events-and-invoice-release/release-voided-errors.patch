@@ -1,0 +1,88 @@
+diff --git a/lib/phoenix_kit_projects/invoicing.ex b/lib/phoenix_kit_projects/invoicing.ex
+index 118e2d1e..fa04a8e8 100644
+--- a/lib/phoenix_kit_projects/invoicing.ex
++++ b/lib/phoenix_kit_projects/invoicing.ex
+@@ -360,24 +360,26 @@ defmodule PhoenixKitProjects.Invoicing do
+   every project that billed on it. Anything else is left alone. Idempotent:
+   a second delivery finds no refs and logs nothing.
+   """
+-  @spec release_voided(map()) :: :ok
++  @spec release_voided(map()) :: :ok | {:error, term()}
+   def release_voided(%{uuid: invoice_uuid, status: "void"} = invoice)
+       when is_binary(invoice_uuid) do
+     if ours?(invoice) and not match?(%DateTime{}, Map.get(invoice, :sent_at)) do
++      meta = %{
++        "reason" => "voided",
++        "via" => "billing",
++        "invoice_number" => Map.get(invoice, :invoice_number),
++        "actor_uuid" => nil,
++        "recheck" => false
++      }
++
++      # Every project is tried; a failure is answered, so Billing retries.
+       invoice_uuid
+       |> projects_billed_on()
+-      |> Enum.each(fn project_uuid ->
+-        run_release(project_uuid, invoice_uuid, %{
+-          "reason" => "voided",
+-          "via" => "billing",
+-          "invoice_number" => Map.get(invoice, :invoice_number),
+-          "actor_uuid" => nil,
+-          "recheck" => false
+-        })
+-      end)
++      |> Enum.map(&run_release(&1, invoice_uuid, meta))
++      |> Enum.find(:ok, &match?({:error, reason} when reason != :nothing_to_release, &1))
++    else
++      :ok
+     end
+-
+-    :ok
+   end
+ 
+   def release_voided(_invoice), do: :ok
+diff --git a/lib/phoenix_kit_projects/invoicing/billing_events.ex b/lib/phoenix_kit_projects/invoicing/billing_events.ex
+index d9f24e95..5319d73c 100644
+--- a/lib/phoenix_kit_projects/invoicing/billing_events.ex
++++ b/lib/phoenix_kit_projects/invoicing/billing_events.ex
+@@ -14,7 +14,7 @@ defmodule PhoenixKitProjects.Invoicing.BillingEvents do
+ 
+   alias PhoenixKitProjects.Invoicing
+ 
+-  @spec handle_invoice_event(atom(), map()) :: :ok
++  @spec handle_invoice_event(atom(), map()) :: :ok | {:error, term()}
+   def handle_invoice_event(:voided, invoice), do: Invoicing.release_voided(invoice)
+   def handle_invoice_event(_event, _invoice), do: :ok
+ end
+diff --git a/test/phoenix_kit_projects/integration/invoice_release_test.exs b/test/phoenix_kit_projects/integration/invoice_release_test.exs
+index 1b88fb83..52341941 100644
+--- a/test/phoenix_kit_projects/integration/invoice_release_test.exs
++++ b/test/phoenix_kit_projects/integration/invoice_release_test.exs
+@@ -171,6 +171,27 @@ defmodule PhoenixKitProjects.Integration.InvoiceReleaseTest do
+       assert Invoicing.invoiced?(a.uuid)
+     end
+ 
++    test "a release that fails is answered as an error, so Billing tries again", %{
++      project: project
++    } do
++      {:ok, a} = Ledger.log_time(project, 60, billable: true)
++      inv = bill!(project, [a])
++      invoice = invoice!(inv, %{status: "void", sent_at: nil})
++
++      RepoHelper.repo().query!("""
++      CREATE FUNCTION pg_temp.refuse_release() RETURNS trigger LANGUAGE plpgsql AS
++      $$ BEGIN RAISE EXCEPTION 'refused'; END $$
++      """)
++
++      RepoHelper.repo().query!("""
++      CREATE TRIGGER refuse_release BEFORE DELETE ON phoenix_kit_project_invoiced_entries
++      FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_release()
++      """)
++
++      assert {:error, :release_failed} = BillingEvents.handle_invoice_event(:voided, invoice)
++      assert Invoicing.invoiced?(a.uuid)
++    end
++
+     test "the module registers the handler for Billing to find" do
+       assert BillingEvents in PhoenixKitProjects.billing_invoice_event_handlers()
+     end
