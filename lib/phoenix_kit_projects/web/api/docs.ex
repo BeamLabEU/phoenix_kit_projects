@@ -1765,7 +1765,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
       with the same status as the first answer). Derive the key from the CONTENT — task, kind,
       what you are reporting, the turn it belongs to — not from a random draw, so a turn replayed
       after a restart or a context reset posts once. `POST /tasks`, `POST /subprojects` and the
-      transitions honour the header too.
+      transitions honour the header too. A stored answer is replayed for 72 hours; after that the
+      same key runs as a new request, so never reuse a key for a different request.
     - **Completing the last open task completes the project** (its `completed_at` is set) — and
       when that project is a sub-project whose row was the parent's last open one, the parent
       completes too; reopening the task reopens them. Mean it: a throwaway task you complete can
@@ -1979,7 +1980,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
                 in: "header",
                 required: mode == :required,
                 description:
-                  "A unique string per attempt; a retry with the same key replays the first response.",
+                  "A unique string per attempt; a retry with the same key within 72 hours replays the first response.",
                 schema: %{type: "string", maxLength: 128}
               }
             ]

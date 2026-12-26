@@ -1065,7 +1065,12 @@ for the api permissions" — per project, per area, none / read / write.
   project. `still_allowed` is the backstop, not the plan.
 - **Idempotency is per project**: the stored key is sha256 of
   `project_uuid:Idempotency-Key`, so the same header in two projects is two
-  requests.
+  requests. A stored answer is replayed for 72 hours
+  (`ApiKeys.retention_hours/0`): each idempotent call drops its API key's
+  stored rows past that, so the same header later runs as new. Pending
+  (status 0) rows are never pruned there. Reusing a header for a different
+  request inside the window still replays the first answer (no request
+  fingerprint: that needs a column).
 - **Leaving a project** deletes only that project's grant
   (`ApiKeys.revoke_for_user/3` → `delete_grant/3`); the key and its other
   grants live on.

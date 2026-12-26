@@ -53,6 +53,8 @@ defmodule PhoenixKitProjects.ApiKeys do
   @touch_interval_seconds 60
   # How long one idempotent request may hold its connection (and so its lock).
   @lock_timeout :timer.minutes(10)
+  # How long a stored Idempotency-Key answer is replayed (`retention_hours/0`).
+  @retention_hours 72
 
   @type token :: String.t()
 
@@ -971,6 +973,8 @@ defmodule PhoenixKitProjects.ApiKeys do
   # otherwise), so it is taken over. A 5xx frees the key again so a retry
   # may run the work.
   defp locked(key_uuid, idempotency_key, fun) do
+    prune_expired(key_uuid)
+
     case reserve(key_uuid, idempotency_key) do
       {:reserved, row} -> run_reserved(row, fun)
       {:stored, %ApiIdempotency{status: status, body: body}} -> {:replay, status, body}
@@ -1017,6 +1021,32 @@ defmodule PhoenixKitProjects.ApiKeys do
     RepoHelper.repo().query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
       lock_name(key_uuid, idempotency_key)
     ])
+  rescue
+    _ -> :ok
+  end
+
+  @doc """
+  How long a stored answer is replayed: #{@retention_hours} hours from the
+  request that stored it. A retry of a timeout comes within minutes; an older
+  row answering for the same header is far likelier a reused key than a
+  retry, and the rows were never pruned.
+  """
+  @spec retention_hours() :: pos_integer()
+  def retention_hours, do: @retention_hours
+
+  # This API key's answers past the window are dropped, so a request reusing
+  # one of those headers runs as new. Only stored answers (status > 0): a
+  # pending row belongs to a request that may still hold its lock.
+  defp prune_expired(key_uuid) do
+    cutoff = DateTime.add(DateTime.utc_now(), -@retention_hours * 3600, :second)
+
+    RepoHelper.repo().delete_all(
+      from(i in ApiIdempotency,
+        where: i.api_key_uuid == ^key_uuid and i.status != 0 and i.inserted_at < ^cutoff
+      )
+    )
+
+    :ok
   rescue
     _ -> :ok
   end
