@@ -1254,7 +1254,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "GET",
         path: "/events",
         summary:
-          "The project's own calendar events - milestones, reviews, internal dates - in time order, at most 200 (truncated: true when there are more: narrow from/until). An event called off is still listed, with its `cancelled_at` set (null for a live one). A meeting planned with the client is NOT here: it is an interaction with status planned (GET /ext/interactions?status=planned). Needs the events extension on the project.",
+          "The project's own calendar events - milestones, reviews, internal dates - in time order, at most 200 (truncated: true when there are more: narrow from/until). An event called off is still listed, with its `cancelled_at` set (null for a live one), unless cancelled=false. A meeting planned with the client is NOT here: it is an interaction with status planned (GET /ext/interactions?status=planned). Needs the events extension on the project.",
         auth: true,
         scope: "events:read",
         action: "view",
@@ -1276,6 +1276,14 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
             required: false,
             doc:
               "a day (2026-11-30, its start in UTC) or an ISO 8601 datetime (no offset = UTC); events starting strictly before. Anything else is a 422"
+          },
+          %{
+            name: "cancelled",
+            in: :query,
+            type: "boolean",
+            required: false,
+            doc:
+              "false: leave out the events called off (true, the default, lists them with their cancelled_at). Anything else is a 422"
           },
           %{
             name: "project",
