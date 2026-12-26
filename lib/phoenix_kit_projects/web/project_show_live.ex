@@ -451,7 +451,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               reopen_task: nil,
               next_up: nil,
               assignment_labels: %{},
-              invoice_ready?: false
+              invoice_ready?: false,
+              invoices_menu?: false,
+              invoices_open: false,
+              invoices_rows: [],
+              invoice_confirm: nil
             )
             |> WebHelpers.attach_open_embed_hook()
 
@@ -628,7 +632,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       reopen_task: nil,
       next_up: nil,
       assignment_labels: %{},
-      invoice_ready?: false
+      invoice_ready?: false,
+      invoices_menu?: false,
+      invoices_open: false,
+      invoices_rows: [],
+      invoice_confirm: nil
     ]
   end
 
@@ -1363,6 +1371,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             )}
             icon="hero-banknotes"
             label={gettext("Invoice effort")}
+          />
+          <.table_row_menu_button
+            :if={assigns[:invoices_menu?]}
+            phx-click="open_invoices"
+            icon="hero-document-text"
+            label={gettext("Invoices")}
           />
           <MoveProject.locked_menu_item
             :if={is_nil(@project.archived_at) and @move_locks[@project.uuid]}
@@ -3689,7 +3703,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     "confirm_start_project" => :lifecycle,
     "open_log_time" => :ledger,
     "save_work_entry" => :ledger,
-    "generate_invoice" => :ledger
+    "generate_invoice" => :ledger,
+    "open_invoices" => :ledger,
+    "release_invoice_hours" => :ledger
   }
 
   # ── Hub permission gating ────────────────────────────────────────
@@ -3749,7 +3765,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     # so the lifecycle FLAG was the only thing between a viewer and starting
     # somebody else's project. Same floor as archiving — the other
     # irreversible thing that happens to the container rather than to a task.
-    "confirm_start_project" => :edit_settings
+    "confirm_start_project" => :edit_settings,
+    # Giving hours back from a voided invoice makes them billable and
+    # editable again: the right that billed them (`generate_invoice`).
+    "open_invoices" => :edit_settings,
+    "release_invoice_hours" => :edit_settings
   }
 
   # Task-scoped events carry the task's uuid, and the task is what makes
@@ -4959,6 +4979,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     {:noreply, assign(socket, health_modal_open: true)}
   end
 
+  defp gated_handle_event("close_invoices", _params, socket),
+    do: {:noreply, assign(socket, invoices_open: false, invoice_confirm: nil)}
+
+  defp gated_handle_event("ask_release_invoice", %{"invoice" => uuid}, socket)
+       when is_binary(uuid),
+       do: {:noreply, assign(socket, invoice_confirm: uuid)}
+
+  defp gated_handle_event("cancel_release_invoice", _params, socket),
+    do: {:noreply, assign(socket, invoice_confirm: nil)}
+
   defp gated_handle_event("close_health_modal", _params, socket) do
     {:noreply, assign(socket, health_modal_open: false)}
   end
@@ -5081,6 +5111,44 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       {:noreply,
        put_flash(socket, :error, gettext("You don't have permission to invoice this project."))}
     end
+  end
+
+  # The invoices this project's refs point at, each with what Billing says
+  # of it now (one read per invoice, on open only), and "Release hours"
+  # where Billing says it is void or has no such invoice (D11).
+  defp gated_handle_event("open_invoices", _params, socket) do
+    {:noreply,
+     assign(socket,
+       invoices_open: true,
+       invoice_confirm: nil,
+       invoices_rows: invoice_rows(socket.assigns.project)
+     )}
+  end
+
+  defp gated_handle_event("release_invoice_hours", %{"invoice" => invoice_uuid}, socket)
+       when is_binary(invoice_uuid) do
+    project = socket.assigns.project
+
+    socket =
+      case Invoicing.release(project, invoice_uuid, actor_uuid: Activity.actor_uuid(socket)) do
+        {:ok, %{entries: count, minutes: minutes}} ->
+          socket
+          |> put_flash(
+            :info,
+            ngettext(
+              "1 entry (%{time}) is billable again.",
+              "%{count} entries (%{time}) are billable again.",
+              count,
+              time: PhoenixKitProjects.Hours.Format.duration(minutes)
+            )
+          )
+          |> load_ledger()
+
+        {:error, reason} ->
+          put_flash(socket, :error, release_error(reason))
+      end
+
+    {:noreply, assign(socket, invoice_confirm: nil, invoices_rows: invoice_rows(project))}
   end
 
   defp gated_handle_event("open_start_modal", _params, socket) do
@@ -5566,6 +5634,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            |> Enum.map(& &1.uuid))
 
       per_task = Ledger.totals_for_assignments(displayed)
+      owner? = Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :edit_settings)
+      billing_on? = Extensions.enabled?(project, "billing_customer")
 
       assign(socket,
         ledger_totals: Ledger.totals_for_project(project.uuid),
@@ -5575,9 +5645,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         ledger_tokens: Map.new(per_task, fn {uuid, t} -> {uuid, t.tokens} end),
         # Cheap availability probe for the Invoice-effort button — the
         # click re-runs the FULL guard chain (authz + profile + rate).
-        invoice_ready?:
-          Extensions.enabled?(project, "billing_customer") and
-            Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, :edit_settings)
+        invoice_ready?: billing_on? and owner?,
+        # The Invoices dialog stays reachable while any ref names the
+        # project, so hours on a voided invoice can be given back after
+        # the billing extension was switched off.
+        invoices_menu?: owner? and (billing_on? or Invoicing.any_invoiced?(project.uuid))
       )
     else
       assign(socket,
@@ -5585,7 +5657,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         ledger_minutes: %{},
         ledger_ai_minutes: %{},
         ledger_tokens: %{},
-        invoice_ready?: false
+        invoice_ready?: false,
+        invoices_menu?: false
       )
     end
   end
@@ -6481,6 +6554,75 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp invoice_error(_), do: gettext("Could not create the draft invoice.")
 
+  defp release_error(:trashed),
+    do: gettext("The invoice is in Billing's trash. Restore it there, then void it.")
+
+  defp release_error(:open), do: gettext("The invoice is not void. Void it in Billing first.")
+
+  defp release_error(:billing_unavailable),
+    do: gettext("Billing could not be asked about the invoice, so nothing was changed.")
+
+  defp release_error(:nothing_to_release), do: gettext("Those hours were already given back.")
+  defp release_error(_), do: gettext("Could not give the hours back.")
+
+  # One line per invoice: the refs' figures and Billing's word on it.
+  defp invoice_rows(project) do
+    project.uuid
+    |> Invoicing.invoices()
+    |> Enum.map(fn row ->
+      state =
+        case Invoicing.invoice_state(row.invoice_uuid) do
+          {:ok, state} -> state
+          {:error, _} -> :unknown
+        end
+
+      Map.merge(row, %{
+        state: state,
+        releasable?: state != :unknown and match?({:ok, _}, Invoicing.releasable(state))
+      })
+    end)
+  end
+
+  defp invoice_state_label(:missing), do: gettext("Not found in Billing")
+  defp invoice_state_label(:unknown), do: gettext("Billing unavailable")
+  defp invoice_state_label(%{trashed?: true}), do: gettext("In Billing's trash")
+  defp invoice_state_label(%{status: "draft"}), do: gettext("Draft")
+  defp invoice_state_label(%{status: "sent"}), do: gettext("Sent")
+  defp invoice_state_label(%{status: "overdue"}), do: gettext("Overdue")
+  defp invoice_state_label(%{status: "paid"}), do: gettext("Paid")
+  defp invoice_state_label(%{status: "void"}), do: gettext("Void")
+  defp invoice_state_label(%{status: other}), do: other
+
+  defp invoice_hint(:missing),
+    do: gettext("Billing has no such invoice. Its hours can be given back.")
+
+  defp invoice_hint(:unknown), do: gettext("Billing could not be asked. Try again later.")
+
+  defp invoice_hint(%{trashed?: true}),
+    do: gettext("Restore it in Billing, then void it: voiding gives its hours back.")
+
+  defp invoice_hint(%{status: "void"}),
+    do: gettext("Void. Its hours can be billed again.")
+
+  defp invoice_hint(_),
+    do: gettext("Its hours stay invoiced. Void it in Billing to give them back.")
+
+  defp invoice_title(%{state: %{number: number}}) when is_binary(number) and number != "",
+    do: number
+
+  defp invoice_title(row), do: gettext("Invoice %{id}", id: String.slice(row.invoice_uuid, 0, 8))
+
+  defp billing_invoice_path(uuid) do
+    paths = Module.concat(Invoicing.billing_module(), Paths)
+
+    if Code.ensure_loaded?(paths) and function_exported?(paths, :invoice_detail, 1) do
+      # credo:disable-for-next-line Credo.Check.Refactor.Apply
+      apply(paths, :invoice_detail, [uuid])
+    end
+  rescue
+    _ -> nil
+  end
+
   # This project moved: its trail and its place changed, so the page is
   # opened afresh (an embed just reloads its plan). A sub-project moved
   # out of this one: its row is gone.
@@ -7036,6 +7178,75 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                 </button>
               </div>
             </form>
+      </.modal>
+
+      <%!-- Invoices (D11): the drafts "Invoice effort" made from this
+           project, what Billing says of each, and "Release hours" for one
+           Billing voided (or has no record of). A draft in Billing's trash
+           is restored and voided there first: trash can be undone. --%>
+      <.modal :if={@invoices_open and @fx.ledger} show on_close="close_invoices" id={"project-invoices-#{@project.uuid}"} max_width="lg">
+        <:title>{gettext("Invoices")}</:title>
+        <p class="text-sm text-base-content/70 mt-1">
+          {gettext("Drafts made from this project's billable time. Hours on an invoice stay locked until the invoice is voided in Billing.")}
+        </p>
+        <p :if={@invoices_rows == []} class="text-sm text-base-content/60 mt-4">
+          {gettext("No hours of this project are on an invoice.")}
+        </p>
+        <ul :if={@invoices_rows != []} class="flex flex-col gap-2 mt-4">
+          <li
+            :for={row <- @invoices_rows}
+            id={"project-invoice-#{@project.uuid}-#{row.invoice_uuid}"}
+            class="rounded-lg border border-base-200 px-3 py-2"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <%= if path = billing_invoice_path(row.invoice_uuid) do %>
+                <.link navigate={path} class="link link-hover font-medium">{invoice_title(row)}</.link>
+              <% else %>
+                <span class="font-medium">{invoice_title(row)}</span>
+              <% end %>
+              <span class="badge badge-ghost badge-sm">{invoice_state_label(row.state)}</span>
+              <span class="text-sm text-base-content/70 tabular-nums ml-auto">
+                {PhoenixKitProjects.Hours.Format.duration(row.minutes)} ·
+                {ngettext("1 entry", "%{count} entries", row.entries)}
+              </span>
+            </div>
+            <p class="text-xs text-base-content/60 mt-1">{invoice_hint(row.state)}</p>
+            <div :if={row.releasable? and @invoice_confirm != row.invoice_uuid} class="mt-2">
+              <button
+                type="button"
+                phx-click="ask_release_invoice"
+                phx-value-invoice={row.invoice_uuid}
+                class="btn btn-outline btn-xs"
+              >
+                {gettext("Release hours")}
+              </button>
+            </div>
+            <div :if={row.releasable? and @invoice_confirm == row.invoice_uuid} role="alert" class="alert alert-warning alert-soft mt-2 flex flex-col items-start gap-2">
+              <p class="text-sm">
+                {gettext("Its hours become billable and editable again, and the next “Invoice effort” bills them. Use this when the work should be billed again.")}
+              </p>
+              <div class="flex gap-2">
+                <button type="button" phx-click="cancel_release_invoice" class="btn btn-ghost btn-xs">
+                  {gettext("Cancel")}
+                </button>
+                <button
+                  type="button"
+                  phx-click="release_invoice_hours"
+                  phx-value-invoice={row.invoice_uuid}
+                  phx-disable-with={gettext("Saving…")}
+                  class="btn btn-warning btn-xs"
+                >
+                  {gettext("Release hours")}
+                </button>
+              </div>
+            </div>
+          </li>
+        </ul>
+        <div class="modal-action">
+          <button type="button" phx-click="close_invoices" class="btn btn-ghost btn-sm">
+            {gettext("Close")}
+          </button>
+        </div>
       </.modal>
 
       <%!-- Log-time modal (Step 10). Render-gated on the same flag the
