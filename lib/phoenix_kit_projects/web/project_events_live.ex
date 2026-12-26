@@ -253,8 +253,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
            |> put_flash(:info, gettext("Event added."))}
         else
           {:error, :no_start_time} ->
-            {:noreply,
-             put_flash(socket, :error, gettext("Pick a start time, or tick All day."))}
+            {:noreply, put_flash(socket, :error, gettext("Pick a start time, or tick All day."))}
 
           {:error, :bad_time} ->
             {:noreply,
