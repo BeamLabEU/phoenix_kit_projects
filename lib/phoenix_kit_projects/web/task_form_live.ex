@@ -95,8 +95,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
         available_deps: []
       )
       |> assign_form(Projects.change_task(%Task{}))
-      |> put_flash(:error, no_permission())
-      |> WebHelpers.close_or_navigate(Paths.tasks())
+      |> WebHelpers.close_refused(no_permission(), Paths.tasks())
     end
   end
 
@@ -169,8 +168,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
           available_deps: []
         )
         |> assign_form(Projects.change_task(%Task{}))
-        |> put_flash(:error, gettext("Task not found."))
-        |> WebHelpers.close_or_navigate(Paths.tasks())
+        |> WebHelpers.close_refused(gettext("Task not found."), Paths.tasks())
 
       task ->
         socket
@@ -201,8 +199,7 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
       available_deps: []
     )
     |> assign_form(Projects.change_task(%Task{}))
-    |> put_flash(:error, gettext("Task not found."))
-    |> WebHelpers.close_or_navigate(Paths.tasks())
+    |> WebHelpers.close_refused(gettext("Task not found."), Paths.tasks())
   end
 
   defp assign_form(socket, cs) do
@@ -558,6 +555,8 @@ defmodule PhoenixKitProjects.Web.TaskFormLive do
     do: WebHelpers.changeset_error_text(cs, gettext("Could not save the task."))
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>

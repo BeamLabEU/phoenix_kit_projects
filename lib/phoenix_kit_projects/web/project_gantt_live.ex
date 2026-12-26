@@ -55,8 +55,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
         {:ok,
          socket
          |> assign(default_assigns(session))
-         |> put_flash(:error, gettext("Project not found."))
-         |> WebHelpers.close_or_navigate(Paths.projects())}
+         |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
 
       project ->
         # Same :view gate as the show page, and for the same reason: this
@@ -95,8 +94,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
           {:ok,
            socket
            |> assign(default_assigns(session))
-           |> put_flash(:error, gettext("Project not found."))
-           |> WebHelpers.close_or_navigate(Paths.projects())}
+           |> WebHelpers.close_refused(gettext("Project not found."), Paths.projects())}
         end
     end
   end
@@ -161,12 +159,12 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
              :project_started,
              :project_status_changed,
              :project_archived,
-             :project_unarchived
+             :project_unarchived,
+             # The viewer's own seat may be the one that changed.
+             :project_members_changed,
+             :project_grants_changed
            ] do
-    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
-      nil -> {:noreply, socket}
-      project -> {:noreply, socket |> assign(project: project) |> load_gantt()}
-    end
+    {:noreply, reload(socket)}
   end
 
   # This tab listens on every project of the tree it draws: only THIS
@@ -183,10 +181,7 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   end
 
   def handle_info({:projects, :project_deleted, _payload}, socket) do
-    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
-      nil -> {:noreply, socket}
-      project -> {:noreply, socket |> assign(project: project) |> load_gantt()}
-    end
+    {:noreply, reload(socket)}
   end
 
   # Announced for consumers outside the page; its own reloads follow
@@ -278,6 +273,20 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   end
 
   # ── Data loading ────────────────────────────────────────────────
+
+  # Asked again on every reload, as the calendar does: somebody taken off
+  # the project stops seeing its schedule with the next change.
+  defp reload(socket) do
+    case Projects.get_project_with_assignee(socket.assigns.project.uuid) do
+      nil ->
+        socket
+
+      project ->
+        WebHelpers.while_viewable(socket, project, fn socket ->
+          socket |> assign(project: project) |> load_gantt()
+        end)
+    end
+  end
 
   defp load_gantt(socket) do
     project = socket.assigns.project
@@ -607,6 +616,8 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
   # ── Render ──────────────────────────────────────────────────────
 
   @impl true
+  def render(%{refused?: true} = assigns), do: WebHelpers.refused_frame(assigns)
+
   def render(assigns) do
     ~H"""
     <div class={@wrapper_class}>

@@ -316,12 +316,16 @@ Repo-local aliases:
   comment rendering.
 - **Embedding: identity ≠ authorization.** The `permission: "projects"` gate
   lives in core's `:phoenix_kit_ensure_admin` `on_mount`, which runs only for
-  router-mounted admin pages — never for an off-router `live_render`. Embedded
-  mutation handlers are therefore NOT role-gated;
-  `session["current_user_uuid"]` reconstructs the viewer for audit and the
-  comments composer only. The **host** must gate the embedding page to
-  projects-authorized users and source the uuid from its own trusted
-  server-side scope, never request params. Pass a string UUID, never a `%User{}`
+  router-mounted admin pages — never for an off-router `live_render`. So every
+  embeddable page asks its own rights (`Authz`) of the viewer it rebuilds from
+  `session["current_user_uuid"]`, at mount and at its events, and an embed
+  without the uuid is refused what needs one. A page that shows a project and
+  reloads on its messages asks `:view` again first
+  (`WebHelpers.while_viewable/3`; the task view in its own `load/3`) and
+  renders `refused_frame/1` while refused. One question is several reads: fold
+  a burst before it, as the project page does. Those checks trust the uuid: the
+  **host** must source it from its own trusted server-side scope, never request
+  params. Pass a string UUID, never a `%User{}`
   struct — a struct serializes the password hash into the client-readable
   signed session.
 - **Client-supplied embed sessions are sanitized.** `phx-value-session` on an
@@ -664,8 +668,10 @@ it answers false, and fails closed when it is missing.
 
 These gates are checked against the embed's reconstructed scope too, so an
 embed of `TasksLive` (writes), `TaskFormLive` or `ProjectsSettingsLive` must
-pass a `current_user_uuid` holding the sub-key — an anonymous embed is
-read-only or refused, unlike the other embeddable pages.
+pass a `current_user_uuid` holding the sub-key. `TemplatesLive`, the list of
+`TasksLive` and the new-project form ask the module key: without it they show
+the refusal and read no template and no library task, and `OverviewLive` counts
+0 on its Task Library and Templates tiles.
 
 Comment moderation (`phoenix_kit_comments`' `moderatable_resources/2`, on
 `ResourceLinks` and `CommentNotices`, answered by `CommentModeration`):

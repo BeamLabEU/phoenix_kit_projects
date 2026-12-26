@@ -320,6 +320,25 @@ defmodule PhoenixKitProjects.Assignees do
   # ── The task form's assignee picker ─────────────────────────────────
 
   @doc """
+  Whether `search_people/3` with these `project_uuids` could offer this
+  person: a uuid sent back by a picker is taken no further than the search.
+  """
+  @spec relevant_person?(String.t(), [String.t()]) :: boolean()
+  def relevant_person?(person_uuid, project_uuids) do
+    case Ecto.UUID.cast(person_uuid) do
+      {:ok, uuid} ->
+        from(p in Person, as: :person, where: p.uuid == ^uuid and p.status != "trashed")
+        |> where(^relevance_condition(project_uuids))
+        |> PhoenixKit.RepoHelper.repo().exists?()
+
+      :error ->
+        false
+    end
+  rescue
+    _ in [Postgrex.Error, DBConnection.ConnectionError, Ecto.QueryError] -> false
+  end
+
+  @doc """
   Searches people, teams and departments together for the task form's
   assignee picker (core `<.search_picker>` rows, `%{kind:, uuid:, label:,
   sublabel:, icon:}`, `kind` being `"person"`, `"team"`, `"department"` or `"user"`):

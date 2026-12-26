@@ -17,6 +17,7 @@ defmodule PhoenixKitProjects.Web.OverviewLive do
     ScheduleLayout
   }
 
+  alias PhoenixKitProjects.Hours
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
   alias PhoenixKitProjects.Web.AssigneeFilter
@@ -210,13 +211,19 @@ defmodule PhoenixKitProjects.Web.OverviewLive do
           ),
         else: socket
 
+    # Someone without the module permission (the page opened inside another
+    # one) counts no library and searches only their own projects' people.
+    scope = socket.assigns[:phoenix_kit_current_scope]
+    module? = Authz.module_reacher?(scope)
+
     socket =
       assign(socket,
-        task_count: Projects.count_tasks(),
+        assignee_search_scope: if(module?, do: nil, else: Hours.visible_project_uuids(scope)),
+        task_count: if(module?, do: Projects.count_tasks(), else: 0),
         # The viewer's, like every bucket here: a member never reads the
         # site's totals off a tile that then lists their own few projects.
         project_count: Projects.count_projects(viewer: viewer),
-        template_count: Projects.count_templates(),
+        template_count: if(module?, do: Projects.count_templates(), else: 0),
         active_count: total_active,
         active_summaries: top_summaries,
         completed_projects: completed_projects,
