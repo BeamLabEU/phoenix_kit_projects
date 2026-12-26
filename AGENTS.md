@@ -788,7 +788,7 @@ browsing the public portal is a visitor.
 
 Owns a versioned chain: `PhoenixKitProjects.Migrations.Schema` via
 `migration_module/0`, marker `pkp_schema:<N>` as a `COMMENT ON TABLE` on
-`phoenix_kit_projects`, currently **V31** (V27: `phoenix_kit_project_assignment_files`,
+`phoenix_kit_projects`, currently **V32** (V27: `phoenix_kit_project_assignment_files`,
 a task's own files — `assignment_uuid` / `file_uuid` both `ON DELETE CASCADE`,
 `inline` for an image placed in the description; V28: `repeat_rule JSONB` on
 assignments; V29: `phoenix_kit_project_assignment_assignees`, several
@@ -799,8 +799,10 @@ same for a project — a sub-project is one — and a library task's defaults,
 backfilled from the single columns for a holder with exactly one and none
 otherwise; `down` rebuilds the mirror and refuses while a holder has several;
 V31: `cancelled_at TIMESTAMPTZ` on `phoenix_kit_project_events`, an event
-called off).
-⚠️ `ExpectedSchema` was extended by hand for V27–V31: core's
+called off; V32: `request_hash VARCHAR(64)` on
+`phoenix_kit_project_api_idempotency`, the request an Idempotency-Key was
+first used for).
+⚠️ `ExpectedSchema` was extended by hand for V27–V32: core's
 generator cannot build this chain without the staff/entities prerequisites —
 regenerate it with core when that is possible. `mix phoenix_kit.update` applies it
 in hosts by comparing `current_version/0` against
@@ -1068,9 +1070,11 @@ for the api permissions" — per project, per area, none / read / write.
   requests. A stored answer is replayed for 72 hours
   (`ApiKeys.retention_hours/0`): each idempotent call drops its API key's
   stored rows past that, so the same header later runs as new. Pending
-  (status 0) rows are never pruned there. Reusing a header for a different
-  request inside the window still replays the first answer (no request
-  fingerprint: that needs a column).
+  (status 0) rows are never pruned there; one taken over restarts its window.
+  A header is bound to its first request (V32 `request_hash`,
+  `Json.request_hash/1`): the same header with a different request answers
+  409 `idempotency_key_reused` and runs nothing; rows from before V32 replay
+  as before.
 - **Leaving a project** deletes only that project's grant
   (`ApiKeys.revoke_for_user/3` → `delete_grant/3`); the key and its other
   grants live on.

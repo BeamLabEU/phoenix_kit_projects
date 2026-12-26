@@ -245,7 +245,15 @@ messages are English and locale-free on purpose (a machine contract).
 (key, `Idempotency-Key` header) — the header is scoped per project (stored as
 sha256 of `project_uuid:header`, V24), so the same header sent to two projects
 is two requests; a replay answers the stored response with an
-`Idempotent-Replayed: true` header. **Required** on the ledger POSTs (appends
+`Idempotent-Replayed: true` header. A header is bound to ONE request (V32
+`request_hash`: sha256 of method, path and the canonical JSON of the query and
+body, through core's `PhoenixKit.API.Canonical`): the same header with a
+different request answers 409 `idempotency_key_reused` (with
+`details.first_request_at`) and runs nothing — never the first request's answer,
+which told the agent a write it never made went through. That holds for a
+pending row too: a dead request's reservation is taken over only by the same
+request (and its 72 hours start again). Rows stored before V32 have no hash and
+replay as before. **Required** on the ledger POSTs (appends
 nobody can undo), honoured on task create and transitions. Panel: the one
 thing to block v1 on. A retry that arrives while the first request with that key
 is still running answers 409 `in_progress` and runs nothing. "Still running" is

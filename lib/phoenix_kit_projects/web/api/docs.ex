@@ -1429,6 +1429,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
      "Title and description of a shared library task are edited in the library, not here."},
     {409, "in_progress",
      "A request with the same Idempotency-Key is still running. Wait a moment, then retry the SAME request; it is replayed once the first finishes."},
+    {409, "idempotency_key_reused",
+     "This Idempotency-Key was already used for a different request (another body, path or method; `details.first_request_at` says when), so nothing was done. A retry must send the first request unchanged. A new write needs a new key. If you meant to correct what the first one recorded, read it back first (GET /entries) and amend it: a second POST under a new key adds to it."},
     {409, "has_subtasks",
      "The task has tasks under it (`details.subtasks`); pass `cascade=true` to delete them with it."},
     {409, "branch_changed",
@@ -1765,8 +1767,10 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
       with the same status as the first answer). Derive the key from the CONTENT — task, kind,
       what you are reporting, the turn it belongs to — not from a random draw, so a turn replayed
       after a restart or a context reset posts once. `POST /tasks`, `POST /subprojects` and the
-      transitions honour the header too. A stored answer is replayed for 72 hours; after that the
-      same key runs as a new request, so never reuse a key for a different request.
+      transitions honour the header too. A key belongs to ONE request: the same key with a
+      different body, path or method answers 409 `idempotency_key_reused` and does nothing, so a
+      retry must send the first request unchanged (keep its `occurred_at`, do not recompute it).
+      A stored answer is replayed for 72 hours; after that the same key runs as a new request.
     - **Completing the last open task completes the project** (its `completed_at` is set) — and
       when that project is a sub-project whose row was the parent's last open one, the parent
       completes too; reopening the task reopens them. Mean it: a throwaway task you complete can
