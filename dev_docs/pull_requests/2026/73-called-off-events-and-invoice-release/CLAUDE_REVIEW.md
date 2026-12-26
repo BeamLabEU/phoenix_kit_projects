@@ -57,9 +57,9 @@ an edge holds the row's next move. Suggested: leave out rows that are `in_progre
 ## Tests
 
 Full suite 3153 tests, 0 failures (the idempotency tests that fail behind the author's pooler pass here); JS 43 passed.
-The fix above, with a test that makes the release fail, is in `release-voided-errors.patch` beside this file
-(`git apply` on this branch); the 15 invoicing tests pass with it.
-Gate: format, compile with warnings as errors, unused deps, `hex.audit`, `credo --strict`, dialyzer: clean (with the patch applied).
+The fix above was applied on `main` after the merge (`FOLLOW_UP.md`), with a test that makes the release fail;
+the 15 invoicing tests pass with it.
+Gate: format, compile with warnings as errors, unused deps, `hex.audit`, `credo --strict`, dialyzer: clean (with that fix applied).
 
 Run with `mdex` back at 0.15.4 in `mix.lock`. `main` at `8174a67` had 0.16.0, which brings no Markdown parser, so every
 rich-text render raised, with or without this PR; fixed on `main` together with this review. `main` alone: 3054 tests, 0 failures.
