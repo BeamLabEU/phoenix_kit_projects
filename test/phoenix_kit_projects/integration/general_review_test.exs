@@ -290,6 +290,24 @@ defmodule PhoenixKitProjects.Integration.GeneralReviewTest do
       assert {:ok, []} = Projects.apply_template_dependencies(build)
     end
 
+    # A task already under way, or finished, does not come to wait on one
+    # added after it: the edge would stand "done" behind an unstarted
+    # prerequisite.
+    test "a dependent already started or done is left alone", ctx do
+      for status <- ~w(in_progress done) do
+        deploy = ctx.add.(ctx.deploy)
+
+        {1, _} =
+          RepoHelper.repo().update_all(from(a in Assignment, where: a.uuid == ^deploy.uuid),
+            set: [status: status]
+          )
+
+        build = ctx.add.(ctx.build)
+        assert Projects.apply_template_dependencies(build) in [:ok, {:ok, []}]
+        refute Enum.any?(edges(ctx.project), &(elem(&1, 0) == deploy.uuid))
+      end
+    end
+
     test "a dependent's edge that would close a loop is left out", ctx do
       deploy = ctx.add.(ctx.deploy)
       build = ctx.add.(ctx.build)
