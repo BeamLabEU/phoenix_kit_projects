@@ -118,6 +118,19 @@ defmodule PhoenixKitProjects.Web.CheckDraftSystemTest do
       assert e.title == "Paid at least 70 %"
     end
 
+    test "a value that is no text changes nothing" do
+      [e] = add!([])
+
+      for value <- [%{"a" => "b"}, ["70"], nil] do
+        assert {:ok, [^e]} =
+                 CheckDraft.handle(
+                   "check_param",
+                   %{"key" => e.key, "param" => "percent", "value" => value},
+                   [e]
+                 )
+      end
+    end
+
     test "a new check takes its own defaults and text" do
       [e] = add!([])
 

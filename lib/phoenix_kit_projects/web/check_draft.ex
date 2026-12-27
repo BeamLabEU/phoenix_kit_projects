@@ -212,7 +212,7 @@ defmodule PhoenixKitProjects.Web.CheckDraft do
   end
 
   def handle("check_param", %{"key" => key, "param" => param, "value" => value}, entries)
-      when is_binary(param) do
+      when is_binary(param) and is_binary(value) do
     {:ok,
      update(entries, key, fn e ->
        if e.mode == "manual" or same_value?(e.params[param], value),
