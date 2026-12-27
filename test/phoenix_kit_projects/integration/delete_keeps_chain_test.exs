@@ -1,8 +1,8 @@
 defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
   @moduledoc """
   Deleting a task where the strict order acts keeps the chain: what waited on
-  it waits on what it waited on. Where the strict order is off nothing is
-  re-wired. Whose turn has come goes on either way, where the turn passes.
+  it waits on what it waited on; so does a block taken out of the plan. Where
+  the strict order is off nothing is re-wired. Whose turn has come goes on either way, where the turn passes.
   """
 
   use PhoenixKitProjects.DataCase, async: false
@@ -290,6 +290,56 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
       ),
       :count
     )
+  end
+
+  # A block made a project of its own, moved to the top, moved under another.
+  defp take_out!(:detach, _block, link),
+    do: {:ok, _} = Projects.detach_subproject(Projects.get_assignment(link.uuid))
+
+  defp take_out!(:top, block, _link), do: {:ok, _} = Projects.move_project(block.uuid, :top)
+
+  defp take_out!(:elsewhere, block, _link) do
+    other = fixture_project(%{"start_mode" => "immediate"})
+    {:ok, _} = Projects.move_project(block.uuid, other.uuid)
+  end
+
+  for way <- [:detach, :top, :elsewhere] do
+    describe "a block taken out of the plan (#{way})" do
+      setup %{project: p} do
+        user!("first")
+        worker = user!("worker")
+        a = step!(p, "a", "todo")
+        {block, link} = subproject!(p, "Block")
+        after!(link, a)
+
+        c =
+          p
+          |> task!("c", [{"person", person!(worker).uuid}], %{"status" => "waiting"})
+          |> after!(link)
+
+        %{a: a, block: block, link: link, c: c, worker: worker}
+      end
+
+      test "what waited on it waits on what it waited on: nobody is released or told", ctx do
+        take_out!(unquote(way), ctx.block, ctx.link)
+
+        assert waits_on(ctx.c) == [ctx.a.uuid]
+        assert status(ctx.c) == "waiting"
+        assert told(ctx.worker) == 0
+
+        {:ok, _} = Projects.complete_assignment(Projects.get_assignment(ctx.a.uuid), nil)
+        assert status(ctx.c) == "todo"
+        assert told(ctx.worker) == 1
+      end
+
+      @tag strict: false
+      test "with the strict order off nothing is re-wired, and the turn passes", ctx do
+        take_out!(unquote(way), ctx.block, ctx.link)
+
+        assert waits_on(ctx.c) == []
+        assert status(ctx.c) == "todo"
+      end
+    end
   end
 
   describe "a row that waits through a held one" do

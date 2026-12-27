@@ -4862,14 +4862,14 @@ defmodule PhoenixKitProjects.Projects do
   the cascade in `delete_assignment/1`. Deletes **only the linking assignment**,
   leaving the child project + its whole subtree intact; it becomes a standalone
   top-level project again. Recomputes the former parent (one fewer rolled-up
-  item).
+  item). The strict order's chain is kept, as `delete_assignment/1` keeps it.
   """
   @spec detach_subproject(Assignment.t()) :: {:ok, Assignment.t()} | {:error, term()}
   def detach_subproject(%Assignment{child_project_uuid: child_uuid} = link)
       when is_binary(child_uuid) do
     held = PhoenixKitProjects.Handoffs.held_up(link.project_uuid)
 
-    with {:ok, deleted} <- repo().delete(link) do
+    with {:ok, deleted} <- with_subproject_links_lock(fn -> detach_in_lock(link) end) do
       ProjectsPubSub.broadcast_assignment(:assignment_deleted, %{
         uuid: deleted.uuid,
         project_uuid: deleted.project_uuid
@@ -4885,6 +4885,15 @@ defmodule PhoenixKitProjects.Projects do
       end
 
       {:ok, deleted}
+    end
+  end
+
+  defp detach_in_lock(link) do
+    bridge_dependencies(link.project_uuid, [link.uuid])
+
+    case repo().delete(link) do
+      {:ok, deleted} -> deleted
+      {:error, cs} -> repo().rollback(cs)
     end
   end
 
@@ -4905,7 +4914,8 @@ defmodule PhoenixKitProjects.Projects do
   top-level or another project's sub-project before. The project keeps its
   tasks, its own sub-projects, members, keys and ledger; only the row that
   embeds it in a parent's plan is removed and (for a new parent) written
-  again at the end of that parent's list.
+  again at the end of that parent's list. The strict order's chain in the old
+  parent is kept, as `delete_assignment/1` keeps it.
 
   One transaction under the same advisory lock as `link_subproject/2`, so a
   move can never leave the project with two parents or lose it between
@@ -4973,9 +4983,11 @@ defmodule PhoenixKitProjects.Projects do
 
   defp drop_link(nil), do: :ok
 
-  # `stale_error_field`: a detach that got there first (it does not take the
+  # `stale_error_field`: a delete that got there first (it does not take the
   # link lock) is a refusal, not a raise.
   defp drop_link(%Assignment{} = link) do
+    bridge_dependencies(link.project_uuid, [link.uuid])
+
     case repo().delete(link, stale_error_field: :uuid) do
       {:ok, _} -> :ok
       {:error, cs} -> {:error, cs}
@@ -6571,10 +6583,11 @@ defmodule PhoenixKitProjects.Projects do
     delete_task_branch(a, [])
   end
 
-  # The strict order's chain across a delete, inside its transaction: each row
-  # outside `gone` that waits on one of them also waits on what that one waited
-  # on, followed through `gone` — but not through a done one, which held
-  # nothing up. It reached those rows before, so no cycle can come of it.
+  # The strict order's chain across a delete, or a block taken out of the plan,
+  # inside its transaction: each row outside `gone` that waits on one of them
+  # also waits on what that one waited on, followed through `gone` — but not
+  # through a done one, which held nothing up. It reached those rows before, so
+  # no cycle can come of it.
   defp bridge_dependencies(project_uuid, [first | _] = gone) do
     if PhoenixKitProjects.Order.enabled?(project_uuid) do
       # `add_dependency/3`'s lock: one writer of the graph at a time.
