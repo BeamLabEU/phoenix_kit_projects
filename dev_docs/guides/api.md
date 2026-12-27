@@ -90,7 +90,9 @@ also `project`, `notes`, `time`, `usage`, `events` and `people` read;
   nothing else: no membership lookup, no admin override, no relationship grant.
   Plus the scope, plus the project's feature gates (`Features.gates/1`): tasks
   calls need `tasks`, ledger calls need `ledger`, the workflow status needs
-  `statuses`.
+  `statuses`. On an archived project the task actions are refused with 403
+  `project_archived` where the role alone would pass, else `forbidden`
+  (`Json.refused_action/3`); time, comments and notes are taken.
 - **Attribution:** ledger entries the key reports are `actor_kind: "ai_agent"`,
   `actor_uuid: key.uuid`, `source: "ai"`. Activity entries for task changes
   carry `actor_uuid: ApiKey.accountable_uuid(key)` — the person the key acts

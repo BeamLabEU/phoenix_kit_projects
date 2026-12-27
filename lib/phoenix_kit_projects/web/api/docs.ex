@@ -921,7 +921,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
         method: "POST",
         path: "/tasks/{id}/notes",
         summary:
-          "Write a note on the task — your reasoning, what you changed, what came out — with the usage it cost, in one call. `summary` is required: one line (≤ 240 chars) the next worker reads first. Put the long record in `content` (the site's comment length cap applies). `usage` is written to the ledger in the same transaction and counts toward the task's totals. Append-only: send an Idempotency-Key.",
+          "Write a note on the task — your reasoning, what you changed, what came out — with the usage it cost, in one call. `summary` is required: one line (≤ 240 chars) the next worker reads first. Put the long record in `content` (the site's comment length cap applies). `usage` is written to the ledger in the same transaction and counts toward the task's totals. Taken on an archived project too. Append-only: send an Idempotency-Key.",
         auth: true,
         scope: "notes:write",
         action: "edit_tasks",
@@ -1403,6 +1403,8 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
      "The key is missing, malformed, unknown, revoked or expired. Do not retry; tell your operator."},
     {403, "forbidden",
      "The key's role may not perform this action on this project. Do not retry."},
+    {403, "project_archived",
+     "The project is archived: its tasks are read-only for everyone, whatever the key's role. Time, comments and notes are still taken. Do not retry until a person has restored it."},
     {403, "scope_missing",
      "The key's access in this project does not cover this call (the area is none, or read where it needs write). Access is set per project: check `projects` on /me. Do not retry."},
     {403, "feature_disabled",
