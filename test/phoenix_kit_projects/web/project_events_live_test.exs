@@ -210,6 +210,58 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLiveTest do
       assert [event] = ProjectEvents.list_for_project(project.uuid)
       refute event.all_day
     end
+
+    # An end date with no end time was read as 00:00 that day: on the start
+    # day the event was refused as backwards, on a later day it ended as that
+    # day began. Refused with a message instead (D8: no time is read as
+    # midnight).
+    test "a timed event with an end date but no end time is refused",
+         %{conn: conn, project: project} do
+      {:ok, view, _} = mount_tab(conn, project)
+
+      for end_date <- ["2026-08-22", "2026-08-24"] do
+        html =
+          submit_event(view, %{
+            "all_day" => "false",
+            "start_time" => "09:00",
+            "end_date" => end_date
+          })
+
+        assert html =~ "Pick an end time, or clear the end date."
+        assert ProjectEvents.list_for_project(project.uuid) == []
+      end
+
+      submit_event(view, %{
+        "all_day" => "false",
+        "start_time" => "09:00",
+        "end_date" => "2026-08-24",
+        "end_time" => "17:00"
+      })
+
+      assert [event] = ProjectEvents.list_for_project(project.uuid)
+      assert event.ends_at == elem(DateTime.from_iso8601("2026-08-24T17:00:00Z"), 1)
+    end
+
+    # With All day ticked and no start time, an end time typed alone was
+    # dropped without a word.
+    test "an end time without a start time is refused, not dropped",
+         %{conn: conn, project: project} do
+      {:ok, view, _} = mount_tab(conn, project)
+      html = submit_event(view, %{"all_day" => "true", "end_time" => "17:00"})
+
+      assert html =~ "An end time needs a start time. Pick one, or clear the end time."
+      assert ProjectEvents.list_for_project(project.uuid) == []
+    end
+
+    test "an all-day event over several days still needs no times",
+         %{conn: conn, project: project} do
+      {:ok, view, _} = mount_tab(conn, project)
+      submit_event(view, %{"all_day" => "true", "end_date" => "2026-08-24"})
+
+      assert [event] = ProjectEvents.list_for_project(project.uuid)
+      assert event.all_day
+      assert DateTime.to_date(event.ends_at) == ~D[2026-08-24]
+    end
   end
 
   test "the times are the site's clock, typed, and their parts are saved",

@@ -255,6 +255,18 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
           {:error, :no_start_time} ->
             {:noreply, put_flash(socket, :error, gettext("Pick a start time, or tick All day."))}
 
+          {:error, :no_end_time} ->
+            {:noreply,
+             put_flash(socket, :error, gettext("Pick an end time, or clear the end date."))}
+
+          {:error, :end_time_without_start} ->
+            {:noreply,
+             put_flash(
+               socket,
+               :error,
+               gettext("An end time needs a start time. Pick one, or clear the end time.")
+             )}
+
           {:error, :bad_time} ->
             {:noreply,
              put_flash(socket, :error, gettext("A time could not be read; type it as 09:30."))}
@@ -618,20 +630,44 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
   # so a start time picked beside it is what was meant: the event is timed (it
   # used to drop the time without a word). A timed event needs a start time
   # (it was saved at 00:00), and a time that does not read is refused, never
-  # read as midnight; an explicit 00:00 is a time like any other.
+  # read as midnight; an explicit 00:00 is a time like any other. The end
+  # follows the same rule: a timed end date needs an end time, and an end
+  # time needs a start time.
   defp event_attrs(params) do
     # The clock selects post their parts; folded back to "HH:MM" (or "").
     params = TimeInput.normalize(params, ~w(start_time end_time))
     start_time = blank_to_nil(params["start_time"])
     all_day = params["all_day"] in ["true", "on"] and is_nil(start_time)
 
+    missing =
+      missing_time(
+        all_day,
+        start_time,
+        blank_to_nil(params["end_date"]),
+        blank_to_nil(params["end_time"])
+      )
+
     cond do
-      not all_day and is_nil(start_time) -> {:error, :no_start_time}
+      missing -> {:error, missing}
       not all_day and not readable_time?(params["end_time"]) -> {:error, :bad_time}
       not readable_time?(start_time) -> {:error, :bad_time}
       true -> {:ok, timed_attrs(params, all_day)}
     end
   end
+
+  # "All day" ticked, no start time, an end time typed alone: it was dropped
+  # without a word. A timed event needs its start. An end date with no end
+  # time read as 00:00 that day: refused as backwards on the start day,
+  # ending as the day began on a later one.
+  defp missing_time(true = _all_day, _start, _end_date, end_time) when end_time != nil,
+    do: :end_time_without_start
+
+  defp missing_time(false, nil = _start, _end_date, _end_time), do: :no_start_time
+
+  defp missing_time(false, _start, end_date, nil = _end_time) when end_date != nil,
+    do: :no_end_time
+
+  defp missing_time(_all_day, _start, _end_date, _end_time), do: nil
 
   defp readable_time?(value) do
     case blank_to_nil(value) do
@@ -763,7 +799,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
       <%= if is_nil(@project) do %>
         <div class="alert alert-warning text-sm">{gettext("Project not found.")}</div>
       <% else %>
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1">
             <button type="button" class="btn btn-ghost btn-sm" phx-click="prev_month" aria-label={gettext("Previous month")}>
               <.icon name="hero-chevron-left" class="w-4 h-4" />
@@ -850,7 +886,14 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
         </div>
 
         <%!-- Detail panel --%>
-        <.modal :if={@selected} show on_close="close_detail" id={"event-detail-#{@project.uuid}"} max_width="md">
+        <.modal
+          :if={@selected}
+          show
+          on_close="close_detail"
+          id={"event-detail-#{@project.uuid}"}
+          max_width="md"
+          actions_class="flex-wrap"
+        >
           <:title>{@selected.title}</:title>
           <div class="flex flex-col gap-2 text-sm">
             <div class="flex items-center gap-2">
