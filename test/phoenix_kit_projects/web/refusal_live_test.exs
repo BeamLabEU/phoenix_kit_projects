@@ -225,6 +225,41 @@ defmodule PhoenixKitProjects.Web.RefusalLiveTest do
       assert failed_entries(a.uuid) == []
     end
 
+    test "a refused confirm keeps the dialog with what was typed, and the next one goes through",
+         ctx do
+      :ok = PhoenixKitProjects.DataCase.with_comments_module()
+      a = task!(ctx.project, "Measure")
+      waiting = task!(ctx.project, "Waits for Measure", [], "waiting")
+      {:ok, _} = Projects.add_dependency(waiting.uuid, a.uuid)
+      {:ok, view, _} = show(ctx)
+      render_click(view, "complete", %{"uuid" => a.uuid})
+      {:ok, _} = Checks.replace(Projects.get_assignment(a.uuid), [c("finish", "Paid")])
+
+      typed = %{
+        "uuid" => a.uuid,
+        "done_note" => "The keys are in the office.",
+        "notes" => %{waiting.uuid => "Mind the step."}
+      }
+
+      render_submit(view, "next_up_confirm", typed)
+
+      # Why, inside the dialog: a flash would sit under it.
+      assert has_element?(view, dialog(ctx) <> " [role=alert]", "Paid")
+      assert has_element?(view, ~s([name=done_note][value="The keys are in the office."]))
+      assert has_element?(view, ~s([name="notes[#{waiting.uuid}]"][value="Mind the step."]))
+      assert PhoenixKitComments.list_comments("assignment", a.uuid) == []
+
+      {:ok, _} = Checks.replace(Projects.get_assignment(a.uuid), [])
+      view |> element("[phx-submit='next_up_confirm']") |> render_submit()
+
+      refute has_element?(view, dialog(ctx))
+      assert status(a) == "done"
+      assert [note] = PhoenixKitComments.list_comments("assignment", a.uuid)
+      assert note.content == "The keys are in the office."
+      assert [next] = PhoenixKitComments.list_comments("assignment", waiting.uuid)
+      assert next.content == "Mind the step."
+    end
+
     test "outline_tick: the list's own reply carries the reason, and no dialog opens", ctx do
       a = task!(ctx.project, "Measure", [c("finish", "Paid")])
       {:ok, view, _} = show(ctx)

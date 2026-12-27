@@ -3640,10 +3640,24 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp already_done(socket, a),
     do: {:noreply, socket |> say(HeldDone.already_text(a)) |> load_assignments()}
 
+  # A confirm that wrote nothing leaves its dialog as it was filled in, with the
+  # reason inside it: a flash would sit under it, and what was typed would go.
+  defp keep_next_up(socket, next_up, params, message) do
+    notes = if is_map(params["notes"]), do: params["notes"], else: %{}
+
+    kept = %{
+      error: message,
+      done_note: next_up_note(params["done_note"]),
+      notes: Map.new(notes, fn {uuid, text} -> {uuid, next_up_note(text)} end)
+    }
+
+    {:noreply, assign(socket, next_up: Map.merge(next_up, kept))}
+  end
+
   # Somebody closed the task while its Done dialog stood open: said, and the
   # comment typed in it is kept. As an ordinary comment: no completion of
   # this person's carries it to the task's people.
-  defp next_up_overtaken(socket, uuid, next_up) do
+  defp next_up_overtaken(socket, uuid, next_up, params) do
     case scoped_assignment(socket, uuid) do
       %Assignment{status: "done"} = a when next_up.mode == :complete ->
         {socket, _} = post_done_note(socket, a, next_up, %{})
@@ -3651,6 +3665,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
       %Assignment{status: "done"} ->
         {:noreply, load_assignments(socket)}
+
+      %Assignment{} when next_up.mode == :complete ->
+        socket |> load_assignments() |> keep_next_up(next_up, params, HeldDone.changed_text())
 
       _ ->
         maybe_sync_and_reload({:error, socket, :stale})
@@ -6844,13 +6861,12 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           socket |> assign(next_up: nil) |> release_held(held)
 
         additions_refused?(socket, next_up) ->
-          {:noreply, put_flash(socket, :error, gettext("You may not assign people here."))}
+          keep_next_up(socket, next_up, params, gettext("You may not assign people here."))
 
         # Judged again: a subtask may have been added while the dialog stood.
         next_up.mode == :complete and closes_others?(socket, a) ->
-          socket
-          |> assign(next_up: nil)
-          |> deny(gettext("You don't have permission to do that here."))
+          message = gettext("You don't have permission to do that here.")
+          keep_next_up(socket, next_up, params, message)
 
         true ->
           next_up = Map.put(next_up, :done_note, next_up_note(params["done_note"]))
@@ -6867,7 +6883,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               |> maybe_sync_and_reload()
 
             {:error, socket, :stale} ->
-              next_up_overtaken(socket, uuid, next_up)
+              next_up_overtaken(socket, uuid, next_up, params)
+
+            # Refused by what holds the task, or not written.
+            {:error, socket, message} when next_up.mode == :complete ->
+              keep_next_up(socket, next_up, params, message)
 
             error ->
               maybe_sync_and_reload(error)
@@ -6878,7 +6898,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         next_up =
           Map.put(socket.assigns.next_up, :done_note, next_up_note(params["done_note"]))
 
-        socket |> assign(next_up: nil) |> next_up_overtaken(uuid, next_up)
+        socket |> assign(next_up: nil) |> next_up_overtaken(uuid, next_up, params)
 
       _ ->
         {:noreply, socket |> assign(next_up: nil) |> load_assignments()}
@@ -11396,6 +11416,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             <.description_editor
               id={"pkp-dialog-done-#{@next_up.task_uuid}"}
               name="done_note"
+              value={@next_up[:done_note]}
               label={gettext("What was done, anything to know")}
               height="120px"
             />
@@ -11510,6 +11531,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
               :if={release? or can.comment}
               id={"pkp-dialog-next-#{a.uuid}"}
               name={"notes[#{a.uuid}]"}
+              value={@next_up[:notes][a.uuid]}
               placeholder={gettext("Comment for whoever does it")}
               height="90px"
             />
@@ -11518,6 +11540,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             {gettext("Discussions are off for this project, so a comment goes out with the notification only and is not kept on the task.")}
           </p>
           </.next_up_fold>
+          <p :if={@next_up[:error]} role="alert" class="text-sm text-error break-words">
+            {@next_up.error}
+          </p>
           <div class="modal-action">
             <button type="button" phx-click="next_up_close" class="btn btn-ghost btn-sm">
               {gettext("Cancel")}

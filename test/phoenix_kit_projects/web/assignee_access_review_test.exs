@@ -177,6 +177,20 @@ defmodule PhoenixKitProjects.Web.AssigneeAccessReviewTest do
     refute Authz.assignee_may?(scope, ctx.block, :update_status, ctx.mine)
   end
 
+  test "a Done refused for somebody else's subtask keeps the typed comment", %{conn: conn} do
+    ctx = tree!(:person)
+    lv = project_page(conn, ctx, ctx.block)
+    render_click(lv, "complete", %{"uuid" => ctx.mine.uuid})
+    # Added while the dialog stood open.
+    subtask!(ctx.mine, "Theirs", [{"person", ctx.other.uuid}])
+
+    render_submit(lv, "next_up_confirm", %{"uuid" => ctx.mine.uuid, "done_note" => "All cut"})
+
+    assert Projects.get_assignment(ctx.mine.uuid).status == "todo"
+    assert has_element?(lv, "[role=alert]", "permission to do that here")
+    assert has_element?(lv, ~s([name=done_note][value="All cut"]))
+  end
+
   test "the typed list offers its box to someone with a task of their own", %{conn: conn} do
     ctx = tree!(:person)
     {:ok, block} = Features.set_flags(ctx.block, %{})
