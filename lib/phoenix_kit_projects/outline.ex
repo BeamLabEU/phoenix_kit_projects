@@ -308,7 +308,9 @@ defmodule PhoenixKitProjects.Outline do
   Only the parents whose subtasks the write changed tick themselves (one
   reopened by hand stays open through an unrelated move): pass `before:`,
   the `shape/1` read before the write, or `touched:`, the parents it
-  changed. With neither, every parent may tick.
+  changed. With neither, every parent may tick. One the conditions or the
+  order held, freed by this write, stays open too: the row does not tell it
+  from a reopened one, so a person closes it.
   """
   @spec settle_tree(binary(), binary() | nil, keyword()) :: [binary()]
   def settle_tree(project_uuid, actor_uuid \\ nil, opts \\ []) do
@@ -319,7 +321,7 @@ defmodule PhoenixKitProjects.Outline do
       status: statuses(tree),
       changed: [],
       ctx: ctx,
-      touched: opts |> touched_parents(tree.by_parent) |> with_held(tree, ctx),
+      touched: touched_parents(opts, tree.by_parent),
       closed?: false,
       held?: false
     })
@@ -453,24 +455,6 @@ defmodule PhoenixKitProjects.Outline do
       %{parent_uuid: up} when is_binary(up) -> MapSet.put(touched, up)
       _ -> touched
     end
-  end
-
-  # A parent that the conditions or the order hold open now is not one a
-  # person reopened: it ticks if a parent closed by this same call frees it.
-  # Asked before the walk, so it does not matter which of the two comes first.
-  defp with_held(:all, _tree, _ctx), do: :all
-
-  defp with_held(touched, tree, ctx) do
-    status = statuses(tree)
-
-    tree.tasks
-    |> Enum.filter(fn row ->
-      row.status != "done" and Map.has_key?(tree.by_parent, row.uuid) and
-        not MapSet.member?(touched, row.uuid) and all_done_below?(tree, status, row.uuid) and
-        Gate.refusals(ctx, [row], "done", closing_together: [row.uuid]) != %{}
-    end)
-    |> MapSet.new(& &1.uuid)
-    |> MapSet.union(touched)
   end
 
   @doc """

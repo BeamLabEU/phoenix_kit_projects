@@ -463,9 +463,9 @@ defmodule PhoenixKitProjects.Integration.OutlineGateTest do
     end
   end
 
-  # A write ticks only the parents whose subtasks it changed: one reopened by
-  # hand stays open through an unrelated move. What the conditions or the order
-  # hold is another matter: nobody reopened it.
+  # A write ticks only the parents whose subtasks it changed. Any other stays
+  # open: it cannot be told from one a person reopened, and that one never
+  # closes by itself.
   describe "a parent whose subtasks the write did not change" do
     defp skip!(a) do
       {:ok, _} =
@@ -534,17 +534,35 @@ defmodule PhoenixKitProjects.Integration.OutlineGateTest do
           {"before", [{"Q", 0}, {"Q1", 1}, {"R", 0}, {"R1", 1}, {"R2", 1}]},
           {"after", [{"R", 0}, {"R1", 1}, {"R2", 1}, {"Q", 0}, {"Q1", 1}]}
         ] do
-      test "held by the order it ticks when the move closes what it waits on (#{order} it in the list)" do
+      # Q waits on R, and R2 is the last open part of R.
+      defp unquote(:"waiting_parent_#{order}")() do
         p = project(true)
         t = outline!(p, for({title, depth} <- unquote(titles), do: line(title, depth)))
         {:ok, _} = Projects.add_dependency(t["Q"].uuid, t["R"].uuid)
+        t
+      end
+
+      defp unquote(:"move_closes_#{order}")(t) do
+        without_settle_failure(fn -> {:ok, _} = Outline.move(fresh(t["R2"]), nil, :last) end)
+        assert status(t["R"]) == "done"
+      end
+
+      test "reopened by hand it stays open when the move closes what it waits on (#{order} it in the list)" do
+        t = unquote(:"waiting_parent_#{order}")()
+        done!([t["Q"], t["Q1"], t["R1"]])
+        {:ok, _} = Projects.reopen_assignment(fresh(t["Q"]))
+
+        unquote(:"move_closes_#{order}")(t)
+        assert status(t["Q"]) != "done"
+      end
+
+      test "held by the order it waits for a person when the move frees it (#{order} it in the list)" do
+        t = unquote(:"waiting_parent_#{order}")()
         done!([t["Q1"], t["R1"]])
 
-        # R2 was the last open part of R.
-        without_settle_failure(fn -> {:ok, _} = Outline.move(fresh(t["R2"]), nil, :last) end)
-
-        assert status(t["R"]) == "done"
-        assert status(t["Q"]) == "done"
+        unquote(:"move_closes_#{order}")(t)
+        assert status(t["Q"]) != "done"
+        assert {:ok, _} = complete(t["Q"])
       end
     end
   end

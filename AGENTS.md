@@ -1333,10 +1333,11 @@ panel the same night (answers in Max's review folder, `subtasks-plan-*`).
   `settings["outline"]["complete_parent"] == false`; reopening a subtask
   reopens every done ancestor (to `in_progress`); unticking a parent touches
   nothing below. After a change of the shape (`settle_tree/3`) only a parent
-  whose subtasks that write changed ticks, so one reopened by hand stays open —
-  or one the conditions or the order held, when the same write frees it by
-  closing another parent. The page asks first when the tick would close other
-  people's subtasks (`complete_or_ask/3`).
+  whose subtasks that write changed ticks, so one reopened by hand stays open.
+  So does one the conditions or the order held, when the write frees it by
+  closing another parent: nothing on the row tells the two apart, and a person
+  closes it. The page asks first when the tick would close other people's
+  subtasks (`complete_or_ask/3`).
 - **Held tasks**: `review_status: "removed"`. A line taken out of the typed
   list whose task carries something (`Outline.protected?/2`: hours, notes,
   discussion, description, owner, dates, estimate, dependency, begun, from
