@@ -6645,7 +6645,7 @@ defmodule PhoenixKitProjects.Projects do
       for {row, on} <- deps,
           not MapSet.member?(gone, row),
           Enum.any?(on, &MapSet.member?(gone, &1)),
-          uuid <- predecessors_outside(on, deps, {gone, done}, MapSet.new()) -- [row | on] do
+          uuid <- predecessors_outside(on, deps, {gone, done}, []) -- [row | on] do
         %Dependency{}
         |> Dependency.changeset(%{assignment_uuid: row, depends_on_uuid: uuid})
         |> repo().insert!()
@@ -6671,15 +6671,16 @@ defmodule PhoenixKitProjects.Projects do
   end
 
   # What the deleted rows among `uuids` waited on that stays, through them.
+  # `seen` is a list: an empty MapSet as the seed trips dialyzer's opaqueness.
   defp predecessors_outside(uuids, deps, {gone, done} = sets, seen) do
     uuids
     |> Enum.filter(&MapSet.member?(gone, &1))
-    |> Enum.reject(&(MapSet.member?(seen, &1) or MapSet.member?(done, &1)))
+    |> Enum.reject(&(&1 in seen or MapSet.member?(done, &1)))
     |> Enum.flat_map(fn uuid ->
       on = Map.get(deps, uuid, [])
 
       Enum.reject(on, &MapSet.member?(gone, &1)) ++
-        predecessors_outside(on, deps, sets, MapSet.put(seen, uuid))
+        predecessors_outside(on, deps, sets, [uuid | seen])
     end)
     |> Enum.uniq()
   end

@@ -278,7 +278,7 @@ defmodule PhoenixKitProjects.Gate do
         empty = empty_blocks(uuids)
 
         Enum.map(reasons, fn reason ->
-          if reason.kind == :order and MapSet.member?(empty, Map.get(reason, :uuid)),
+          if reason.kind == :order and Map.get(reason, :uuid) in empty,
             do: Map.put(reason, :empty, true),
             else: reason
         end)
@@ -293,12 +293,11 @@ defmodule PhoenixKitProjects.Gate do
       select: link.uuid
     )
     |> repo().all()
-    |> MapSet.new()
   rescue
     # Only a word of the caption: the refusal is said without it.
     error ->
       Logger.warning("[Projects.Gate] empty blocks unknown: #{inspect(error.__struct__)}")
-      MapSet.new()
+      []
   end
 
   # ── One row ─────────────────────────────────────────────────────────

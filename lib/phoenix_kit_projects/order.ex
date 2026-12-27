@@ -285,7 +285,7 @@ defmodule PhoenixKitProjects.Order do
         tree = project_uuid |> tree() |> detach(uuid)
         branch = branch(tree, uuid)
 
-        MapSet.member?(needed(tree, [uuid], MapSet.new()), parent_uuid) or
+        is_map_key(needed(tree, [uuid], %{}), parent_uuid) or
           Enum.any?(inherited(tree, parent_uuid, @max_hops), &needs_any?(tree, &1, branch))
       )
   end
@@ -321,30 +321,33 @@ defmodule PhoenixKitProjects.Order do
     Map.put(tree, :children, children)
   end
 
-  defp branch(tree, uuid), do: under(tree, [uuid], MapSet.new())
+  # The rows of a walk are the keys of a plain map (`%{uuid => true}`):
+  # dialyzer takes an empty MapSet seeding a recursion for a broken opaque.
+  defp branch(tree, uuid), do: under(tree, [uuid], %{})
 
   defp under(_tree, [], seen), do: seen
 
   defp under(tree, [uuid | rest], seen) do
-    if MapSet.member?(seen, uuid),
+    if is_map_key(seen, uuid),
       do: under(tree, rest, seen),
-      else: under(tree, Map.get(tree.children, uuid, []) ++ rest, MapSet.put(seen, uuid))
+      else: under(tree, Map.get(tree.children, uuid, []) ++ rest, Map.put(seen, uuid, true))
   end
 
   # Whether `uuid` needs one of `rows` other than itself: a whole that waits
   # on one of its own parts holds the other parts, not that one.
   defp needs_any?(tree, uuid, rows) do
-    not MapSet.disjoint?(needed(tree, [uuid], MapSet.new()), MapSet.delete(rows, uuid))
+    needed = needed(tree, [uuid], %{})
+    Enum.any?(rows, fn {row, true} -> row != uuid and is_map_key(needed, row) end)
   end
 
   defp needed(_tree, [], seen), do: seen
 
   defp needed(tree, [uuid | rest], seen) do
-    if MapSet.member?(seen, uuid) do
+    if is_map_key(seen, uuid) do
       needed(tree, rest, seen)
     else
       next = inherited(tree, uuid, @max_hops) ++ Map.get(tree.children, uuid, [])
-      needed(tree, next ++ rest, MapSet.put(seen, uuid))
+      needed(tree, next ++ rest, Map.put(seen, uuid, true))
     end
   end
 
