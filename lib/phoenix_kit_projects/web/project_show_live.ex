@@ -146,7 +146,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   # A set `Authz` returns, read with `MapSet`'s own functions: the opacity
   # Dialyzer loses there (see `PhoenixKitProjects.Projects`) shows up here.
-  @dialyzer {:no_opaque, [closes_others?: 2]}
+  # `load_blocks/2`: an empty set in one branch, a built one in the other.
+  @dialyzer {:no_opaque, [closes_others?: 2, load_blocks: 2]}
 
   # Default wrapper class for the standalone admin page. Embedders can
   # override via `live_render(... session: %{"wrapper_class" => "..."})`
@@ -2111,7 +2112,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # for an organization through), and the role in effect: never the rights.
   defp acting_as(%Scope{user: %User{} = user} = scope) do
     role = Scope.active_role(scope)
-    %{session: User.put_session_fields(%User{}, user), role_uuid: role && role.uuid}
+    # `struct/1`, not `%User{}`: core's spec wants an account with its e-mail,
+    # and this one is nobody's.
+    %{session: User.put_session_fields(struct(User), user), role_uuid: role && role.uuid}
   end
 
   defp acting_as(_no_scope), do: %{session: nil, role_uuid: nil}
@@ -5214,11 +5217,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     shown = shown_projects(socket)
 
     fn uuid ->
-      Map.has_key?(shown, uuid) or
-        match?(
-          %{^uuid => true},
-          Projects.open_projects([%{kind: :order, project_uuid: uuid}], scope)
-        )
+      Map.has_key?(shown, uuid) or Authz.can?(scope, Projects.get_project(uuid), :view)
     end
   end
 
