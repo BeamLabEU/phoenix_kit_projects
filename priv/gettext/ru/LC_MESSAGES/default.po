@@ -2645,7 +2645,7 @@ msgid "Workflow status"
 msgstr "Статус рабочего процесса"
 
 #: lib/phoenix_kit_projects.ex:676
-#: lib/phoenix_kit_projects/features.ex:650
+#: lib/phoenix_kit_projects/features.ex:651
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex:935
 #, elixir-autogen, elixir-format
 msgid "Workflow statuses"
@@ -4407,7 +4407,7 @@ msgid "Participation updated."
 msgstr "Участие обновлено."
 
 #: lib/phoenix_kit_projects/api_access.ex:84
-#: lib/phoenix_kit_projects/features.ex:651
+#: lib/phoenix_kit_projects/features.ex:652
 #: lib/phoenix_kit_projects/people_source.ex:38
 #: lib/phoenix_kit_projects/web/components/description_editor.ex:276
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3002
@@ -9378,7 +9378,7 @@ msgstr "Всё, что его использует, перестанет раб�
 msgid "Every…"
 msgstr "Раз в…"
 
-#: lib/phoenix_kit_projects/features.ex:648
+#: lib/phoenix_kit_projects/features.ex:649
 #: lib/phoenix_kit_projects/web/project_form_live.ex:2368
 #, elixir-autogen, elixir-format
 msgid "From template"
@@ -9921,12 +9921,12 @@ msgstr "Менять доступ своих API-ключей"
 msgid "Create API keys"
 msgstr "Создавать API-ключи"
 
-#: lib/phoenix_kit_projects/features.ex:624
+#: lib/phoenix_kit_projects/features.ex:625
 #, elixir-autogen, elixir-format
 msgid "Every task feature explicitly on."
 msgstr "Все функции задач явно включены."
 
-#: lib/phoenix_kit_projects/features.ex:623
+#: lib/phoenix_kit_projects/features.ex:624
 #, elixir-autogen, elixir-format
 msgid "Full tracker"
 msgstr "Полный учёт"
@@ -9992,7 +9992,7 @@ msgstr "Простой список задач"
 msgid "Standard project"
 msgstr "Обычный проект"
 
-#: lib/phoenix_kit_projects/features.ex:649
+#: lib/phoenix_kit_projects/features.ex:650
 #, elixir-autogen, elixir-format
 msgid "Start timing"
 msgstr "Время начала"
