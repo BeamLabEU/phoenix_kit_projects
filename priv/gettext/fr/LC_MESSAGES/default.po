@@ -762,8 +762,8 @@ msgstr "La liste des projets a changé ; veuillez réessayer."
 #: lib/phoenix_kit_projects/web/project_activity_live.ex:79
 #: lib/phoenix_kit_projects/web/project_api_live.ex:69
 #: lib/phoenix_kit_projects/web/project_api_live.ex:80
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:91
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:128
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:92
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:129
 #: lib/phoenix_kit_projects/web/project_events_live.ex:808
 #: lib/phoenix_kit_projects/web/project_files_live.ex:77
 #: lib/phoenix_kit_projects/web/project_files_live.ex:88
@@ -1173,7 +1173,7 @@ msgid "This is a template — set up tasks, then create projects from it."
 msgstr "Ceci est un modèle — configurez les tâches, puis créez des projets à partir de lui."
 
 #: lib/phoenix_kit_projects/web/member_projects_live.ex:293
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:285
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:286
 #: lib/phoenix_kit_projects/web/project_gantt_live.ex:179
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1025
 #, elixir-autogen, elixir-format
@@ -1610,7 +1610,7 @@ msgstr "A → Z par titre"
 
 #: lib/phoenix_kit_projects/web/overview_live.ex:848
 #: lib/phoenix_kit_projects/web/overview_live.ex:923
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:871
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:872
 #, elixir-autogen, elixir-format
 msgid "About this calendar"
 msgstr "À propos de ce calendrier"
@@ -1621,7 +1621,7 @@ msgid "Active"
 msgstr "Actif"
 
 #: lib/phoenix_kit_projects/web/components/quick_add_composer.ex:43
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:816
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:817
 #: lib/phoenix_kit_projects/web/project_gantt_live.ex:704
 #: lib/phoenix_kit_projects/web/project_show_live.ex:10192
 #: lib/phoenix_kit_projects/web/project_show_live.ex:10776
@@ -1711,7 +1711,7 @@ msgstr "Centré"
 msgid "Change the defaults here"
 msgstr "Modifier les valeurs par défaut ici"
 
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:915
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:916
 #, elixir-autogen, elixir-format
 msgid "Click a task to edit it; a sub-project opens the child project."
 msgstr "Cliquez sur une tâche pour la modifier ; un sous-projet ouvre le projet enfant."
@@ -1878,7 +1878,7 @@ msgstr "Fin estimée"
 msgid "Each project is an ongoing line across the month."
 msgstr "Chaque projet est une ligne continue sur le mois."
 
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:903
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:904
 #, elixir-autogen, elixir-format
 msgid "Each task spans the days it is scheduled to run, in the project's task order — the same schedule as the Timeline tab."
 msgstr "Chaque tâche s'étend sur les jours où elle est planifiée, dans l'ordre des tâches du projet — le même planning que l'onglet « Chronologie »."
@@ -2286,7 +2286,7 @@ msgstr "Charge de travail des projets"
 
 #: lib/phoenix_kit_projects/web/overview_live.ex:876
 #: lib/phoenix_kit_projects/web/overview_live.ex:957
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:900
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:901
 #, elixir-autogen, elixir-format
 msgid "Reading the calendar"
 msgstr "Comment lire le calendrier"
@@ -9740,7 +9740,7 @@ msgstr "« %{task} » est maintenant un sous-projet."
 msgid "“%{task}” is a task now; its project is archived."
 msgstr "« %{task} » est maintenant une tâche ; son projet est archivé."
 
-#: lib/phoenix_kit_projects/web/project_calendar_live.ex:912
+#: lib/phoenix_kit_projects/web/project_calendar_live.ex:913
 #, elixir-autogen, elixir-format
 msgid "⚑ marks a task's deadline at its time, red once it has passed. A task with planned times shows them."
 msgstr "⚑ indique l'échéance d'une tâche à son heure, en rouge une fois dépassée. Une tâche avec des horaires planifiés les affiche."
