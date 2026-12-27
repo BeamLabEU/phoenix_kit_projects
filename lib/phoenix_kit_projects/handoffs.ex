@@ -379,14 +379,15 @@ defmodule PhoenixKitProjects.Handoffs do
   @doc """
   Releases the first steps of a started project where `turn_passing` acts:
   the waiting rows nothing stands before, and those of the blocks whose turn
-  it is, as entering a block does. Nobody is told, a page holding the turn is
-  not asked, and a second call releases nothing more. A row that fails is
-  logged and passed over. For a sub-project whose own turn has not come, and
-  for a template, nothing happens.
+  it is, as entering a block does. Where it acts only on a block of the
+  project, that block is entered and the rows around it stay. Nobody is told,
+  a page holding the turn is not asked, and a second call releases nothing
+  more. A row that fails is logged and passed over. For a sub-project whose own
+  turn has not come, and for a template, nothing happens.
   """
   @spec release_first(Project.t()) :: :ok
   def release_first(%Project{is_template: false, uuid: uuid}) do
-    if passes?(uuid) and turn_of?(uuid, 0), do: silently(fn -> release_steps(uuid, nil) end)
+    if turn_of?(uuid, 0), do: silently(fn -> open_first(uuid) end)
     :ok
   rescue
     error ->
@@ -397,6 +398,23 @@ defmodule PhoenixKitProjects.Handoffs do
   end
 
   def release_first(_project), do: :ok
+
+  defp open_first(project_uuid) do
+    if passes?(project_uuid),
+      do: release_steps(project_uuid, nil),
+      else: enter_ready_blocks(project_uuid)
+  end
+
+  # The blocks whose turn it is, each asked for its own switch (`open_block/3`).
+  defp enter_ready_blocks(project_uuid) do
+    shape = load(project_uuid)
+
+    shape.rows
+    |> Map.values()
+    |> Enum.filter(&entered?(&1, shape))
+    |> Enum.sort_by(& &1.position)
+    |> Enum.each(&open_block(&1.uuid, &1.child_project_uuid, nil))
+  end
 
   # Whether `project_uuid` is at the top, or the turn is in its block and in
   # every block above.

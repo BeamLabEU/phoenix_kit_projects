@@ -163,6 +163,34 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
     assert statuses(route) == was
   end
 
+  test "a first block with the switch on only for itself is entered, and nothing around it",
+       ctx do
+    route = route(ctx)
+    was = statuses(route)
+    before = notices()
+    # `one` waits to be released by a person: without the switch around it
+    # its row does not go by itself.
+    for link <- [route.rows.copied, route.rows.one],
+        do: link.child_project_uuid |> Projects.get_project!() |> passing_flag!()
+
+    {:ok, _} = Projects.start_project(route.root)
+
+    assert statuses(route) == %{was | d: "todo"}
+    assert notices() == before
+  end
+
+  test "such a block with an open step before it is left for its turn", ctx do
+    route = route(ctx)
+    passing_flag!(Projects.get_project!(route.rows.copied.child_project_uuid))
+    after!(route.rows.copied, route.rows.loose)
+
+    {:ok, _} = Projects.start_project(route.root)
+    assert statuses(route).d == "waiting"
+
+    {:ok, _} = Projects.complete_assignment(Projects.get_assignment(route.rows.loose.uuid), nil)
+    assert statuses(route).d == "todo"
+  end
+
   test "a block whose turn it is not is left alone", ctx do
     route = route(ctx)
     passing_flag!(route.root)
