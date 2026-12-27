@@ -423,6 +423,29 @@ defmodule PhoenixKitProjects.Integration.SystemChecksRefreshTest do
     assert taken =~ ~r/ORDER BY \w+\."uuid" FOR NO KEY UPDATE/
   end
 
+  test "the top project of each block is read level by level, not block by block", %{project: p} do
+    blocks =
+      for n <- 1..3 do
+        {:ok, %{child_project: block}} = Projects.create_subproject(p.uuid, %{"name" => "B#{n}"})
+        cond!(block, "system")
+        block.uuid
+      end
+
+    # The reads of who is above, up to the question.
+    climbs = fn uuids ->
+      fn -> {:ok, _} = SystemChecks.refresh(uuids) end
+      |> QueryCounter.statements()
+      |> Enum.count(&(&1 =~ ~r/^SELECT .*WHERE \(\w+\."child_project_uuid" = /s))
+    end
+
+    FakeCheckProvider.set_fun(fn questions -> Map.new(questions, &{&1.ref, {:error, :down}}) end)
+
+    assert climbs.(Enum.take(blocks, 1)) == climbs.(blocks)
+    assert_receive {:asked, _}
+    assert_receive {:asked, questions}
+    assert Enum.map(questions, & &1.root_project_uuid) == [p.uuid]
+  end
+
   describe "the transaction guard" do
     test "inside a transaction the host is not asked, and it is said", %{project: p} do
       {_a, check} = cond!(p, "system")

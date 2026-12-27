@@ -269,10 +269,12 @@ defmodule PhoenixKitProjects.SystemChecks do
     acc
   end
 
-  # `%{project_uuid => root_project_uuid}`.
+  # `%{project_uuid => root_project_uuid}`; a project that is gone is its own.
   defp root_map(project_uuids) do
+    lines = Projects.lines(project_uuids)
+
     Map.new(project_uuids, fn uuid ->
-      {uuid, (uuid |> Projects.parent_chain() |> List.first() || %{uuid: uuid}).uuid}
+      {uuid, lines |> Map.get(uuid, [%{uuid: uuid}]) |> List.last() |> Map.fetch!(:uuid)}
     end)
   end
 
