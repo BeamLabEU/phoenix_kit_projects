@@ -615,6 +615,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         )
     )
     |> hear_blocks()
+    |> load_roles()
     |> load_movable()
     |> load_checks()
     |> load_order()
@@ -1373,6 +1374,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       move_locks: load_move_locks(socket.assigns.project, assignments)
     )
     |> hear_blocks()
+    |> load_roles()
     |> load_movable()
     |> load_checks()
     |> load_order()
@@ -5229,14 +5231,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
                     archive_project manage_members update_status log_time)a
 
   # What the page may draw for this viewer, by project uuid: everything where
-  # the flag does not act and nothing shown is archived, else
-  # `Authz.can?/3` asked action by action. A
-  # block's rows need the page's right and the block's own, as their events
-  # do. A block not open has only what its row's menu asks of it.
+  # the flag does not act and nothing shown is archived, else what
+  # `Authz.can?/3` answers action by action, the roles read once
+  # (`load_roles/1`). A block's rows need the page's right and the block's own,
+  # as their events do. A block not open has only what its row's menu asks of it.
   # `assignee_only`: here through their own tasks and nothing else.
   # `add_tabs`: the extension tabs whose "add" the viewer may use.
   defp load_rights(socket) do
-    %{project: project, assignments: assignments, ext_tabs: ext_tabs} = socket.assigns
+    %{project: project, assignments: assignments, ext_tabs: ext_tabs, roles: roles} =
+      socket.assigns
+
     scope = socket.assigns[:phoenix_kit_current_scope]
 
     socket =
@@ -5252,7 +5256,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          Enum.all?([project | Map.values(blocks)], &is_nil(&1.archived_at)) do
       assign(socket, rights: :all, assignee_only: false)
     else
-      page = granted(scope, project, @drawn_actions)
+      page = granted(scope, project, roles, @drawn_actions)
 
       rights =
         Map.new(Map.merge(blocks, shown), fn
@@ -5261,7 +5265,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
           {uuid, block} ->
             asked = if Map.has_key?(shown, uuid), do: @drawn_actions, else: [:edit_settings]
-            {uuid, MapSet.intersection(page, granted(scope, block, asked))}
+            {uuid, MapSet.intersection(page, granted(scope, block, roles, asked))}
         end)
 
       assign(socket,
@@ -5269,19 +5273,37 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
         # An archived page grants a site admin no move either.
         assignee_only:
           :update_status not in page and not Authz.admin_all?(scope) and
-            is_nil(Authz.effective_role(project, scope))
+            is_nil(roles[project.uuid])
       )
     end
   end
 
-  defp granted(scope, project, actions),
-    do: for(a <- actions, Authz.can?(scope, project, a), into: MapSet.new(), do: a)
+  defp granted(scope, project, roles, actions) do
+    role = roles[project.uuid]
+    for a <- actions, Authz.can_with_role?(scope, project, role, a), into: MapSet.new(), do: a
+  end
 
   # Whether the control for `action` on a row of `project_uuid` is drawn.
   defp offer?(:all, _project_uuid, _action), do: true
 
   defp offer?(rights, project_uuid, action),
     do: action in Map.get(rights, project_uuid, MapSet.new())
+
+  # The viewer's role on the page's project and on each of its blocks, read
+  # together for what the page draws; an event asks again. None for a site
+  # admin, whose right is in the session.
+  defp load_roles(socket) do
+    %{project: project, assignments: assignments} = socket.assigns
+    scope = socket.assigns[:phoenix_kit_current_scope]
+    blocks = for %{child_project: %Project{} = c} <- assignments, do: c
+
+    roles =
+      if Authz.admin_all?(scope),
+        do: %{},
+        else: Authz.effective_roles([project | blocks], scope)
+
+    assign(socket, roles: roles)
+  end
 
   # Which rows on the page the viewer may move: the Start / Done button is
   # drawn for these only.
@@ -5419,11 +5441,9 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   defp movable_rows(socket, rows, projects) do
     scope = socket.assigns[:phoenix_kit_current_scope]
-    page = socket.assigns.project
+    %{project: page, roles: roles} = socket.assigns
 
-    page_ok? =
-      Enum.any?(rows, &(&1.project_uuid != page.uuid)) and
-        Authz.can?(scope, page, :update_status)
+    page_ok? = Authz.can_with_role?(scope, page, roles[page.uuid], :update_status)
 
     rows
     |> Enum.group_by(& &1.project_uuid)
@@ -5431,7 +5451,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       case Map.get(projects, project_uuid) do
         %Project{} = project when project.is_template in [false, nil] ->
           if project_uuid == page.uuid or page_ok?,
-            do: Authz.can_each(scope, project, :update_status, group),
+            do: Authz.can_each(scope, project, :update_status, group, role: roles[project_uuid]),
             else: Authz.assignee_each(scope, project, :update_status, group)
 
         _ ->
