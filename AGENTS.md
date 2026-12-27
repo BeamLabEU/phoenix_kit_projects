@@ -512,7 +512,8 @@ dashboard); `PortalLive` (public); `ProjectsSettingsLive`; `ListRedirectLive`
   pointing at a child project instead of a task is a **sub-project**.
 - **Dependency** — "assignment A must finish before B", scoped to one project.
 - **TaskDependency** — a default dependency between two library tasks,
-  auto-applied when both are in the same project.
+  auto-applied when both are in the same project, whichever was added first;
+  a row already `in_progress` or `done` never comes to wait on one added after it.
 - **Extension / feature flag** — a per-project capability (`tasks`, `files`,
   `whiteboards`, `events`, `discussions`, `portal`) and the flags inside it.
   Declared in `phoenix_kit_project_extensions/0`; resolved through
