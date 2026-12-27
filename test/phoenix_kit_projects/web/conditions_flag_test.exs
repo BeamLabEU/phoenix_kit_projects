@@ -61,10 +61,12 @@ defmodule PhoenixKitProjects.Web.ConditionsFlagTest do
     end
   end
 
-  test "the embedded preset switches it off, whatever the site's default", ctx do
-    {:ok, _} = Features.set_site_default("conditions", true)
+  test "the embedded preset leaves it to the site's default", ctx do
     {:ok, project} = Features.apply_preset(ctx.project, "embedded")
     refute Features.on?(project, "conditions")
+
+    {:ok, _} = Features.set_site_default("conditions", true)
+    assert Features.on?(project, "conditions")
   end
 
   describe "a new task's form" do

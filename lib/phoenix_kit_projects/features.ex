@@ -597,7 +597,8 @@ defmodule PhoenixKitProjects.Features do
           "project_time" => false,
           "billable" => false,
           "strict_order" => false,
-          "conditions" => false,
+          # `conditions` is left out on purpose: it only lets somebody add one,
+          # nothing changes until they do, so the site's default decides.
           "assignee_access" => false,
           "turn_passing" => false,
           "quick_done" => false,
