@@ -596,6 +596,45 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLiveTest do
       refute has_element?(view, "#hours-#{project.uuid}-log-person")
     end
 
+    # Time stays available on an archived project, its corrections with it: to
+    # those who had them before it was archived, and to nobody else.
+    test "on an archived project a colleague's entry is corrected as before", %{
+      conn: conn,
+      project: project,
+      admin: admin
+    } do
+      project = tighten(project, %{"edit_tasks" => "managers"})
+      ann = user("Ann", "Able")
+      max = user("Max", "Manager")
+      mia = user("Mia", "Member")
+      {:ok, _} = Members.add_member(project, max.uuid, role: "manager")
+      {:ok, _} = Members.add_member(project, mia.uuid, role: "member")
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      [first, second] = for _ <- 1..2, do: log(project, 30, actor_uuid: ann.uuid, ended_at: now)
+      {:ok, project} = Projects.archive_project(project)
+
+      for {who, entry} <- [{admin, first}, {max.uuid, second}] do
+        {:ok, view, _html} = mount_tab(conn, project, who)
+        assert has_element?(view, "#hours-#{project.uuid}-entry-menu-#{entry.uuid}")
+        render_click(view, "edit_entry", %{"uuid" => entry.uuid})
+
+        assert render_submit(view, "save_edit", %{
+                 "duration" => %{"amount" => "45", "unit" => "minutes"}
+               }) =~ "Entry updated."
+
+        assert Decimal.to_integer(Ledger.get_entry(entry.uuid).amount) == 45
+      end
+
+      {:ok, view, _html} = mount_tab(conn, project, mia.uuid)
+      refute has_element?(view, "#hours-#{project.uuid}-entry-menu-#{first.uuid}")
+
+      assert render_click(view, "delete_entry", %{"uuid" => first.uuid}) =~
+               "permission to change this entry"
+
+      {:ok, view, _html} = mount_tab(conn, project, max.uuid)
+      assert render_click(view, "delete_entry", %{"uuid" => first.uuid}) =~ "Entry removed."
+    end
+
     test "someone who cannot see the project gets nothing", %{conn: conn, project: project} do
       stranger = user("Sam", "Stranger")
       log(project, 30, note: "private-note")
