@@ -1065,7 +1065,11 @@ defmodule PhoenixKitProjects.ApiKeys do
 
   # This API key's answers past the window are dropped, so a request reusing
   # one of those headers runs as new. Only stored answers (status > 0): a
-  # pending row belongs to a request that may still hold its lock.
+  # pending row belongs to a request that may still hold its lock. Pruned
+  # here, on the key's own next write, and nowhere else: there is no sweep,
+  # so a key that goes quiet keeps its last answers (no automatic deletes
+  # beyond this). They bind nothing: `existing/3` never replays an expired
+  # answer.
   defp prune_expired(key_uuid) do
     cutoff = retention_cutoff()
 
@@ -1116,6 +1120,10 @@ defmodule PhoenixKitProjects.ApiKeys do
           # gone. Past the window it binds nothing any more (pending rows are
           # never pruned, so it would otherwise refuse its header for ever).
           row.status == 0 and expired?(row) -> take_over(%{row | request_hash: nil}, request_hash)
+          # A stored answer past the window is not replayed, whether or not
+          # `prune_expired/1` got to it: the request runs as new, and the
+          # old answer is cleared so a crash mid-run cannot bring it back.
+          expired?(row) -> take_over(%{row | request_hash: nil}, request_hash, clear: true)
           other_request?(row, request_hash) -> {:reused, row}
           # Within the window: taken over by the same request, as its own.
           row.status == 0 -> take_over(row, request_hash)
@@ -1140,9 +1148,10 @@ defmodule PhoenixKitProjects.ApiKeys do
   # its answer is kept the whole window (a row reserved days ago and taken
   # over would otherwise be pruned at once); a reservation made before V32
   # takes this request's hash.
-  defp take_over(row, request_hash) do
+  defp take_over(row, request_hash, opts \\ []) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
     set = [inserted_at: now, request_hash: request_hash || row.request_hash]
+    set = if opts[:clear], do: set ++ [status: 0, body: %{}], else: set
 
     RepoHelper.repo().update_all(
       from(i in ApiIdempotency,

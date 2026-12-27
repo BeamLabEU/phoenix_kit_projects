@@ -5799,25 +5799,6 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       when event in ~w(move_project_open move_project_change move_project_submit move_project_close),
       do: MoveProject.handle_event(event, params, socket, &after_project_move/2)
 
-  # The typed list's tick: the same act as the row's Done / Reopen buttons,
-  # so it goes through them (their feature gate, their permission, their
-  # history line). The reply tells the list whether a question was put
-  # first — it then takes its tick back until that is answered.
-  # The side panel beside the list (the boss, 2026-11-18): the viewer's own
-  # choice, kept on their account; nothing about the project changes.
-  def handle_event("side_panel_toggle", _params, socket) do
-    panel = socket.assigns[:side_panel] || %{}
-    {:noreply, put_side_panel(socket, Map.put(panel, "open", panel["open"] != true))}
-  end
-
-  def handle_event("side_panel_view", %{"view" => view}, socket)
-      when view in ~w(discussion activity timeline calendar) do
-    panel = socket.assigns[:side_panel] || %{}
-    {:noreply, put_side_panel(socket, Map.merge(panel, %{"open" => true, "view" => view}))}
-  end
-
-  def handle_event("side_panel_view", _params, socket), do: {:noreply, socket}
-
   # "Add to project… → <an extension's add>": its tab, mounted afresh with
   # `"intent" => "add"` (see `Extensions.Extension`). Only a tab that offers
   # one, and only for a viewer its write right holds for — the tab asks
@@ -5839,12 +5820,31 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
 
   def handle_event("add_via_tab", _params, socket), do: {:noreply, socket}
 
+  # The side panel beside the list (the boss, 2026-11-18): the viewer's own
+  # choice, kept on their account; nothing about the project changes.
+  def handle_event("side_panel_toggle", _params, socket) do
+    panel = socket.assigns[:side_panel] || %{}
+    {:noreply, put_side_panel(socket, Map.put(panel, "open", panel["open"] != true))}
+  end
+
+  def handle_event("side_panel_view", %{"view" => view}, socket)
+      when view in ~w(discussion activity timeline calendar) do
+    panel = socket.assigns[:side_panel] || %{}
+    {:noreply, put_side_panel(socket, Map.merge(panel, %{"open" => true, "view" => view}))}
+  end
+
+  def handle_event("side_panel_view", _params, socket), do: {:noreply, socket}
+
   # `PkpWide`: whether the screen is wide enough to show the side panel.
   def handle_event("side_panel_wide", %{"wide" => wide}, socket) when is_boolean(wide),
     do: {:noreply, assign(socket, side_panel_wide: wide)}
 
   def handle_event("side_panel_wide", _params, socket), do: {:noreply, socket}
 
+  # The typed list's tick: the same act as the row's Done / Reopen buttons,
+  # so it goes through them (their feature gate, their permission, their
+  # history line). The reply tells the list whether a question was put
+  # first — it then takes its tick back until that is answered.
   def handle_event("outline_tick", %{"id" => uuid} = params, socket) when is_binary(uuid) do
     event = if params["done"] == true, do: "complete", else: "reopen"
 

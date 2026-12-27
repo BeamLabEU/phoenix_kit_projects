@@ -937,12 +937,25 @@ defmodule PhoenixKitProjects.Projects do
   end
 
   # The rows already in the project whose library task waits on this one.
+  # Not one already started or done: it would come to wait on a task added
+  # after it, finished work standing behind an unstarted prerequisite.
   defp template_dep_dependents(assignment) do
     TaskDependency
     |> where([d], d.depends_on_task_uuid == ^assignment.task_uuid)
     |> select([d], d.task_uuid)
     |> repo().all()
     |> project_assignments_of(assignment)
+    |> not_started()
+  end
+
+  defp not_started([]), do: []
+
+  defp not_started(assignment_uuids) do
+    from(a in Assignment,
+      where: a.uuid in ^assignment_uuids and a.status not in ["in_progress", "done"],
+      select: a.uuid
+    )
+    |> repo().all()
   end
 
   defp project_assignments_of([], _assignment), do: []
