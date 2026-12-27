@@ -735,6 +735,9 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
     :project_features_changed,
     :project_modules_changed,
     :project_labels_changed,
+    # An archived project's tasks are read-only: the controls go, and come back.
+    :project_archived,
+    :project_unarchived,
     :work_logged,
     # The viewer's own seat may be the one that changed.
     :project_members_changed,
