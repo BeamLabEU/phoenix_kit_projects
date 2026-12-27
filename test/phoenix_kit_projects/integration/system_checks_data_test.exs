@@ -611,6 +611,61 @@ defmodule PhoenixKitProjects.Integration.SystemChecksDataTest do
     defp bad_but_with_right, do: [sys("start", "Another", %{"params" => %{"percent" => 1}})]
   end
 
+  describe "a library task saved from a form opened before its defaults changed" do
+    setup do
+      opened = library!([c("start", "Plain")])
+
+      {:ok, _} =
+        Projects.update_task(opened, %{"checks" => [c("start", "Plain"), sys("start", "x")]},
+          system_rights?: true
+        )
+
+      %{opened: opened, now: Projects.get_task(opened.uuid)}
+    end
+
+    test "is refused, with the right or without, and writes nothing", %{opened: opened, now: now} do
+      for rights? <- [false, true] do
+        assert {:error, %Ecto.Changeset{action: :update} = cs} =
+                 Projects.update_task(
+                   opened,
+                   %{"title" => "Mine", "checks" => [c("start", "Plain"), c("finish", "Mine")]},
+                   system_rights?: rights?
+                 )
+
+        assert errors_on(cs) == %{checks: [Checks.error_message(:changed)]}
+      end
+
+      assert Projects.get_task(opened.uuid) == now
+      assert [_, %{"mode" => "system"}] = now.checks
+    end
+
+    test "is saved when it leaves the defaults alone, and they stay", %{opened: opened, now: now} do
+      for attrs <- [%{"title" => "Mine"}, %{"title" => "Mine 2", "checks" => opened.checks}] do
+        locks =
+          fn -> assert {:ok, _} = Projects.update_task(opened, attrs) end
+          |> PhoenixKitProjects.QueryCounter.statements()
+          |> Enum.filter(&(&1 =~ "FOR NO KEY UPDATE"))
+
+        assert locks == []
+        assert %{checks: checks, title: title} = Projects.get_task(opened.uuid)
+        assert {checks, title} == {now.checks, attrs["title"]}
+      end
+    end
+
+    test "leaves the caller's own transaction usable", %{opened: opened} do
+      assert {:ok, {:ok, %{title: "After"}}} =
+               Repo.transaction(fn ->
+                 {:error, _} = Projects.update_task(opened, %{"checks" => []})
+                 Projects.update_task(opened, %{"title" => "After"})
+               end)
+    end
+
+    test "goes through once it is opened again", %{now: now} do
+      assert {:ok, %{checks: [%{"mode" => "system"}]}} =
+               Projects.update_task(now, %{"checks" => tl(now.checks)})
+    end
+  end
+
   describe "the check's description" do
     setup do
       FakeCheckCatalog.use_catalog(%{

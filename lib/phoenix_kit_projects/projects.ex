@@ -295,11 +295,15 @@ defmodule PhoenixKitProjects.Projects do
 
   `system_rights?: true` — see `create_task/2`; the defaults that the system
   answers can then be changed, without it only kept as they are.
+
+  A change of `checks` is refused with an error on `:checks`, nothing written,
+  when the task no longer has the defaults `t` was read with: a form opened
+  before somebody else's change would put the old list back over it.
   """
   @spec update_task(Task.t(), map(), keyword()) ::
           {:ok, Task.t()} | {:error, Ecto.Changeset.t()}
   def update_task(%Task{} = t, attrs, opts \\ []) do
-    with {:ok, updated} <- t |> Task.changeset(attrs, opts) |> repo().update() do
+    with {:ok, updated} <- t |> Task.changeset(attrs, opts) |> write_task() do
       if Keyword.get(opts, :broadcast, true) do
         ProjectsPubSub.broadcast_task(:task_updated, %{uuid: updated.uuid, title: updated.title})
       end
@@ -307,6 +311,34 @@ defmodule PhoenixKitProjects.Projects do
       {:ok, updated}
     end
   end
+
+  # The defaults are judged against the row the changeset was made from
+  # (`Task.changeset/3`), so that row has to be the one there is now. The
+  # refusal is answered without a rollback — nothing was written — so a
+  # caller's own transaction around it may go on.
+  defp write_task(%Ecto.Changeset{valid?: true, changes: %{checks: _}} = cs) do
+    %Task{uuid: uuid, checks: opened_on} = cs.data
+
+    repo().transaction(fn ->
+      stored =
+        repo().one(
+          from(t in Task, where: t.uuid == ^uuid, select: t.checks, lock: "FOR NO KEY UPDATE")
+        )
+
+      if stored in [opened_on, nil] do
+        with {:error, cs} <- repo().update(cs), do: repo().rollback(cs)
+      else
+        message = PhoenixKitProjects.Checks.error_message(:changed)
+        {:error, %{Ecto.Changeset.add_error(cs, :checks, message) | action: :update}}
+      end
+    end)
+    |> case do
+      {:ok, answer} -> answer
+      {:error, _} = error -> error
+    end
+  end
+
+  defp write_task(cs), do: repo().update(cs)
 
   @doc """
   Deletes a task and broadcasts `:task_deleted`.
