@@ -2,7 +2,8 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
   @moduledoc """
   Deleting a task where the strict order acts keeps the chain: what waited on
   it waits on what it waited on; so does a block taken out of the plan. Where
-  the strict order is off nothing is re-wired. Whose turn has come goes on either way, where the turn passes.
+  the strict order is off nothing is re-wired. Whose turn has come goes on
+  either way, where the turn passes.
   """
 
   use PhoenixKitProjects.DataCase, async: false

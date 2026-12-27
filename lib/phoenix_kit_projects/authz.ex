@@ -168,6 +168,8 @@ defmodule PhoenixKitProjects.Authz do
       (admin_override?(subject) or role_allows?(role, project, action))
   rescue
     _ -> false
+  catch
+    :exit, _ -> false
   end
 
   def can_with_role?(_subject, _project, _role, _action), do: false
