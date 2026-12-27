@@ -387,7 +387,8 @@ defmodule PhoenixKitProjects.Handoffs do
   """
   @spec release_first(Project.t()) :: :ok
   def release_first(%Project{is_template: false, uuid: uuid}) do
-    if turn_of?(uuid, 0), do: silently(fn -> open_first(uuid) end)
+    # The switch first: where nobody set it, a start costs a fixed few reads.
+    if turn_acts_in?(uuid) and turn_of?(uuid, 0), do: silently(fn -> open_first(uuid) end)
     :ok
   rescue
     error ->

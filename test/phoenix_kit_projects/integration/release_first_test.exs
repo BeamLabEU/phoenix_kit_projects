@@ -10,7 +10,7 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
   import PhoenixKitProjects.AssigneeFixtures
 
   alias PhoenixKit.Activity.Entry
-  alias PhoenixKitProjects.{Handoffs, Projects}
+  alias PhoenixKitProjects.{Handoffs, Projects, QueryCounter}
 
   setup do
     PhoenixKitProjects.Extensions.Registry.refresh()
@@ -161,6 +161,19 @@ defmodule PhoenixKitProjects.Integration.ReleaseFirstTest do
     {:ok, _} = Projects.start_project(route.root)
 
     assert statuses(route) == was
+  end
+
+  test "without turn passing a start costs the same however many blocks there are" do
+    reads = fn blocks ->
+      root = fixture_project(%{"start_mode" => "immediate"})
+      # Rows that "can be started", as copied from a template: their turn is now.
+      for n <- 1..blocks, do: subproject!(root, "Block #{n}")
+      {:ok, started} = Projects.start_project(root)
+      {:ok, n} = QueryCounter.count(fn -> Handoffs.release_first(started) end)
+      n
+    end
+
+    assert reads.(6) == reads.(1)
   end
 
   test "a first block with the switch on only for itself is entered, and nothing around it",
