@@ -14,7 +14,7 @@ defmodule PhoenixKitProjects.Invoicing.BillingEvents do
 
   alias PhoenixKitProjects.Invoicing
 
-  @spec handle_invoice_event(atom(), map()) :: :ok
+  @spec handle_invoice_event(atom(), map()) :: :ok | {:error, term()}
   def handle_invoice_event(:voided, invoice), do: Invoicing.release_voided(invoice)
   def handle_invoice_event(_event, _invoice), do: :ok
 end

@@ -171,6 +171,27 @@ defmodule PhoenixKitProjects.Integration.InvoiceReleaseTest do
       assert Invoicing.invoiced?(a.uuid)
     end
 
+    test "a release that fails is answered as an error, so Billing tries again", %{
+      project: project
+    } do
+      {:ok, a} = Ledger.log_time(project, 60, billable: true)
+      inv = bill!(project, [a])
+      invoice = invoice!(inv, %{status: "void", sent_at: nil})
+
+      RepoHelper.repo().query!("""
+      CREATE FUNCTION pg_temp.refuse_release() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN RAISE EXCEPTION 'refused'; END $$
+      """)
+
+      RepoHelper.repo().query!("""
+      CREATE TRIGGER refuse_release BEFORE DELETE ON phoenix_kit_project_invoiced_entries
+      FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_release()
+      """)
+
+      assert {:error, :release_failed} = BillingEvents.handle_invoice_event(:voided, invoice)
+      assert Invoicing.invoiced?(a.uuid)
+    end
+
     test "the module registers the handler for Billing to find" do
       assert BillingEvents in PhoenixKitProjects.billing_invoice_event_handlers()
     end

@@ -30,7 +30,6 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
 
   alias PhoenixKitProjects.{
     Assignees,
-    Authz,
     CalendarDisplay,
     Extensions,
     L10n,
@@ -151,7 +150,7 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
       headless: Map.get(session, "headless", false),
       # Nested in the project page, whose drawer runs a task view's next
       # step (`AssignmentViewLive`); on its own, the view links there.
-      step_intents: WebHelpers.step_intents(session),
+      step_intents?: Map.get(session, "step_intents") in ["1", true],
       wrapper_class: Map.get(session, "wrapper_class", @default_wrapper_class),
       # The raw walk ({items, layout}) — the filtered events derive from it
       # in memory, so filter flips never re-query.
@@ -264,12 +263,12 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
              :project_status_changed,
              :project_archived,
              :project_unarchived,
-             # The viewer's own seat may be the one that changed.
-             :project_members_changed,
-             :project_grants_changed,
              :project_event_created,
              :project_event_updated,
-             :project_event_deleted
+             :project_event_deleted,
+             # The viewer's own seat may be the one that changed.
+             :project_members_changed,
+             :project_grants_changed
            ] do
     reload(socket)
   end
@@ -363,10 +362,11 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
   end
 
   defp view_session(socket, project_uuid, assignment_uuid) do
-    WebHelpers.with_step_intents(
-      %{"project_id" => project_uuid, "id" => assignment_uuid},
-      socket
-    )
+    session = %{"project_id" => project_uuid, "id" => assignment_uuid}
+
+    if socket.assigns[:step_intents?],
+      do: Map.put(session, "step_intents", "1"),
+      else: session
   end
 
   # The popup's rows for `date`: every event whose [start, end) span covers
@@ -808,7 +808,6 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLive do
           >
             <:cta>
               <.smart_link
-                :if={Authz.offers?(@phoenix_kit_current_scope, @project, :create_tasks)}
                 navigate={Paths.new_assignment(@project.uuid)}
                 emit={{PhoenixKitProjects.Web.AssignmentFormLive, %{"live_action" => "new", "project_id" => @project.uuid}}}
                 embed_mode={@embed_mode}

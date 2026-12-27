@@ -362,24 +362,26 @@ defmodule PhoenixKitProjects.Invoicing do
   every project that billed on it. Anything else is left alone. Idempotent:
   a second delivery finds no refs and logs nothing.
   """
-  @spec release_voided(map()) :: :ok
+  @spec release_voided(map()) :: :ok | {:error, term()}
   def release_voided(%{uuid: invoice_uuid, status: "void"} = invoice)
       when is_binary(invoice_uuid) do
     if ours?(invoice) and not match?(%DateTime{}, Map.get(invoice, :sent_at)) do
+      meta = %{
+        "reason" => "voided",
+        "via" => "billing",
+        "invoice_number" => Map.get(invoice, :invoice_number),
+        "actor_uuid" => nil,
+        "recheck" => false
+      }
+
+      # Every project is tried; a failure is answered, so Billing retries.
       invoice_uuid
       |> projects_billed_on()
-      |> Enum.each(fn project_uuid ->
-        run_release(project_uuid, invoice_uuid, %{
-          "reason" => "voided",
-          "via" => "billing",
-          "invoice_number" => Map.get(invoice, :invoice_number),
-          "actor_uuid" => nil,
-          "recheck" => false
-        })
-      end)
+      |> Enum.map(&run_release(&1, invoice_uuid, meta))
+      |> Enum.find(:ok, &match?({:error, reason} when reason != :nothing_to_release, &1))
+    else
+      :ok
     end
-
-    :ok
   end
 
   def release_voided(_invoice), do: :ok
