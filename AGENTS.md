@@ -1904,10 +1904,11 @@ dependencies, subtasks, the task library, estimates, scheduling, Timeline,
 sub-projects, Board, Calendar, the work ledger (time on tasks), the Files
 extension, the All comments tab. **Off:** the project's general comments,
 priorities, labels, progress %, time on the project as a whole, billable,
-the dead `waiting` flag, whiteboards, events, the portal and its flags. Left
-to the site's default: `conditions` (it only lets somebody add one). An
-existing project takes it with `Features.apply_preset(project, "embedded",
-actor_uuid: …)` (flags and extensions) or on its Modules page → Presets.
+the dead `waiting` flag, whiteboards, events, the portal and its flags.
+**Left as it is, else the site's default:** `conditions` (a site that turned
+it on by default wants it here too). An existing project takes the preset
+with `Features.apply_preset(project, "embedded", actor_uuid: …)` (flags and
+extensions) or on its Modules page → Presets.
 
 ## Versioning & releases
 
