@@ -214,25 +214,42 @@ defmodule PhoenixKitProjects.Web.Api.Json do
     )
   end
 
-  @doc "The key's role must meet `action`'s floor on this project, else 403 `forbidden`."
+  @doc "The key's role must meet `action`'s floor on this project, else `refused_action/3`."
   @spec require_action(Plug.Conn.t(), atom()) :: {:ok, Plug.Conn.t()} | {:halt, Plug.Conn.t()}
   def require_action(conn, action) do
     %{pk_api_key: key, pk_project: project} = conn.assigns
 
-    if Authz.can_role?(project, key.role, action),
-      do: {:ok, conn},
-      else:
-        {:halt,
-         error(
-           conn,
-           :forbidden,
+    if Authz.can_role?(project, key.role, action) do
+      {:ok, conn}
+    else
+      {status, body} = refused_action(project, key, action)
+      {:halt, conn |> put_status(status) |> json(body)}
+    end
+  end
+
+  @doc """
+  The 403 of a key that may not do `action` on `project`, as `error_body/4`:
+  `project_archived` where only the archive refuses it, else `forbidden` (the
+  key could not do it on the restored project either).
+  """
+  @spec refused_action(Project.t(), ApiKey.t(), atom()) :: {integer(), map()}
+  def refused_action(project, key, action) do
+    if Authz.archived_read_only?(project, action) and
+         Authz.can_role?(%{project | archived_at: nil}, key.role, action),
+       do:
+         error_body(
+           403,
+           "project_archived",
+           "This project is archived: its tasks are read-only until a person restores it. Time, comments and notes are still taken.",
+           %{action: action}
+         ),
+       else:
+         error_body(
+           403,
            "forbidden",
            "A #{key.role} key may not #{action} on this project.",
-           %{
-             action: action,
-             role: key.role
-           }
-         )}
+           %{action: action, role: key.role}
+         )
   end
 
   @doc "The project's `feature` (a gate of `Features.gates/1`) must be on, else 403 `feature_disabled`."

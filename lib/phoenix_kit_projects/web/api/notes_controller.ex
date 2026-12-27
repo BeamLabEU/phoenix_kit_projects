@@ -19,6 +19,7 @@ defmodule PhoenixKitProjects.Web.Api.NotesController do
 
   use Phoenix.Controller, formats: [:json]
 
+  alias PhoenixKitProjects.Authz
   alias PhoenixKitProjects.Schemas.{ApiKey, WorkEntry}
   alias PhoenixKitProjects.TaskNotes
   alias PhoenixKitProjects.Web.Api.{Json, TasksController}
@@ -53,13 +54,23 @@ defmodule PhoenixKitProjects.Web.Api.NotesController do
          {:ok, conn} <- Json.require_scope(conn, "notes:write"),
          {:ok, conn} <- Json.require_feature(conn, :tasks),
          {:ok, conn} <- require_notes(conn),
-         {:ok, conn} <- Json.require_action(conn, :edit_tasks),
+         {:ok, conn} <- require_note_right(conn),
          {:ok, conn} <- require_usage_rights(conn, params["usage"]) do
       Json.idempotent(conn, [required: true], fn -> do_create(conn, a, params) end)
     else
       {:halt, conn} -> conn
       {:error, :not_found} -> TasksController.not_found(conn)
     end
+  end
+
+  # A note changes nothing of the task: like a comment it is taken on an
+  # archived project too, from whoever may write it on a live one.
+  defp require_note_right(conn) do
+    %{pk_api_key: key, pk_project: project} = conn.assigns
+
+    if Authz.can_role?(%{project | archived_at: nil}, key.role, :edit_tasks),
+      do: {:ok, conn},
+      else: Json.require_action(conn, :edit_tasks)
   end
 
   # Notes live in the comments module: absent or switched off, the

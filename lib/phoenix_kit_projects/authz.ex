@@ -76,7 +76,7 @@ defmodule PhoenixKitProjects.Authz do
   # Dialyzer loses the opacity of a `MapSet` that one branch seeds empty and
   # another builds (see the same note in `PhoenixKitProjects.Projects`): a
   # false positive.
-  @dialyzer {:no_opaque, [can_each: 4, assignee_each: 4]}
+  @dialyzer {:no_opaque, [can_each: 5, assignee_each: 4]}
 
   @roles [:owner, :manager, :member, :viewer]
 
@@ -136,7 +136,7 @@ defmodule PhoenixKitProjects.Authz do
 
     case context do
       :admin ->
-        not is_nil(project) and not archived_read_only?(project, action) and
+        open?(project, action) and
           (admin_override?(subject) or member_can?(subject, project, action, record))
 
       # The portal (future) never honors the admin override; until its
@@ -152,6 +152,30 @@ defmodule PhoenixKitProjects.Authz do
   end
 
   def can?(_subject, _project, _action, _record, _opts), do: false
+
+  @doc """
+  `can?/3` for a subject whose `role` on `project` is read already
+  (`effective_roles/2`), with no read of its own: for a page that asks many
+  actions of many projects. The one exception is `:view`, which a role does not
+  decide alone (a project above, `assignee_access`): it is asked as ever.
+  """
+  @spec can_with_role?(term(), map() | nil, atom() | nil, atom()) :: boolean()
+  def can_with_role?(nil, _project, _role, _action), do: false
+  def can_with_role?(subject, project, _role, :view), do: can?(subject, project, :view)
+
+  def can_with_role?(subject, project, role, action) when is_atom(action) do
+    open?(project, action) and
+      (admin_override?(subject) or role_allows?(role, project, action))
+  rescue
+    _ -> false
+  end
+
+  def can_with_role?(_subject, _project, _role, _action), do: false
+
+  # What comes before any right: there is a project, and its archive does not
+  # close the action.
+  defp open?(project, action),
+    do: not is_nil(project) and not archived_read_only?(project, action)
 
   @doc """
   Whether a control for `action` is drawn on a page of `project`: always
@@ -509,23 +533,23 @@ defmodule PhoenixKitProjects.Authz do
       user_uuid ->
         # The subject itself, not just its uuid: a scope answers the open
         # seat's module check from its cached permissions, with no read.
-        case effective_role(project, reach_subject(subject, user_uuid)) do
-          nil ->
-            # No role at all — but an assignee may still act on their OWN
-            # task. Checked here rather than skipped so a task handed to
-            # someone outside the project still works, as it always has.
-            relationship_grant?(user_uuid, action, record)
+        role = effective_role(project, reach_subject(subject, user_uuid))
 
-          role ->
-            meets_floor?(role, floor_for(project, action)) or
-              relationship_grant?(user_uuid, action, record)
-        end
+        # No role at all — but an assignee may still act on their OWN
+        # task. Checked here rather than skipped so a task handed to
+        # someone outside the project still works, as it always has.
+        role_allows?(role, project, action) or relationship_grant?(user_uuid, action, record)
     end
   rescue
     _ -> false
   catch
     :exit, _ -> false
   end
+
+  defp role_allows?(nil, _project, _action), do: false
+
+  defp role_allows?(role, project, action),
+    do: meets_floor?(role, floor_for(project, action))
 
   # The roles' answer, else the `assignee_access` flag's.
   defp own_can?(subject, project, action, record) do
@@ -541,18 +565,21 @@ defmodule PhoenixKitProjects.Authz do
   what `can?/4` answers for each, without a read per row. The project's own
   answer (admin override, role floor) is asked once; only when it is "no" do
   the rows' own assignees decide (`:update_status` and `:log_time`: a task's
-  person may act on it), their accounts read for all rows together.
+  person may act on it), their accounts read for all rows together. `role:` is
+  the subject's role on the project, where it is read already
+  (`can_with_role?/4`).
   """
-  @spec can_each(term(), map() | nil, atom(), [map()]) :: MapSet.t(binary())
-  def can_each(_subject, _project, _action, []), do: MapSet.new()
-  def can_each(_subject, nil, _action, _rows), do: MapSet.new()
+  @spec can_each(term(), map() | nil, atom(), [map()], keyword()) :: MapSet.t(binary())
+  def can_each(subject, project, action, rows, opts \\ [])
+  def can_each(_subject, _project, _action, [], _opts), do: MapSet.new()
+  def can_each(_subject, nil, _action, _rows, _opts), do: MapSet.new()
 
-  def can_each(subject, project, action, rows) when is_atom(action) and is_list(rows) do
+  def can_each(subject, project, action, rows, opts) when is_atom(action) and is_list(rows) do
     cond do
       archived_read_only?(project, action) ->
         MapSet.new()
 
-      can?(subject, project, action) ->
+      project_answer(subject, project, action, opts) ->
         MapSet.new(rows, & &1.uuid)
 
       action in [:update_status, :log_time] ->
@@ -563,6 +590,13 @@ defmodule PhoenixKitProjects.Authz do
 
       true ->
         assignee_each(subject, project, action, rows)
+    end
+  end
+
+  defp project_answer(subject, project, action, opts) do
+    case Keyword.fetch(opts, :role) do
+      {:ok, role} -> can_with_role?(subject, project, role, action)
+      :error -> can?(subject, project, action)
     end
   end
 

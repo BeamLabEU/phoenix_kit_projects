@@ -163,6 +163,55 @@ defmodule PhoenixKitProjects.Web.ArchivedReadOnlyTest do
     assert status(ctx.mine) == "todo"
   end
 
+  describe "a task window open while its project is archived" do
+    setup do: tree!(:person)
+
+    # In a drawer over the project's page: the status menu is drawn there.
+    defp window(ctx) do
+      viewer = user!("viewer")
+
+      {:ok, _} =
+        PhoenixKitProjects.Members.add_member(ctx.block, viewer.uuid, role: "manager")
+
+      {:ok, lv, _} =
+        live_isolated(ctx.conn, PhoenixKitProjects.Web.AssignmentViewLive,
+          session: %{
+            "project_id" => ctx.block.uuid,
+            "id" => ctx.mine.uuid,
+            "current_user_uuid" => viewer.uuid,
+            "mode" => "emit",
+            "pubsub_topic" => "archived-window-#{uniq()}",
+            "frame_ref" => 1,
+            "step_intents" => "1"
+          }
+        )
+
+      lv
+    end
+
+    defp controls(lv),
+      do:
+        for(
+          part <- [
+            ~s([phx-click="edit"]),
+            ~s([phx-click="rename_start"]),
+            ~s([phx-click*="step"])
+          ],
+          do: has_element?(lv, part)
+        )
+
+    test "loses its controls, and has them back when it is restored", ctx do
+      lv = window(ctx)
+      assert controls(lv) == [true, true, true]
+
+      block = archive!(ctx.block)
+      assert controls(lv) == [false, false, false]
+
+      {:ok, _} = Projects.unarchive_project(block)
+      assert controls(lv) == [true, true, true]
+    end
+  end
+
   describe "the task form's address" do
     setup do: tree!(:person)
 

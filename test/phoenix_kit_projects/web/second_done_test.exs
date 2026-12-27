@@ -168,6 +168,26 @@ defmodule PhoenixKitProjects.Web.SecondDoneTest do
       )
     end
 
+    test "a task started at that moment keeps the dialog and its comment", ctx do
+      view = show(ctx)
+      render_click(view, "complete", %{"uuid" => ctx.task.uuid})
+      started = fn -> Projects.update_assignment_status(ctx.task, %{status: "in_progress"}) end
+
+      # After the page read the task for the confirm, before it writes.
+      QueryCounter.between(~s(FROM "phoenix_kit_project_modules"), started, fn ->
+        render_submit(view, "next_up_confirm", %{
+          "uuid" => ctx.task.uuid,
+          "done_note" => "The keys are in the office."
+        })
+      end)
+
+      assert has_element?(view, "#project-next-up-#{ctx.project.uuid} [role=alert]", "changed")
+      assert has_element?(view, ~s([name=done_note][value="The keys are in the office."]))
+
+      view |> element("[phx-submit='next_up_confirm']") |> render_submit()
+      assert {"done", _, _} = stamps(ctx)
+    end
+
     test "the API answers as for a task already done, with no line", ctx do
       {:ok, _key, token} =
         ApiKeys.create(ctx.project, %{"name" => "Agent", "role" => "manager"},

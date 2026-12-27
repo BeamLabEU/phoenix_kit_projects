@@ -467,7 +467,7 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
          # whose ledger is off takes no entries here either (the project
          # page and the API refuse the same).
          log: may_log? and ledger?,
-         manage: Authz.can?(scope, project, :edit_tasks),
+         manage: manages_time?(scope, project),
          # Entering time for somebody else is its own row in the project's
          # "who can" panel.
          for_others: Authz.can?(scope, project, :log_time_for_others)
@@ -1263,11 +1263,19 @@ defmodule PhoenixKitProjects.Web.ProjectHoursLive do
     scope = socket.assigns[:phoenix_kit_current_scope]
     project = Projects.get_project(entry.project_uuid)
 
-    Authz.can?(scope, project, :edit_tasks) or
+    manages_time?(scope, project) or
       (mine?(socket, entry) and
          (Authz.can?(scope, project, :log_time) or
             Authz.assignee_may?(scope, project, :log_time, %{uuid: entry.assignment_uuid})))
   end
+
+  # Who may change anyone's entry: whoever may edit the project's tasks. Asked
+  # without the archive's mark, which closes the tasks and not the time
+  # (`Authz.archived_read_only?/2`).
+  defp manages_time?(scope, %Project{} = project),
+    do: Authz.can?(scope, %{project | archived_at: nil}, :edit_tasks)
+
+  defp manages_time?(_scope, nil), do: false
 
   # Whether a row is the viewer's own, for the menu: the same rule as
   # `may_amend?/2`, answered from what the page already read.

@@ -597,6 +597,7 @@ defmodule PhoenixKitProjects.Features do
           "project_time" => false,
           "billable" => false,
           "strict_order" => false,
+          "conditions" => false,
           "assignee_access" => false,
           "turn_passing" => false,
           "quick_done" => false,

@@ -718,7 +718,7 @@ fail-closed for non-admin callers. An archived project's tasks are read-only:
 `:create_tasks`, `:edit_tasks`, `:delete_tasks`, `:assign_tasks`,
 `:update_status` and `:set_health` are false for everyone, the admin override
 included, on the project's own `archived_at` only (`archived_read_only?/2`;
-context functions and `can_role?/3` do not ask it). `opts[:context]` is `:admin` (default) or
+`can_role?/3` asks it too, context functions do not). `opts[:context]` is `:admin` (default) or
 `:public`; the admin override does NOT apply under `:public` — a site admin
 browsing the public portal is a visitor.
 
