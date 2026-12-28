@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.39.0 - 2026-12-28
+
+Requires PhoenixKit 3.14.1. The Projects migration chain moves from V30 to **V33**: run `mix phoenix_kit.update`.
+
+A project can now follow a fixed order of steps: conditions on a task, blocks made from templates, a strict order, work handed on by itself, and access for people who only have a task there (#76). These switches are off by default, also under "Full tracker". What changes with every switch off is listed under "Changed".
+
+### Requirements and upgrading
+
+- **`phoenix_kit` `>= 3.14.1 and < 4.0.0`** (was `>= 3.12.0`). Run `mix deps.update phoenix_kit_projects phoenix_kit leaf mdex mdex_native`, then `mix phoenix_kit.update`, which applies core's and this module's migrations, before the new code serves traffic. Read core's 3.14.0 notes first: its automatic deletions are off until switched on, and it needs MDEx 0.16. Core 3.14 needs Leaf 0.17, so rebuild the host's assets to serve the matching `leaf.js`. The other minimum versions remain ai 0.28, staff 0.11.1, comments 0.5, entities 0.7, gantt 0.5 and calendar 0.3.
+- **V31–V33** add columns and one table, and are safe to run again: `cancelled_at` on events (V31), `request_hash` on stored API answers (V32), and conditions, default conditions and "may not be needed" on tasks (V33). Going back below V33 is refused while a task has conditions or is optional, or a library task has default conditions.
+- **`PhoenixKitProjects.children/0` now returns four children** (it had none). Core starts them. A host that does not collect module children starts them itself, or conditions the system answers and Done with Undo do not work.
+- **A host that embeds the templates list, the task library or the new-project form must pass `current_user_uuid`** of somebody who may enter Projects (#74). Without it the page shows a refusal. The overview counts 0 on its Task Library and Templates tiles for such a viewer.
+- **API clients:** an `Idempotency-Key` belongs to the request it was first used for. The same key with a different request answers 409 `idempotency_key_reused` and runs nothing. Stored answers are replayed for 72 hours; after that the key runs as new.
+
+### Added
+
+- **Conditions on a task** (`conditions`): lines to tick before it starts and before it is closed, with who ticked them and when. A library task can carry default conditions. A task does not start or close while one is open, whichever way it is moved: page, board, form, typed list, API or a parent closing with its subtasks.
+- **Conditions the application answers.** The host declares checks in `phoenix_kit_project_checks/0`, answers them in batches and calls `SystemChecks.data_changed/1` when its data changes. Each check is switched on in Settings → Checks. The contract is in `AGENTS.md`, "System checks host contract".
+- **Insert a block**: a template copied into a project, or into another template, as a sub-project.
+- **Strict order** (`strict_order`): a task waits until what it depends on is done, and a block until the block before it is. The page says why beforehand. Timeline, calendars and the behind mark of such a project follow what really happened.
+- **Assignees can open and work their tasks** (`assignee_access`): somebody with one task in a project reads all of it and works their own tasks, without a role there.
+- **The next step opens by itself** (`turn_passing`): a Done lets the next tasks go, enters the next block and tells its people.
+- **Done without questions, with Undo** (`quick_done`): a Done is held for six seconds, then written.
+- **A task that may not be needed** can be closed as "Not needed" where the strict order acts.
+- **My Projects starts with the viewer's own steps**, follows changes live and has the notifications bell.
+- **Events can be called off and restored** (#73). They stay on the calendar, greyed. Once an event is over, "Log what happened" records its time. "Add to project…" on the project page adds a sub-project, an event or time. Log time takes a day.
+- **Hours on a voided invoice can be billed again** (#73). The project's ⋮ menu has an Invoices dialog with "Release hours". A draft made from hours and never sent gives them back by itself when Billing voids it.
+- **Short refs in comments** (#73), ready for the next `phoenix_kit_comments` release: a `#ACME-42` typed or picked in a thread is kept short in the edit box. The released versions, 0.10.0 included, do not have the hook yet and work as before. Notes on a Done and reopen reasons take short refs already.
+- `mix phoenix_kit_projects.shift_legacy_event_times` moves events typed before 0.32, whose times were stored as if typed in UTC. It shows what it would do; `--apply` writes.
+- **API:** tasks carry `checks`, `optional` and `skipped`; events carry `cancelled_at`, and `GET /events` takes `cancelled=false`. `transition` can answer 409 `refused`, with the reasons, or `conflict`.
+
+### Changed
+
+- **An archived project's tasks are read-only**, for administrators and API keys too (403 `project_archived`). Time, comments and notes are still taken. It has no ahead, behind or overdue mark.
+- **Every embeddable page asks the viewer's rights itself** (#74), and an open project page, timeline, calendar or task window closes when its viewer loses access.
+- **Estimates:** a parent task with an estimate of its own counts by its subtasks only. Days are added up by each task's own weekend rule, and read in working days where weekends do not count. Totals and forecasts can move.
+- **The Done dialog** names what can start next and who does it, and stays open with what was typed when a Done is refused. Taking a done task back through the status menu asks for the reason.
+- **On a phone** the project page scrolls as a whole, with a shorter header and larger controls.
+- **What was typed in a window comes back after a dropped connection**, never over a newer saved value.
+- Notices about a sub-project's task read "Top · Block: task" for somebody who may open the project at the top. Subtasks saved together tell each person once.
+- An event's end date needs an end time unless it is an all-day event (#77). No time is read as midnight.
+- The "embedded" preset leaves `conditions` to the site's default.
+
+### Fixed
+
+- **After a sub-project finished by itself, Confirm in the "next up" dialog was refused** to a manager of the project above who is only a worker in the sub-project. The dialog also keeps what was typed when nothing could be written.
+- An open task window closes when its project is deleted.
+- **A new task was saved with the previous task's description** when the window was kept open, and a picked library task's description was stored but not shown (#75).
+- A member of one project could open the templates list and the task library through an embed, and reorder and delete there (#74).
+- Assignees could change the project's own workflow status through a crafted event (#74).
+- Draft invoices from hours carry their currency. Hours already billed are not offered again after a task is converted.
+- A project made from a template keeps its rows' translations and priority. Default dependencies apply whichever task was added first, except onto a task already started or done (#77).
+- Two owners removing each other cannot leave a project without an owner.
+- The portal drops the screenshots of a report that was not written.
+- An expired `Idempotency-Key` answer is no longer replayed when it is still stored (#77).
+
 ## 0.38.0 - 2026-12-13
 
 Requires PhoenixKit 3.12.0. The Projects migration chain stays at V30.

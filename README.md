@@ -34,12 +34,14 @@ A [PhoenixKit](https://github.com/BeamLabEU/phoenix_kit) plugin for **project + 
 Add to your parent PhoenixKit app's `mix.exs`:
 
 ```elixir
-{:phoenix_kit_projects, "~> 0.38"}
+{:phoenix_kit_projects, "~> 0.39"}
 ```
 
-This module requires PhoenixKit `>= 3.13.0 and < 4.0.0`. When upgrading from
-0.37, update `phoenix_kit_projects`, `phoenix_kit` and `leaf` together. Rebuild
-the host's assets so the browser loads the matching `leaf.js`.
+This module requires PhoenixKit `>= 3.14.1 and < 4.0.0`. When upgrading from
+0.38, update `phoenix_kit_projects`, `phoenix_kit`, `leaf`, `mdex` and
+`mdex_native` together, then run `mix phoenix_kit.update`: the release brings
+migrations V31 to V33. Rebuild the host's assets so the browser loads the
+matching `leaf.js`.
 
 (For local development inside the PhoenixKit workspace, use the path-dep form instead: `{:phoenix_kit_projects, path: "../phoenix_kit_projects"}`.)
 
