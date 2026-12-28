@@ -2627,6 +2627,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp refresh_next_up_tags(next_up, socket, project, a, rows) do
     actor = Activity.actor_uuid(socket)
     roles = member_roles(project)
+    seats? = Authz.assignee_access_state(project) == :off
 
     done_tags =
       if next_up.mode == :complete,
@@ -2634,7 +2635,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
           done_picker_id(a.uuid) =>
             people_tags(next_up.done_keys, next_up.done_defaults, a, project, actor, roles,
               assigned: gettext("Assigned to this task"),
-              mentioned: mentioned_keys(next_up, done_picker_id(a.uuid))
+              mentioned: mentioned_keys(next_up, done_picker_id(a.uuid)),
+              admits: &done_admits(&1, seats?, next_up)
             )
         },
         else: %{}
@@ -2655,12 +2657,22 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
            actor,
            roles,
            assigned: label,
-           mentioned: mentioned_keys(next_up, row_picker_id(row.uuid))
+           mentioned: mentioned_keys(next_up, row_picker_id(row.uuid)),
+           admits: fn _key -> admits(seats?, next_up.can_assign) end
          )}
       end)
 
     Map.put(next_up, :tags, Map.merge(done_tags, row_tags))
   end
+
+  # How somebody listed who cannot open the project yet gets there on confirm.
+  defp admits(true = _seats?, _assigned?), do: :joins
+  defp admits(false, true), do: :by_task
+  defp admits(false, false), do: :never
+
+  # Who was suggested (the task's creator) is told, not assigned.
+  defp done_admits(key, seats?, next_up),
+    do: admits(seats?, next_up.can_assign and key not in next_up.done_defaults)
 
   # Why someone is on the list when nobody suggested them. "Added by you"
   # read as "you added them to the project" (Max, 2026-11-27).
@@ -2677,12 +2689,21 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # target is its actor): on the list, they are assigned only.
   defp not_told_tag, do: %{label: gettext("Not notified — it is you"), tone: :neutral}
 
-  defp reach_tag(:cannot_open),
+  # With `assignee_access` on nobody is given a seat (`Members.admit_users/3`):
+  # who is put on the task opens the project through it, anyone else does not
+  # open it and is not told.
+  defp reach_tag(:cannot_open, :joins),
     do: %{label: gettext("Not on this project yet — joins it when you confirm"), tone: :warning}
 
-  defp reach_tag(:no_login), do: %{label: gettext("No login yet"), tone: :warning}
-  defp reach_tag(:inactive), do: %{label: gettext("Account deactivated"), tone: :warning}
-  defp reach_tag(_), do: nil
+  defp reach_tag(:cannot_open, :by_task),
+    do: %{label: gettext("Opens this project through the task"), tone: :neutral}
+
+  defp reach_tag(:cannot_open, :never),
+    do: %{label: gettext("Cannot open this project — not notified"), tone: :warning}
+
+  defp reach_tag(:no_login, _admits), do: %{label: gettext("No login yet"), tone: :warning}
+  defp reach_tag(:inactive, _admits), do: %{label: gettext("Account deactivated"), tone: :warning}
+  defp reach_tag(_, _admits), do: nil
 
   defp mentioned_keys(next_up, picker_id),
     do: next_up |> Map.get(:mention_keys, %{}) |> Map.get(picker_id, [])
@@ -2707,7 +2728,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
             user && Map.has_key?(commenters, user) && gettext("Commented here"),
             why_listed(key, user, defaults, mentioned, actor),
             user && user == actor && not_told_tag(),
-            reach_tag(status)
+            reach_tag(status, opts[:admits].(key))
           ],
           & &1
         )
@@ -3013,15 +3034,16 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   # either everything is written or nothing is. A row that moved on since
   # the dialog opened (`:stale`) is left as it is and is no failure.
   defp confirm_subproject_next_up(socket, next_up, params) do
-    socket = assign(socket, next_up: nil)
-
-    case confirm_next_up(socket, nil, next_up, params["notes"]) do
+    case confirm_next_up(assign(socket, next_up: nil), nil, next_up, params["notes"]) do
       {:ok, socket, released} ->
         {socket, sent} = post_next_up_comments(socket, next_up, params["notes"])
         maybe_sync_and_reload({:ok, next_up_flash(socket, released, sent)})
 
-      error ->
-        maybe_sync_and_reload(error)
+      # Nothing was written, and this dialog comes once: it stays as filled in.
+      # Always a message: no step of this mode answers `:stale`, a row that
+      # moved on meanwhile is skipped (`release_next_up/4`).
+      {:error, socket, message} ->
+        keep_next_up(socket, next_up, params, message)
     end
   end
 
@@ -4576,6 +4598,10 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   defp insert_button_id(%{router_mounted?: true}), do: "insert-block-button"
   defp insert_button_id(%{project: %{uuid: uuid}}), do: "insert-block-button-#{uuid}"
 
+  # The routed page is alone on its page; an embed's ids carry its project.
+  defp insert_window_id(%{router_mounted?: true}), do: "insert-block"
+  defp insert_window_id(%{project: %{uuid: uuid}}), do: "insert-block-#{uuid}"
+
   defp held_done?(held, %{uuid: uuid, status: status}),
     do: status != "done" and MapSet.member?(held, uuid)
 
@@ -5946,6 +5972,24 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
     end
   end
 
+  # After a sub-project finished by itself, the dialog is about its row and the
+  # rows after it, in the project above, which need not be this page's: the
+  # right is asked there. Each row's own is asked at the write.
+  defp may_run?(
+         "next_up_confirm",
+         action,
+         %{"uuid" => uuid},
+         %{assigns: %{next_up: %{mode: :subproject, task_uuid: uuid, project_uuid: above}}} =
+           socket
+       ) do
+    with %Assignment{} = link <- Projects.get_assignment(uuid),
+         %Project{} = project <- next_up_project(socket, above) do
+      Authz.can?(socket.assigns[:phoenix_kit_current_scope], project, action, link)
+    else
+      _ -> false
+    end
+  end
+
   defp may_run?(event, action, params, socket) do
     scope = socket.assigns[:phoenix_kit_current_scope]
 
@@ -6843,7 +6887,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
          %{assigns: %{next_up: %{mode: :subproject, task_uuid: uuid} = next_up}} = socket
        ) do
     if additions_refused?(socket, next_up) do
-      {:noreply, put_flash(socket, :error, gettext("You may not assign people here."))}
+      keep_next_up(socket, next_up, params, gettext("You may not assign people here."))
     else
       confirm_subproject_next_up(socket, next_up, params)
     end
@@ -9546,7 +9590,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       </.modal>
 
       <%!-- The templates to insert as a block (`Web.InsertBlock`). --%>
-      <InsertBlock.window :if={@insert_block} state={@insert_block} />
+      <InsertBlock.window :if={@insert_block} id={insert_window_id(assigns)} state={@insert_block} />
 
       <%!-- Health modal --%>
       <.modal :if={@health_modal_open} show on_close="close_health_modal" id={"project-health-#{@project.uuid}"} max_width="md" close_guard={:input}>

@@ -10,7 +10,10 @@ defmodule PhoenixKitProjects.Integration.OrderCircleTest do
 
   import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKitProjects.{Features, Outline, Projects}
+  import Ecto.Query, only: [from: 2]
+
+  alias PhoenixKitProjects.{Features, Gate, Handoffs, Order, Outline, Projects}
+  alias PhoenixKitProjects.Test.Repo
 
   setup context do
     project = fixture_project(%{"start_mode" => "immediate"})
@@ -211,6 +214,50 @@ defmodule PhoenixKitProjects.Integration.OrderCircleTest do
       assert {:error, :dependency_cycle} = put(s, t)
       assert fresh(part).parent_uuid == s.uuid
     end
+  end
+
+  describe "a parent that waits on its own part" do
+    setup ctx do
+      p = task!(ctx.project, "P")
+      s = subtask!(p, "S")
+      other = subtask!(p, "Other part")
+      wait!(p, s)
+      %{p: p, s: s, other: other}
+    end
+
+    test "does not hold that part back, however it is asked", ctx do
+      {:ok, s} = Projects.update_assignment_status(fresh(ctx.s), %{status: "waiting"})
+
+      assert Gate.order_refusals(ctx.project.uuid, [s]) == %{}
+      assert ctx.s.uuid in Enum.map(Handoffs.first_steps(ctx.project.uuid), & &1.uuid)
+
+      # The other part is held by the first one, as before.
+      other = fresh(ctx.other)
+      assert %{} = held = Gate.order_refusals(ctx.project.uuid, [other])
+      assert [%{uuid: blocker}] = held[other.uuid]
+      assert blocker == ctx.s.uuid
+      refute other.uuid in Enum.map(Handoffs.first_steps(ctx.project.uuid), & &1.uuid)
+    end
+  end
+
+  test "held rows that each wait on several others are read once each", ctx do
+    ids = Enum.map(1..40, &task!(ctx.project, "R#{&1}").uuid)
+
+    Repo.update_all(
+      from(a in PhoenixKitProjects.Schemas.Assignment, where: a.uuid in ^tl(ids)),
+      set: [review_status: "removed"]
+    )
+
+    pairs =
+      for {uuid, i} <- Enum.with_index(ids),
+          j <- (i - 3)..(i - 1)//1,
+          j >= 0,
+          do: {uuid, Enum.at(ids, j)}
+
+    # By every path this walk would not end in a lifetime.
+    task = Task.async(fn -> Order.waits(ctx.project.uuid, pairs) end)
+    waits = Task.await(task, 5_000)
+    assert Enum.sort(waits[List.last(ids)]) == Enum.sort(ids -- [List.last(ids)])
   end
 
   describe "a circle made while the strict order was off" do

@@ -36,8 +36,9 @@ defmodule PhoenixKitProjects.Gate do
       `hint_code` the code of why the system said no (`nil` if it did not),
       `check_state` where the check stands for a condition the system answers
       (`PhoenixKitProjects.CheckCatalog`; `nil` for a manual one);
-    * `%{kind: :order, uuid, label, project_uuid}` — an open row to close
-      first.
+    * `%{kind: :order, uuid, label, project_uuid, child_project_uuid}` — an
+      open row to close first; `child_project_uuid` is set when it is a
+      sub-project's row.
   """
 
   require Logger
@@ -59,7 +60,13 @@ defmodule PhoenixKitProjects.Gate do
             hint_code: String.t() | nil,
             check_state: PhoenixKitProjects.CheckCatalog.state() | nil
           }
-          | %{kind: :order, uuid: binary(), label: String.t() | nil, project_uuid: binary()}
+          | %{
+              kind: :order,
+              uuid: binary(),
+              label: String.t() | nil,
+              project_uuid: binary(),
+              child_project_uuid: binary() | nil
+            }
 
   @typedoc "A row to judge: its `uuid`, its current `status` and `child_project_uuid`."
   @type row :: %{
@@ -257,7 +264,8 @@ defmodule PhoenixKitProjects.Gate do
         kind: :order,
         uuid: blocker.uuid,
         label: blocker.label,
-        project_uuid: blocker.project_uuid
+        project_uuid: blocker.project_uuid,
+        child_project_uuid: blocker.child_project_uuid
       }
     end
   end

@@ -174,7 +174,7 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
           actor_uuid: ctx.user.uuid
         )
 
-      {:ok, gate: gate, inner: inner, kid_token: kid_token}
+      {:ok, child: child, gate: gate, inner: inner, kid_token: kid_token}
     end
 
     test "a key that reaches the project above is told which task to close", ctx do
@@ -202,6 +202,63 @@ defmodule PhoenixKitProjects.Web.ApiRefusedTest do
       refute inspect(body) =~ ctx.gate.uuid
       assert Projects.get_assignment(ctx.inner.uuid).status == "todo"
     end
+
+    test "a key that may not read tasks above is told no more than one that is not there", ctx do
+      {:ok, key, token} =
+        ApiKeys.create(
+          ctx.child,
+          %{"name" => "Events", "role" => "member", "scopes" => ["tasks:read", "status:write"]},
+          actor_uuid: ctx.user.uuid
+        )
+
+      {:ok, _} = ApiKeys.put_grant(key, ctx.project.uuid, %{"scopes" => ["events:read"]})
+
+      body = ctx.conn |> post_to(token, "/tasks/#{ctx.inner.uuid}/start") |> json_response(409)
+
+      assert body["error"]["details"]["reasons"] ==
+               [%{"kind" => "order", "project_uuid" => ctx.project.uuid}]
+
+      refute body["error"]["message"] =~ "Gate"
+    end
+  end
+
+  test "a sub-project the key cannot reach is not named when its row is in the way", ctx do
+    {:ok, _} = Features.set_flags(ctx.project, %{"strict_order" => true})
+
+    {:ok, %{assignment: link}} =
+      Projects.create_subproject(ctx.project.uuid, %{"name" => "Secret block"})
+
+    b = task!(ctx.project, "After")
+    {:ok, _} = Projects.add_dependency(b.uuid, link.uuid)
+
+    # The twin: a key that covers the sub-projects is told.
+    named = ctx.conn |> post_to(ctx.token, "/tasks/#{b.uuid}/start") |> json_response(409)
+    assert named["error"]["message"] =~ "Secret block"
+
+    {:ok, _key, token} =
+      ApiKeys.create(
+        ctx.project,
+        %{
+          "name" => "Here only",
+          "role" => "member",
+          "scopes" => ["tasks:read", "status:write"],
+          "inherit" => false
+        },
+        actor_uuid: ctx.user.uuid
+      )
+
+    assert ctx.conn
+           |> put_req_header("authorization", "Bearer #{token}")
+           |> get("#{@base}/tasks/#{link.uuid}")
+           |> json_response(404)
+
+    body = ctx.conn |> post_to(token, "/tasks/#{b.uuid}/start") |> json_response(409)
+
+    assert body["error"]["details"]["reasons"] ==
+             [%{"kind" => "order", "project_uuid" => ctx.project.uuid}]
+
+    refute inspect(body) =~ "Secret block"
+    refute inspect(body) =~ link.uuid
   end
 
   test "under the strict order a waiting step is not released before its turn", ctx do

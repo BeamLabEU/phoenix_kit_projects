@@ -14,7 +14,9 @@ defmodule PhoenixKitProjects.SystemChecks do
 
     * a **door** (`before_move/2`, `max_age: 0`) — before a move forward to
       `in_progress` or `done` is judged, so a person or the API is judged by
-      ticks no older than their own question. The cascades that close a parent
+      ticks no older than their own question. (One overtaken: when a newer
+      question takes the condition before the answer is in, the answer is
+      dropped and the move is judged by the tick as saved.) The cascades that close a parent
       by the saved ticks (`Outline`, `Repeats`, `TaskConversion`) are not doors;
     * a **page** that opens, in the background (`refresh/2`, `max_age: 20_000`);
     * the host's **signal** (`data_changed/1`), sent after its commit. It is

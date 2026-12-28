@@ -1196,9 +1196,9 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
       # The conditions or the strict order keep it where it is: said, with
       # what to do first; nothing was written, so nothing is logged.
       {:error, {:refused, reasons}} ->
-        # What a row of a project the key cannot reach is called is not
-        # told, in the words or in the list.
-        reasons = Projects.mask_refusals(reasons, &Json.within_reach?(key, &1))
+        # What a row the key may not read is called is not told, in the
+        # words or in the list.
+        reasons = Json.mask_refusals(key, reasons)
 
         Json.error_body(
           409,

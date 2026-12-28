@@ -323,18 +323,29 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLive do
     end
   end
 
-  # The projects of the bars the viewer may edit, asked once each.
+  # The projects of the bars the viewer may edit. Judged on the projects
+  # themselves (a bare uuid would go by the default floors), the roles read
+  # together, as the project page does.
   defp editable_projects(events, scope, project) do
     if Authz.can?(scope, project, :edit_tasks) do
-      for event <- events,
-          %{phx_value: %{"project" => uuid}} <- event.extra.actions,
-          uniq: true,
-          do: uuid
+      uuids =
+        for event <- events,
+            %{phx_value: %{"project" => uuid}} <- event.extra.actions,
+            uniq: true,
+            do: uuid
+
+      projects = uuids |> Projects.get_projects() |> Map.values()
+
+      roles =
+        if Authz.admin_all?(scope), do: %{}, else: Authz.effective_roles(projects, scope)
+
+      for p <- projects,
+          Authz.can_with_role?(scope, p, roles[p.uuid], :edit_tasks),
+          into: MapSet.new(),
+          do: p.uuid
     else
-      []
+      MapSet.new()
     end
-    |> Enum.filter(&Authz.can?(scope, &1, :edit_tasks))
-    |> MapSet.new()
   end
 
   defp hidden_edit?(%{id: "edit", phx_value: %{"project" => uuid}}, editable),

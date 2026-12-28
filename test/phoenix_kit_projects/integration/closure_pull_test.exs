@@ -55,6 +55,30 @@ defmodule PhoenixKitProjects.Integration.ClosurePullTest do
     end
   end
 
+  test "a row already begun does not come to wait on a prerequisite added now" do
+    project = fixture_project()
+    [t1, t2, t3] = chain_of_three()
+
+    {:ok, begun} =
+      Projects.create_assignment(%{
+        "project_uuid" => project.uuid,
+        "task_uuid" => t2.uuid,
+        "status" => "in_progress"
+      })
+
+    assert {:ok, %{root: root, extras: [%{task_uuid: extra}]}} =
+             Projects.create_assignments_with_closure(t3.uuid, project.uuid, %{
+               "status" => "todo"
+             })
+
+    assert extra == t1.uuid
+    refute depends_on?(project.uuid, t2.uuid, t1.uuid)
+    # The new row still waits on the one that was there.
+    assert root.task_uuid == t3.uuid
+    assert depends_on?(project.uuid, t3.uuid, t2.uuid)
+    assert Projects.get_assignment(begun.uuid).status == "in_progress"
+  end
+
   describe "create_assignments_with_closure/4 — exclusion cascade" do
     test "excluding a mid-chain task skips its entire subtree, root still inserted" do
       project = fixture_project()

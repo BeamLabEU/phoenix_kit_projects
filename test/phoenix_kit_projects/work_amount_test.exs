@@ -37,6 +37,12 @@ defmodule PhoenixKitProjects.WorkAmountTest do
     assert WorkAmount.text(sum, false) == "5 working days"
   end
 
+  test "a difference that comes to a day reads as a day" do
+    left = WorkAmount.less(WorkAmount.of(18.4, false), WorkAmount.of(10.4, false))
+    assert left.days == 1.0
+    assert WorkAmount.text(left, false) == "1 working day"
+  end
+
   test "a share that comes to a day reads as a day" do
     share = 48 |> WorkAmount.of(false) |> WorkAmount.scale((100 / 6 - 1.0e-13) / 100)
     assert WorkAmount.text(share, false) == "1 working day"

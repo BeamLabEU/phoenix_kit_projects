@@ -417,6 +417,22 @@ defmodule PhoenixKitProjects.Integration.TurnGoesOnTest do
     end
   end
 
+  test "an archived block is not entered: its steps stay as they are", %{
+    project: p,
+    person: person
+  } do
+    a = task!(p, "a")
+    {block, link} = subproject!(p, "Block")
+    step = task!(block, "step", on(person), %{"status" => "waiting"})
+    after!(link, a)
+    {:ok, _} = Projects.archive_project(block)
+
+    done!(a)
+
+    assert status(step) == "waiting"
+    assert told(person) == []
+  end
+
   describe "the people inside a block" do
     # One (s), then Two: on it `w`, and Site inside it with `v`.
     defp blocks!(p, person) do

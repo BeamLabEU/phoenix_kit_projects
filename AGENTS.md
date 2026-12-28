@@ -11,10 +11,10 @@ dependency chains within a project, sub-projects, workflow statuses, a
 per-project extension hub (files, whiteboards, events, discussions, a public
 portal), dashboard widgets and a public issue portal.
 
-- **Depends on:** `phoenix_kit` `>= 3.13.0 and < 4.0.0` (Hex — floor 3.13.0,
+- **Depends on:** `phoenix_kit` `>= 3.14.1 and < 4.0.0` (Hex — floor 3.14.1,
   the core this module is built and tested against. It carries the admin
   header's `page_heading` (`Web.Crumbs.edit_titles/2`),
-  `Languages.native_display_name/2` (the language tabs) and Leaf 0.15 (3.12.0), `PeoplePicker`
+  `Languages.native_display_name/2` (the language tabs) and Leaf 0.15 (3.12.0; 0.17 since 3.14), `PeoplePicker`
   (3.7.0), `PhoenixKitWeb.CSP` and `<.person_chip>` (3.10.0), the Settings
   overview reading `settings_tabs/0`'s `metadata` and `Leaf.Markdown.to_html/2`
   (3.11.0), all called with no fallback. Never set a floor below the version
@@ -426,8 +426,8 @@ core's `guides/content-security-policy.md`). Templates read the nonce through
   `script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script) || ""}` and
   `style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}`; a new render does
   the same. `style_nonce` is Leaf 0.13.5; this module requires no Leaf
-  version of its own, but its core floor (3.13.0) admits only Leaf 0.15 and
-  later, so both attributes are always there (`leaf_csp_test.exs` asserts
+  version of its own, but its core floor (3.14.1) admits only Leaf 0.17,
+  so both attributes are always there (`leaf_csp_test.exs` asserts
   it). With a style nonce Leaf hands its `style`
   attributes to the hook as `data-leaf-style`, so the `leaf.js` the page
   serves must be as new as the package. The comments composer's editor is
@@ -1766,14 +1766,20 @@ status goes through `Projects` / `Outline`, never past them.
   Where it acts, a dependency or a move that would close a circle through a
   parent is refused (`:dependency_cycle`); one nested in the typed list is
   not, and a circle that was there before, or comes with a template, stays.
+  The chain is kept across a row that goes: one held out of the list is read
+  through (`Order.waits/3`), one deleted or taken out is re-wired
+  (`bridge_dependencies/2`), both by `Order.beyond/3`, which counts what the
+  tasks above the row waited on and what was under it. The API names a
+  blocker only to a key that may read tasks there (`Json.mask_refusals/2`).
 - **The turn** (`turn_passing`, `Handoffs`) passes when the last thing a step
   waits on is gone, by a Done or otherwise: a dependency taken off, a step
   before it deleted, held or moved away, a block taken out of the project. A
   new write of that kind reads `Handoffs.held_up/1` before and calls
   `let_go/2` after. It is judged once per write, so several changes that
   belong together go in one `Handoffs.batch/1`. By itself it passes in a
-  started project only; the start opens the first steps (`release_first/1`)
-  and tells nobody of them. The people inside a block hear that it is on hold
+  started project only, and never into an archived block (restored later, its
+  first steps are let go by a person); the start opens the first steps
+  (`release_first/1`) and tells nobody of them. The people inside a block hear that it is on hold
   and that it goes on, without the name of a task in a project they may not
   open.
 - **A step that may not be needed** (`optional`, set on the task's form where

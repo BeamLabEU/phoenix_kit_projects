@@ -144,6 +144,19 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLiveTest do
       assert s["id"] == ctx.measure.uuid
     end
 
+    test "the window goes when its project is deleted, not when another is", ctx do
+      {:ok, view, _html} =
+        live_isolated(ctx.conn, AssignmentViewLive, session: emit_session(ctx, ctx.measure))
+
+      send(view.pid, {:projects, :project_deleted, %{uuid: Ecto.UUID.generate()}})
+      render(view)
+      refute_received {:projects, :deleted, _}
+
+      send(view.pid, {:projects, :project_deleted, %{uuid: ctx.measure.project_uuid}})
+      uuid = ctx.measure.uuid
+      assert_receive {:projects, :deleted, %{uuid: ^uuid, close: true, frame_ref: 7}}
+    end
+
     test "a connection opens that task's view, with the way back", ctx do
       {:ok, view, _html} =
         live_isolated(ctx.conn, AssignmentViewLive, session: emit_session(ctx, ctx.measure))

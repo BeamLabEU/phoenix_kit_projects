@@ -667,7 +667,7 @@ defmodule PhoenixKitProjects.Checks do
   def unchanged?(assignment_uuid, items, opts \\ []) do
     current = list(assignment_uuid)
 
-    case normalize(items, norm_opts(opts, current)) do
+    case items |> without_deleted(current, opts) |> normalize(norm_opts(opts, current)) do
       {:ok, wanted} -> same?(current, target(current, wanted, Keyword.get(opts, :known)))
       {:error, _} -> false
     end
@@ -675,6 +675,24 @@ defmodule PhoenixKitProjects.Checks do
 
   defp norm_opts(opts, current),
     do: [system_rights?: Keyword.get(opts, :system_rights?, false), stored: current]
+
+  # A condition the form saw and the task no longer has was deleted by somebody
+  # since: the form's copy does not bring it back. Before `normalize/2`, which
+  # would judge it as a new one (a system's needs a right).
+  defp without_deleted(items, current, opts) when is_list(items) do
+    seen = opts |> Keyword.get(:known) |> List.wrap() |> Enum.flat_map(&uuid_list/1)
+    deleted = seen -- Enum.map(current, & &1.uuid)
+
+    if deleted == [],
+      do: items,
+      else:
+        Enum.reject(
+          items,
+          &(is_map(&1) and Enum.any?(uuid_list(field(&1, :uuid)), fn u -> u in deleted end))
+        )
+  end
+
+  defp without_deleted(items, _current, _opts), do: items
 
   # What the list is to become: the one sent, and — when the form says what
   # it saw (`known`) — the conditions it did not see, marked `unseen`, at the
@@ -761,7 +779,8 @@ defmodule PhoenixKitProjects.Checks do
 
   `opts`: `:system_rights?` (see `normalize/2`); `:known` — the uuids of
   the conditions the form saw. With it only a condition in `known` and
-  missing from `items` is deleted; one it did not see (added since) is never
+  missing from `items` is deleted, and one in `known` that somebody else has
+  deleted since stays deleted; one it did not see (added since) is never
   lost: a save that changes the list puts it at the end of its phase, and it
   does not count when the order is compared. Without it `items` is the whole
   list.
@@ -770,7 +789,8 @@ defmodule PhoenixKitProjects.Checks do
   def replace(%Assignment{} = assignment, items, opts \\ []) do
     current = list(assignment.uuid)
 
-    with {:ok, wanted} <- normalize(items, norm_opts(opts, current)) do
+    with {:ok, wanted} <-
+           items |> without_deleted(current, opts) |> normalize(norm_opts(opts, current)) do
       wanted = target(current, wanted, Keyword.get(opts, :known))
 
       cond do
@@ -815,6 +835,7 @@ defmodule PhoenixKitProjects.Checks do
   defp write(%Assignment{uuid: assignment_uuid}, current, wanted) do
     now = now()
     by_uuid = Map.new(current, &{&1.uuid, &1})
+    lock_rows(assignment_uuid)
 
     {kept, fresh} =
       wanted
@@ -829,6 +850,20 @@ defmodule PhoenixKitProjects.Checks do
     insert_rows(assignment_uuid, fresh, now)
 
     changes(gone, kept, fresh, by_uuid, current)
+  end
+
+  # By uuid, as `SystemChecks` locks the conditions it asks about: written one
+  # by one in the list's order, a save and a page's question could wait for
+  # each other.
+  defp lock_rows(assignment_uuid) do
+    repo().all(
+      from(c in AssignmentCheck,
+        where: c.assignment_uuid == ^assignment_uuid,
+        order_by: c.uuid,
+        lock: "FOR UPDATE",
+        select: c.uuid
+      )
+    )
   end
 
   defp delete_rows(_assignment_uuid, []), do: :ok

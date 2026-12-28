@@ -68,6 +68,42 @@ defmodule PhoenixKitProjects.Web.SystemChecksFormTest do
 
   @system_row {"Paid at least 50 %", "system", "host.paid", %{"percent" => 50}}
 
+  # The library task's condition was left on the form, where only the settings
+  # right could take it off, and Save was refused.
+  test "a task of one's own does not keep the conditions of a library pick", ctx do
+    {:ok, _} = PhoenixKitProjects.Features.set_flags(ctx.project, %{"conditions" => true})
+
+    {:ok, library} =
+      Projects.create_task(
+        %{
+          "title" => "Library one",
+          "checks" => [
+            %{
+              "phase" => "finish",
+              "title" => "Paid",
+              "mode" => "system",
+              "check_key" => "host.paid",
+              "params" => %{"percent" => 50}
+            }
+          ]
+        },
+        system_rights?: true
+      )
+
+    {:ok, view, _} =
+      live(as(ctx, @plain_rights), "/en/admin/projects/#{ctx.project.uuid}/assignments/new")
+
+    draft = fn -> :sys.get_state(view.pid).socket.assigns.check_draft end
+
+    render_click(view, "set_task_mode", %{"tab" => "existing"})
+    render_click(view, "library_toggle", %{"uuid" => library.uuid})
+    assert [%{mode: "system"}] = draft.()
+
+    render_click(view, "set_task_mode", %{"tab" => "new"})
+    assert draft.() == []
+    assert :sys.get_state(view.pid).socket.assigns.library_picked == []
+  end
+
   # What LiveView sends by itself after a dropped connection: every small form
   # as it was. The window asked "Close without saving?" though nobody typed.
   describe "events that change nothing" do

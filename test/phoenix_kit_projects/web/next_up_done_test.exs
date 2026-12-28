@@ -159,6 +159,33 @@ defmodule PhoenixKitProjects.Web.NextUpDoneTest do
     assert comment.metadata["handoff_note"] == true
   end
 
+  test "somebody who cannot open the project: what confirming gives them is said", ctx do
+    helper = user!("stranger")
+    person = Repo.insert!(%Person{user_uuid: helper.uuid, status: "active", name: "Sam Stranger"})
+    outsider = user!("outsider")
+
+    listed = fn ->
+      {:ok, view, _html} = show(ctx)
+      render_click(view, "complete", %{"uuid" => ctx.task.uuid})
+
+      send(
+        view.pid,
+        {PeoplePicker, done_picker(ctx),
+         {:changed, [{"user", outsider.uuid}, {"person", person.uuid}]}}
+      )
+
+      render(view)
+    end
+
+    assert listed.() =~ "joins it when you confirm"
+
+    # With the switch on nobody gets a seat: the added ones come in by the task.
+    {:ok, _} = PhoenixKitProjects.Features.set_flags(ctx.project, %{"assignee_access" => true})
+    html = listed.()
+    refute html =~ "joins it when you confirm"
+    assert html =~ "Opens this project through the task"
+  end
+
   test "someone added to who is told is assigned to the task and told", ctx do
     helper = user!("helper")
     person = Repo.insert!(%Person{user_uuid: helper.uuid, status: "active", name: "Hal Helper"})

@@ -2049,6 +2049,11 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
       mode == "existing" ->
         {:noreply, socket |> assign(task_mode: mode) |> assign_library_blocks()}
 
+      # A task of one's own is not the library's: the pick goes, with the
+      # conditions and prerequisites it brought.
+      socket.assigns.library_picked != [] ->
+        {:noreply, socket |> assign(task_mode: mode) |> drop_library_pick()}
+
       true ->
         {:noreply, assign(socket, task_mode: mode)}
     end
@@ -5199,7 +5204,12 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
   defp sync_library_pick(%{assigns: %{library_picked: [uuid]}} = socket),
     do: prefill_from_template(socket, uuid, socket.assigns.form.params || %{})
 
-  defp sync_library_pick(socket),
+  defp sync_library_pick(socket), do: clear_library_task(socket)
+
+  defp drop_library_pick(socket),
+    do: socket |> assign(library_picked: []) |> clear_library_task()
+
+  defp clear_library_task(socket),
     do:
       assign(socket,
         selected_task_uuid: nil,

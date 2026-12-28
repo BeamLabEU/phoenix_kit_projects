@@ -116,7 +116,8 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLive do
      assign(socket,
        page_title: gettext("My Projects"),
        current_user: user,
-       memberships: accessible(user),
+       # Read in `handle_params/3`, which always follows.
+       memberships: [],
        my_steps: MySteps.empty(),
        around: nil,
        waiting_open: false,

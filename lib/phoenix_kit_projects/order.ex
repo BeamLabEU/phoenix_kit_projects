@@ -38,7 +38,12 @@ defmodule PhoenixKitProjects.Order do
   @max_hops 100
 
   @typedoc "What a task waits on: the open row, its title and the project it sits in."
-  @type blocker :: %{uuid: binary(), label: String.t() | nil, project_uuid: binary()}
+  @type blocker :: %{
+          uuid: binary(),
+          label: String.t() | nil,
+          project_uuid: binary(),
+          child_project_uuid: binary() | nil
+        }
 
   defp repo, do: RepoHelper.repo()
 
@@ -195,27 +200,81 @@ defmodule PhoenixKitProjects.Order do
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
     strict = enabled_map(Map.keys(held))
+    read_through = for {uuid, _} <- held, strict? or strict[uuid], do: uuid
+    parents = parents_of(read_through)
 
     Map.new(project_uuids, fn uuid ->
       deps = pairs |> Map.get(uuid, []) |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-      if held[uuid] && (strict? or strict[uuid]) do
-        held = MapSet.new(held[uuid])
-        {uuid, Map.new(deps, fn {row, on} -> {row, through(on, deps, held, @max_hops)} end)}
+      if uuid in read_through do
+        chain = chain(deps, Map.get(parents, uuid, %{}), held[uuid])
+        {uuid, Map.new(deps, fn {row, on} -> {row, beyond(row, on, chain)} end)}
       else
         {uuid, deps}
       end
     end)
   end
 
-  defp through(uuids, deps, held, hops) do
-    uuids
-    |> Enum.flat_map(fn uuid ->
-      if hops > 0 and MapSet.member?(held, uuid),
-        do: [uuid | through(Map.get(deps, uuid, []), deps, held, hops - 1)],
-        else: [uuid]
-    end)
-    |> Enum.uniq()
+  # `%{project_uuid => %{row_uuid => parent_uuid}}`, held rows too.
+  defp parents_of([]), do: %{}
+
+  defp parents_of(project_uuids) do
+    from(a in Assignment,
+      where: a.project_uuid in ^project_uuids,
+      select: {a.project_uuid, {a.uuid, a.parent_uuid}}
+    )
+    |> repo().all()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {uuid, pairs} -> {uuid, Map.new(pairs)} end)
+  end
+
+  @doc false
+  # What `beyond/3` reads: the dependencies (`%{row => [on]}`), the places
+  # (`%{row => parent}`) and the rows taken out of the plan before they were
+  # done, which the chain goes on through.
+  @spec chain(map(), map(), [binary()]) :: map()
+  def chain(deps, parents, out) do
+    %{
+      deps: deps,
+      parents: parents,
+      children: with_children(%{parents: parents}).children,
+      out: Map.new(out, &{&1, true})
+    }
+  end
+
+  @doc false
+  # What `row`, which waits on `on`, waits on with the rows of `chain.out`
+  # read through: for each of those also what it waited on itself, what the
+  # tasks above it wait on, and what is under it, closed before it. Never the
+  # row itself or a task above it.
+  @spec beyond(binary(), [binary()], map()) :: [binary()]
+  def beyond(row, on, chain) do
+    own = [row | above(row, chain.parents, @max_hops)]
+    through(on, chain, %{}, []) |> Enum.reject(&(&1 in own and &1 not in on))
+  end
+
+  defp above(uuid, parents, hops) do
+    case Map.get(parents, uuid) do
+      parent when is_binary(parent) and hops > 0 -> [parent | above(parent, parents, hops - 1)]
+      _ -> []
+    end
+  end
+
+  # Each row is read once (`seen`): held rows that wait on several others each
+  # would otherwise be walked by every path between them.
+  defp through([], _chain, _seen, acc), do: Enum.reverse(acc)
+
+  defp through([uuid | rest], chain, seen, acc) when is_map_key(seen, uuid),
+    do: through(rest, chain, seen, acc)
+
+  defp through([uuid | rest], chain, seen, acc) do
+    next = if is_map_key(chain.out, uuid), do: passed_on(uuid, chain), else: []
+    through(next ++ rest, chain, Map.put(seen, uuid, true), [uuid | acc])
+  end
+
+  defp passed_on(uuid, chain) do
+    inherited(%{waits: chain.deps, parents: chain.parents}, uuid, @max_hops) ++
+      Enum.filter(Map.get(chain.children, uuid, []), &is_map_key(chain.out, &1))
   end
 
   # The row of the parent project that holds each of these (a project has at
@@ -403,11 +462,15 @@ defmodule PhoenixKitProjects.Order do
     Enum.uniq_by(own ++ above, & &1.uuid)
   end
 
-  # The task's own dependencies, then those of every task above it.
+  # The task's own dependencies, then those of every task above it. The rows
+  # climbed through count as closing: a parent that waits on its own part does
+  # not hold that part back, and the part is closed with what is under it.
   defp task_blockers(nil, _level, _closing, _hops, acc), do: acc
   defp task_blockers(_uuid, _level, _closing, 0, acc), do: acc
 
   defp task_blockers(uuid, level, closing, hops, acc) do
+    closing = MapSet.put(closing, uuid)
+
     open =
       level.deps
       |> Map.get(uuid, [])
@@ -430,7 +493,7 @@ defmodule PhoenixKitProjects.Order do
       row ->
         if MapSet.member?(closing, uuid),
           do: [],
-          else: [%{uuid: uuid, label: row.label, project_uuid: row.project_uuid}]
+          else: [Map.take(row, [:uuid, :label, :project_uuid, :child_project_uuid])]
     end
   end
 end

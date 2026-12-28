@@ -751,6 +751,13 @@ defmodule PhoenixKitProjects.Web.AssignmentViewLive do
       else: handle_info({:projects, :assignment_reordered, %{}}, socket)
   end
 
+  # The task goes with its project, and only the project is announced.
+  def handle_info(
+        {:projects, :project_deleted, %{uuid: uuid}},
+        %{assigns: %{assignment: %Assignment{project_uuid: uuid} = a}} = socket
+      ),
+      do: {:noreply, WebHelpers.close_deleted(socket, :assignment, a.uuid, Paths.projects())}
+
   # Announced beside `:assignment_updated` (and, for the rows a completion
   # rule ticks, beside `:assignment_reordered`), which reload already —
   # reloading on it too ran every read twice per change.

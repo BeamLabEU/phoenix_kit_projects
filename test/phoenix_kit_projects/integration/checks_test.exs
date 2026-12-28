@@ -408,6 +408,25 @@ defmodule PhoenixKitProjects.Integration.ChecksTest do
       assert Enum.map(Checks.list(a.uuid), & &1.uuid) == [ka.uuid, kc.uuid, kd.uuid]
     end
 
+    test "a condition deleted since the form opened is not brought back", %{project: p} do
+      a = row!(p, [c("start", "A"), c("start", "B")])
+      [ka, kb] = Checks.list(a.uuid)
+      known = [ka.uuid, kb.uuid]
+      as_item = &%{"uuid" => &1.uuid, "phase" => "start", "title" => &1.title}
+
+      assert {:ok, _} = Checks.replace(a, [as_item.(kb)], known: known)
+
+      # The other form still lists both, and touched neither.
+      sent = Enum.map([ka, kb], as_item)
+      assert Checks.unchanged?(a.uuid, sent, known: known)
+      assert {:ok, []} = Checks.replace(a, sent, known: known)
+      assert titles(a.uuid) == [{"start", "B"}]
+
+      # A line of its own is still added.
+      assert {:ok, _} = Checks.replace(a, sent ++ [c("start", "New")], known: known)
+      assert titles(a.uuid) == [{"start", "B"}, {"start", "New"}]
+    end
+
     test "the same on a done task is not :closed", %{project: p} do
       a = row!(p, [c("start", "A"), c("start", "C"), c("start", "D")])
       [ka, _kc, kd] = Checks.list(a.uuid)

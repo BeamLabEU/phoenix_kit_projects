@@ -204,6 +204,64 @@ defmodule PhoenixKitProjects.Integration.DeleteKeepsChainTest do
     |> uuids()
   end
 
+  # The order also counts what the tasks above wait on, and what is under a
+  # task is closed before it: a delete keeps those waits too.
+  describe "a chain that runs through a parent" do
+    @describetag passing: false
+
+    test "a deleted part passes on what its parent waits on", %{project: p} do
+      q = step!(p, "q", "todo")
+      parent = p |> step!("parent") |> after!(q)
+      part = p |> step!("part") |> under!(parent)
+      x = p |> step!("x", "todo") |> after!(part)
+      assert blockers(x) == [part.uuid]
+
+      delete!(part)
+
+      assert waits_on(x) == [q.uuid]
+      assert blockers(x) == [q.uuid]
+    end
+
+    test "a held part does, and rewrites nothing", %{project: p} do
+      q = step!(p, "q", "todo")
+      parent = p |> step!("parent") |> after!(q)
+      part = p |> step!("part") |> under!(parent)
+      x = p |> step!("x", "todo") |> after!(part)
+
+      Repo.update_all(from(a in Assignment, where: a.uuid == ^part.uuid),
+        set: [review_status: "removed"]
+      )
+
+      assert waits_on(x) == [part.uuid]
+      assert blockers(x) == [q.uuid]
+    end
+
+    test "a parent deleted with its part passes on what the part waited on", %{project: p} do
+      r = step!(p, "r", "todo")
+      parent = step!(p, "parent")
+      p |> step!("part") |> under!(parent) |> after!(r)
+      x = p |> step!("x", "todo") |> after!(parent)
+
+      delete!(parent)
+
+      assert waits_on(x) == [r.uuid]
+    end
+
+    test "never onto the row itself, or in a circle", %{project: p} do
+      parent = step!(p, "parent")
+      part = step!(p, "part")
+      x = p |> step!("x", "todo") |> after!(part)
+      after!(parent, x)
+      # Nested in the typed list after the edges were made, which is not refused.
+      for row <- [part, x], do: under!(row, parent)
+
+      delete!(part)
+
+      assert waits_on(x) == []
+      assert blockers(x) == []
+    end
+  end
+
   # The typed list's own removal of one line: a row with a dependency is held.
   defp hold!(project, gone) do
     lines =

@@ -3042,18 +3042,32 @@ defmodule PhoenixKitProjects.Projects do
 
   # A step held in the source is not copied: where the source's order acts, or
   # the copy's will, the chain is read through it (`Order.waits/3`), so the copy
-  # waits past it.
+  # waits past it. The written ones go first: one read through that would close
+  # a circle with them is left out, and does not cost the whole copy.
   defp clone_dependencies_in_tx(deps, source_uuid, uuid_map, clone_opts) do
     pairs = Enum.map(deps, &{&1.assignment_uuid, &1.depends_on_uuid})
     strict? = Keyword.fetch!(clone_opts, :strict)
 
-    for {row, on} <- PhoenixKitProjects.Order.waits(source_uuid, pairs, strict?),
-        uuid <- on,
+    all =
+      for {row, on} <- PhoenixKitProjects.Order.waits(source_uuid, pairs, strict?),
+          uuid <- on,
+          do: {row, uuid}
+
+    {written, read_through} = Enum.split_with(all, &(&1 in pairs))
+
+    for {new_a, new_dep} <- copied_pairs(written, uuid_map),
+        do: clone_one_dependency_in_tx(new_a, new_dep)
+
+    for {new_a, new_dep} <- copied_pairs(read_through, uuid_map),
+        not would_create_cycle?(new_a, new_dep),
+        do: clone_one_dependency_in_tx(new_a, new_dep)
+  end
+
+  defp copied_pairs(pairs, uuid_map) do
+    for {row, uuid} <- pairs,
         new_a = Map.get(uuid_map, row),
         new_dep = Map.get(uuid_map, uuid),
-        new_a && new_dep do
-      clone_one_dependency_in_tx(new_a, new_dep)
-    end
+        do: {new_a, new_dep}
   end
 
   defp clone_one_dependency_in_tx(assignment_uuid, depends_on_uuid) do
@@ -5235,7 +5249,8 @@ defmodule PhoenixKitProjects.Projects do
         end
       end)
 
-    wire_closure_dependencies(tree, final_map, excluded)
+    kept_out = begun_edges(existing_map, final_map)
+    wire_closure_dependencies(tree, final_map, excluded, kept_out)
 
     %{root: root, extras: Enum.reverse(extras_rev)}
   end
@@ -5314,22 +5329,38 @@ defmodule PhoenixKitProjects.Projects do
   # project (after excludes). Skipped pairs (one or both excluded /
   # missing) are silently dropped — the dep can't exist if either
   # side doesn't.
+  # A row already begun or done never comes to wait on one this call adds
+  # (`begun`, `added`), as `template_dep_dependents/1` has it.
   defp wire_closure_dependencies(
          %{task: parent, children: children, cycle?: cycle?},
          map,
-         excluded
+         excluded,
+         kept_out
        ) do
     if cycle? do
       :ok
     else
       Enum.each(children, fn child ->
-        wire_child_dependency(parent, child, map, excluded)
-        wire_closure_dependencies(child, map, excluded)
+        wire_child_dependency(parent, child, map, excluded, kept_out)
+        wire_closure_dependencies(child, map, excluded, kept_out)
       end)
     end
   end
 
-  defp wire_child_dependency(parent, child, map, excluded) do
+  defp begun_edges(existing_map, final_map) do
+    existing = Map.values(existing_map)
+
+    begun =
+      from(a in Assignment,
+        where: a.uuid in ^existing and a.status in ["in_progress", "done"],
+        select: a.uuid
+      )
+      |> repo().all()
+
+    %{begun: begun, added: Map.values(final_map) -- existing}
+  end
+
+  defp wire_child_dependency(parent, child, map, excluded, kept_out) do
     child_task_uuid = child.task.uuid
 
     # Skip the parent→child edge entirely when the child is a
@@ -5347,7 +5378,9 @@ defmodule PhoenixKitProjects.Projects do
       parent_assignment = Map.get(map, parent.uuid)
       child_assignment = Map.get(map, child_task_uuid)
 
-      wire_assignment_dependency(parent_assignment, child_assignment)
+      if parent_assignment in kept_out.begun and child_assignment in kept_out.added,
+        do: :ok,
+        else: wire_assignment_dependency(parent_assignment, child_assignment)
     end
   end
 
@@ -6617,9 +6650,9 @@ defmodule PhoenixKitProjects.Projects do
 
   # The strict order's chain across a delete, or a block taken out of the plan,
   # inside its transaction: each row outside `gone` that waits on one of them
-  # also waits on what that one waited on, followed through `gone` — but not
-  # through a done one, which held nothing up. It reached those rows before, so
-  # no cycle can come of it.
+  # also waits on what that one waited on, by itself or through the tasks above
+  # it, followed through `gone` (`Order.beyond/3`) — but not through a done one,
+  # which held nothing up. Not where it would close a circle.
   defp bridge_dependencies(project_uuid, [first | _] = gone) do
     if PhoenixKitProjects.Order.enabled?(project_uuid) do
       # `add_dependency/3`'s lock: one writer of the graph at a time.
@@ -6635,17 +6668,23 @@ defmodule PhoenixKitProjects.Projects do
         |> repo().all()
         |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-      done =
-        from(a in Assignment, where: a.uuid in ^gone and a.status == "done", select: a.uuid)
+      places =
+        from(a in Assignment,
+          where: a.project_uuid == ^project_uuid,
+          select: {a.uuid, {a.parent_uuid, a.status}}
+        )
         |> repo().all()
-        |> MapSet.new()
+        |> Map.new()
 
-      gone = MapSet.new(gone)
+      open = Enum.reject(gone, &match?({_parent, "done"}, places[&1]))
+      parents = Map.new(places, fn {uuid, {parent, _status}} -> {uuid, parent} end)
+      chain = PhoenixKitProjects.Order.chain(deps, parents, open)
 
       for {row, on} <- deps,
-          not MapSet.member?(gone, row),
-          Enum.any?(on, &MapSet.member?(gone, &1)),
-          uuid <- predecessors_outside(on, deps, {gone, done}, []) -- [row | on] do
+          row not in gone,
+          Enum.any?(on, &(&1 in open)),
+          uuid <- (PhoenixKitProjects.Order.beyond(row, on, chain) -- on) -- gone,
+          not closes_circle?(project_uuid, row, uuid, []) do
         %Dependency{}
         |> Dependency.changeset(%{assignment_uuid: row, depends_on_uuid: uuid})
         |> repo().insert!()
@@ -6668,21 +6707,6 @@ defmodule PhoenixKitProjects.Projects do
     end
 
     :ok
-  end
-
-  # What the deleted rows among `uuids` waited on that stays, through them.
-  # `seen` is a list: an empty MapSet as the seed trips dialyzer's opaqueness.
-  defp predecessors_outside(uuids, deps, {gone, done} = sets, seen) do
-    uuids
-    |> Enum.filter(&MapSet.member?(gone, &1))
-    |> Enum.reject(&(&1 in seen or MapSet.member?(done, &1)))
-    |> Enum.flat_map(fn uuid ->
-      on = Map.get(deps, uuid, [])
-
-      Enum.reject(on, &MapSet.member?(gone, &1)) ++
-        predecessors_outside(on, deps, sets, [uuid | seen])
-    end)
-    |> Enum.uniq()
   end
 
   defp delete_subproject_row(%Assignment{} = a, child_uuid) do

@@ -119,6 +119,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
 
   # ── The window ──────────────────────────────────────────────────────
 
+  attr(:id, :string, default: "insert-block", doc: "prefixes every DOM id of the window")
   attr(:state, :map, required: true, doc: "`state/1`, with `error: String.t()` once refused")
 
   @doc """
@@ -131,7 +132,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
     <.modal
       show
       on_close="insert_block_close"
-      id="insert-block-modal"
+      id={"#{@id}-modal"}
       max_width="lg"
       placement={:end}
     >
@@ -141,7 +142,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
       <p class="text-sm text-base-content/70">
         {gettext("A copy of the template becomes a sub-project here. The template itself stays as it is.")}
       </p>
-      <p id="insert-block-note" class="mt-1 text-sm text-base-content/70">
+      <p id={"#{@id}-note"} class="mt-1 text-sm text-base-content/70">
         <%= case @state.waits do %>
           <% :start -> %>
             {gettext("The first steps of the copy wait until the block is started.")}
@@ -154,7 +155,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
 
       <div
         :if={@state.error}
-        id="insert-block-error"
+        id={"#{@id}-error"}
         role="alert"
         class="alert alert-error alert-soft mt-3 py-2 text-sm"
       >
@@ -162,7 +163,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
         <span>{@state.error}</span>
       </div>
 
-      <p :if={@state.items == []} id="insert-block-none" class="mt-4 text-sm text-base-content/60">
+      <p :if={@state.items == []} id={"#{@id}-none"} class="mt-4 text-sm text-base-content/60">
         {gettext("There are no templates to insert.")}
       </p>
 
@@ -170,10 +171,10 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
         <label class="input input-sm w-full min-h-11">
           <.icon name="hero-magnifying-glass" class="w-4 h-4 opacity-50" />
           <input
-            id="insert-block-search"
+            id={"#{@id}-search"}
             type="search"
             phx-hook="ListFilter"
-            data-filter-list="#insert-block-list"
+            data-filter-list={"##{@id}-list"}
             placeholder={gettext("Search templates...")}
             aria-label={gettext("Search templates...")}
             autocomplete="off"
@@ -181,10 +182,10 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
           />
         </label>
 
-        <ul id="insert-block-list" class="mt-2 flex flex-col divide-y divide-base-200">
+        <ul id={"#{@id}-list"} class="mt-2 flex flex-col divide-y divide-base-200">
           <li
             :for={item <- @state.items}
-            id={"insert-block-row-#{item.uuid}"}
+            id={"#{@id}-row-#{item.uuid}"}
             data-filter-text={item.name}
             class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 min-h-11"
           >
@@ -193,7 +194,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
             </span>
             <button
               type="button"
-              id={"insert-block-pick-#{item.uuid}"}
+              id={"#{@id}-pick-#{item.uuid}"}
               phx-click="insert_block"
               phx-value-template={item.uuid}
               phx-disable-with={gettext("Inserting…")}
@@ -204,7 +205,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
           </li>
           <li
             data-filter-empty
-            id="insert-block-empty"
+            id={"#{@id}-empty"}
             class="hidden py-3 text-sm text-base-content/60"
           >
             {gettext("No templates match.")}
@@ -216,7 +217,7 @@ defmodule PhoenixKitProjects.Web.InsertBlock do
       <:actions>
         <button
           type="button"
-          id="insert-block-close"
+          id={"#{@id}-close"}
           phx-click="insert_block_close"
           class="btn btn-ghost max-sm:min-h-11"
         >

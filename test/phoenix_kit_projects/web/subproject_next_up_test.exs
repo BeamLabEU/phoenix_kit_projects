@@ -9,7 +9,7 @@ defmodule PhoenixKitProjects.Web.SubprojectNextUpTest do
   use PhoenixKitProjects.LiveCase, async: false
 
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.Projects
+  alias PhoenixKitProjects.{AssigneeFixtures, Projects}
 
   setup %{conn: conn} do
     {:ok, user} =
@@ -94,6 +94,46 @@ defmodule PhoenixKitProjects.Web.SubprojectNextUpTest do
     assert status(ctx.cut) == "done"
     refute render(view) =~ "Fit the worktop"
     assert status(ctx.fit) == "waiting"
+  end
+
+  # The dialog is about the project above: Confirm was judged by the
+  # sub-project's rights, and refused to the very person it was offered to.
+  for {name, access?} <- [{"assignee_access", true}, {"a floor of managers", false}] do
+    test "the manager above, a worker here, can confirm it (#{name})", ctx do
+      user = AssigneeFixtures.user!("above")
+      person = AssigneeFixtures.person!(user)
+      {:ok, _} = PhoenixKitProjects.Members.add_member(ctx.project, user.uuid, role: "manager")
+
+      if unquote(access?) do
+        AssigneeFixtures.flag!(ctx.project)
+      else
+        {:ok, _} =
+          Projects.update_project(ctx.child, %{
+            "settings" =>
+              Map.put(ctx.child.settings || %{}, "authz", %{"update_status" => "managers"})
+          })
+
+        {:ok, _} = PhoenixKitProjects.Members.add_member(ctx.child, user.uuid, role: "member")
+      end
+
+      {:ok, _} =
+        Projects.update_assignment_form(Projects.get_assignment(ctx.cut.uuid), %{
+          "assignees" => [{"person", person.uuid}]
+        })
+
+      {:ok, view, _html} =
+        ctx.conn
+        |> put_test_scope(fake_scope(user_uuid: user.uuid, permissions: ["projects"]))
+        |> live("/en/admin/projects/#{ctx.child.uuid}")
+
+      render_click(view, "complete", %{"uuid" => ctx.cut.uuid})
+      render_submit(view, "next_up_confirm", %{"uuid" => ctx.cut.uuid})
+      assert has_element?(view, dialog(ctx.child), "Fit the worktop")
+
+      render_submit(view, "next_up_confirm", %{"uuid" => ctx.link.uuid})
+      refute has_element?(view, dialog(ctx.child))
+      assert status(ctx.fit) == "todo"
+    end
   end
 
   test "Cancel leaves what it unlocks waiting", ctx do

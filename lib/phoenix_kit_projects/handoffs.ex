@@ -647,9 +647,10 @@ defmodule PhoenixKitProjects.Handoffs do
 
   # The block of row `link_uuid`; the row's note goes along, else the note
   # of the block around it. The flag is asked of the block itself: it may
-  # sit on it or above.
+  # sit on it or above. An archived block is not entered: its tasks are
+  # read-only, and its people could not start what they are told to.
   defp open_block(link_uuid, child, outer_note) do
-    if passes?(child) do
+    if passes?(child) and not archived?(child) do
       note = get_in(Process.get(@overrides) || %{}, [link_uuid, :note])
       release_steps(child, if(note in [nil, ""], do: outer_note, else: note))
     end
@@ -661,6 +662,11 @@ defmodule PhoenixKitProjects.Handoffs do
       :ok
   catch
     :exit, _ -> :ok
+  end
+
+  defp archived?(project_uuid) do
+    from(p in Project, where: p.uuid == ^project_uuid and not is_nil(p.archived_at))
+    |> RepoHelper.repo().exists?()
   end
 
   # The waiting steps of `project_uuid` nothing stands before, and the way
@@ -1280,13 +1286,19 @@ defmodule PhoenixKitProjects.Handoffs do
   def ready?(%{status: "todo"} = row, shape), do: clear?(row.uuid, shape, 0)
   def ready?(_row, _shape), do: false
 
-  defp clear?(nil, _shape, _depth), do: true
-  defp clear?(_uuid, _shape, depth) when depth > @max_depth, do: false
+  # `path`: the rows climbed through, which a dependency on does not hold up
+  # (a parent that waits on its own part; `Order.blockers/2` reads it so too).
+  defp clear?(uuid, shape, depth, path \\ [])
+  defp clear?(nil, _shape, _depth, _path), do: true
+  defp clear?(_uuid, _shape, depth, _path) when depth > @max_depth, do: false
 
-  defp clear?(uuid, shape, depth) do
+  defp clear?(uuid, shape, depth, path) do
+    path = [uuid | path]
+
     met? =
       shape.deps
       |> Map.get(uuid, [])
+      |> Enum.reject(&(&1 in path))
       |> Enum.all?(fn dep ->
         case Map.get(shape.rows, dep) do
           %{status: "done"} -> true
@@ -1296,7 +1308,7 @@ defmodule PhoenixKitProjects.Handoffs do
         end
       end)
 
-    met? and clear?(get_in(shape.rows, [uuid, :parent_uuid]), shape, depth + 1)
+    met? and clear?(get_in(shape.rows, [uuid, :parent_uuid]), shape, depth + 1, path)
   end
 
   defp descendants(uuid, shape) do

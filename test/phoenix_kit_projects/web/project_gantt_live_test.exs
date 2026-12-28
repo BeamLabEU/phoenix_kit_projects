@@ -61,6 +61,62 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLiveTest do
     {project, a1, a2}
   end
 
+  describe "a bar's Edit, where assignees open the project by their task" do
+    defp editable(view) do
+      for event <- :sys.get_state(view.pid).socket.assigns.events,
+          %{id: "edit", phx_value: %{"project" => uuid}} <- event.extra.actions,
+          uniq: true,
+          do: uuid
+    end
+
+    defp block!(project, member, settings) do
+      {:ok, %{child_project: child}} =
+        Projects.create_subproject(project.uuid, %{"name" => "Block"})
+
+      {:ok, child} =
+        Projects.update_project(child, %{"settings" => Map.merge(child.settings || %{}, settings)})
+
+      {:ok, _} = PhoenixKitProjects.Members.add_member(child, member, role: "member")
+
+      {:ok, _} =
+        Projects.create_assignment(%{
+          "project_uuid" => child.uuid,
+          "task_uuid" => fixture_task().uuid
+        })
+
+      child
+    end
+
+    setup %{actor_uuid: actor} do
+      # The first account of a site is its owner; the viewer is not.
+      {:ok, viewer} =
+        Auth.register_user(%{
+          "email" => "gantt-viewer-#{System.unique_integer([:positive])}@example.com",
+          "password" => "ActorPass123!"
+        })
+
+      {project, _, _} = started_project_with_tasks(actor)
+      {:ok, _} = PhoenixKitProjects.Features.set_flags(project, %{"assignee_access" => true})
+      {:ok, project: project, actor_uuid: viewer.uuid}
+    end
+
+    test "goes by the block's own rule, not the default one", ctx do
+      open = block!(ctx.project, ctx.actor_uuid, %{})
+      closed = block!(ctx.project, ctx.actor_uuid, %{"authz" => %{"edit_tasks" => "managers"}})
+
+      {:ok, view, _} =
+        live_isolated(ctx.conn, ProjectGanttLive,
+          session: view_session(ctx.project.uuid, ctx.actor_uuid)
+        )
+
+      render_async(view)
+      uuids = editable(view)
+      assert ctx.project.uuid in uuids
+      assert open.uuid in uuids
+      refute closed.uuid in uuids
+    end
+  end
+
   test "deleting a sub-project redraws the timeline, it does not leave the page",
        %{conn: conn, actor_uuid: actor} do
     {project, _a1, _a2} = started_project_with_tasks(actor)

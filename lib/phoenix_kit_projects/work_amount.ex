@@ -25,16 +25,16 @@ defmodule PhoenixKitProjects.WorkAmount do
   def zero, do: %{hours: 0, days: 0}
 
   @spec add(t(), t()) :: t()
-  def add(a, b), do: %{hours: a.hours + b.hours, days: a.days + b.days}
+  def add(a, b), do: %{hours: a.hours + b.hours, days: tidy(a.days + b.days)}
 
   @doc "`a` without `b`, never below nothing."
   @spec less(t(), t()) :: t()
-  def less(a, b), do: %{hours: max(a.hours - b.hours, 0), days: max(a.days - b.days, 0)}
+  def less(a, b), do: %{hours: max(a.hours - b.hours, 0), days: tidy(max(a.days - b.days, 0))}
 
   @spec scale(t(), number()) :: t()
   def scale(a, factor), do: %{hours: a.hours * factor, days: tidy(a.days * factor)}
 
-  # A share of a total comes out as 0.9999999999999998 of a day, which is a day.
+  # A share of a total, or 2.3 days less 1.3, comes out as 0.9999999999999998 of a day, which is a day.
   defp tidy(days), do: Float.round(days * 1.0, 6)
 
   @doc """

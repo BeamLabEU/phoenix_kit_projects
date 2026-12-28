@@ -23,6 +23,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
     Checks,
     Extensions,
     Features,
+    Gate,
     InlineImages,
     Labels,
     Ledger,
@@ -432,12 +433,39 @@ defmodule PhoenixKitProjects.Web.Api.Json do
   end
 
   @doc """
+  The reasons of a refusal as `key` may be told them: an open row is named
+  only where the key could read it over this API. That takes `tasks:read` in
+  the row's project (some other access there is not enough), and, for a
+  sub-project's row, a reach into the sub-project (`visible_row?/1` hides
+  the row otherwise). Each project is asked once.
+  """
+  @spec mask_refusals(ApiKey.t(), [Gate.reason()]) :: [map()]
+  def mask_refusals(%ApiKey{} = key, reasons) when is_list(reasons) do
+    order = Enum.filter(reasons, &(&1.kind == :order))
+    projects = order |> Enum.map(& &1.project_uuid) |> Enum.uniq()
+    readable = Map.new(projects, &{&1, ApiKeys.allows?(key, &1, "tasks:read")})
+
+    children = order |> Enum.map(& &1.child_project_uuid) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    reached = Map.new(children, &{&1, within_reach?(key, &1)})
+
+    Enum.map(reasons, fn
+      %{kind: :order, project_uuid: project, child_project_uuid: child} = reason ->
+        if readable[project] and Map.get(reached, child, true),
+          do: reason,
+          else: %{kind: :order, project_uuid: project, hidden: true}
+
+      reason ->
+        reason
+    end)
+  end
+
+  @doc """
   What stopped a move (`Gate.reason/0`) as JSON: a condition still to tick
   (`kind: "check"`, its `uuid`, `title`, `phase`, the task's
   `assignment_uuid`, who ticks it — `mode` — and `hint_code`, the code of why
   the system said no, or null: never a text) or an open row to close first (`kind: "order"`, its
-  `uuid`, `label` and `project_uuid`). An open row of a project the caller
-  cannot reach (`Projects.mask_refusals/2`) is only `kind` and
+  `uuid`, `label` and `project_uuid`). An open row the caller may not read
+  (`mask_refusals/2`) is only `kind` and
   `project_uuid`: neither its title nor its uuid is told.
   """
   @spec refusal_reasons([map()]) :: [map()]
