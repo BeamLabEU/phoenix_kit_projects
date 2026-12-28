@@ -98,3 +98,50 @@ Gate: format, compile, unused deps, `hex.audit` and `credo --strict` clean; **di
 
 Run with `mdex` back at 0.15.4 in `mix.lock`. `main` at `8174a67` had 0.16.0, which brings no Markdown parser, so every
 rich-text render raised, with or without this PR; fixed on `main` together with this review. `main` alone: 3054 tests, 0 failures.
+
+---
+
+# Second review, 2026-12-28
+
+**State when reviewed:** open, head `f684e86d`, merged onto `main` (`283bd544`) in a scratch worktree; the merge is
+clean. **Scope:** only what changed since the first review (`994d42b9..f684e86d`): each answer to a finding, and the
+three merges. The rest of the PR was not read again.
+**Reviewer:** Claude (Opus 5.6)
+
+**Verdict:** good to merge. Findings 1–8 are fixed, nothing new above a nitpick.
+
+## The findings, checked in the code
+
+| # | Result |
+|---|---|
+| 1. Block moved out breaks the chain | Fixed. `detach_subproject/1` and `drop_link/1` call `bridge_dependencies/2` before the row goes, in one transaction. The link lock is taken first and the project row second, the order the other takers keep |
+| 2. Stale library-task form | Fixed. `write_task/1` reads `checks` again `FOR NO KEY UPDATE` and compares it with the list the form was opened on. The form shows the `:changed` text; a save that leaves the conditions alone skips the check |
+| 3. Hours on an archived project | Fixed. Both questions go through `manages_time?/2`, which asks `:edit_tasks` without the archive's mark; the role floor still holds |
+| 4. Rights read per action and block | Fixed. `load_roles/1` reads the page and all its blocks with one `effective_roles/2`, on every reload; events still ask afresh. `project_show_rights_reads_test.exs` counts as a member |
+| 5. First block's own `turn_passing` | Fixed for the blocks of the started project (see the limit below) |
+| 6. `with_held/3` | Removed; `AGENTS.md` and the `settle_tree/3` doc say that such a parent is closed by a person |
+| 7. Task window and the archive | Fixed, archive and restore |
+| 8. Dialyzer | Passes. Plain maps and lists replace the `MapSet` seeds with the same results; `load_blocks/2` joins the `no_opaque` list |
+| Smaller ones | Fixed as answered: `root_map/1`, notes on an archived project, 403 `project_archived` (only where the restored project would allow the call), the kept Done dialog, `check_param`. Leaving `conditions` out of the "embedded" preset is a stated choice |
+
+## The merges
+
+Each was redone and compared with what was committed (`git show --remerge-diff`). `f9efd21d` did drop this branch's side of
+`project_calendar_live.ex` (step controls, the `:if` on the empty state's button); `6db37aa1` puts all of it back.
+`bffbb06d` resolved only the place of the side-panel handlers, and `d2719e39` nothing by hand. No other loss found.
+
+## New, none blocking
+
+- **NITPICK:** the "next up" dialog of a sub-project that finished by itself still answers "You may not assign people here."
+  with a flash, which sits under the open dialog. The Done dialog now says it inside (`keep_next_up/4`); this one could too.
+- **NITPICK (known limit):** on a start, a block that has `turn_passing` only for itself is entered when it is directly in the
+  started project, not when it sits inside a block without the switch: `open_block/3` stops at the first block that does
+  not pass. Worth a line in the `release_first/1` doc.
+- **NITPICK (not this PR's):** "calendar animation sliders coalesce the same way" (`projects_settings_live_test.exs:536`) is
+  flaky on a loaded machine: three changes have to land within the 30 ms test flush. The PR does not touch the flush code.
+
+## Tests
+
+On the merged tree, with the committed `mix.lock`: 4740 tests in four partitions, 1 failure, the flaky one above. Its file
+failed in 3 of 9 runs beside other heavy jobs and passed 3 of 3 with none of them running. JS: 173 passed. Format, compile
+with warnings as errors, unused deps, `hex.audit`, `credo --strict` and dialyzer are clean.
