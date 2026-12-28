@@ -30,8 +30,10 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
     ApiKeys,
     AssigneeSet,
     Authz,
+    Checks,
     Extensions,
     Features,
+    Gate,
     Labels,
     Ledger,
     Members,
@@ -83,13 +85,21 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
       totals = Ledger.totals_for_assignments(uuids)
       labels = Labels.labels_for_assignments(uuids)
       links = Projects.interactions_for_assignments(uuids)
+      checks = Checks.list_many(uuids)
       Json.prefetch_images(tasks)
 
       json(conn, %{
         tasks:
           Enum.map(
             tasks,
-            &Json.task(&1, totals[&1.uuid], labels[&1.uuid] || [], links[&1.uuid] || [], outline)
+            &Json.task(
+              &1,
+              totals[&1.uuid],
+              labels[&1.uuid] || [],
+              links[&1.uuid] || [],
+              outline,
+              checks[&1.uuid] || []
+            )
           ),
         count: length(tasks),
         # whole seconds, like `updated_at`: a `now` with microseconds skipped
@@ -174,6 +184,14 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
 
   defp move_error(:cycle),
     do: Json.error_body(409, "cycle", "A task cannot sit under itself or under a task below it.")
+
+  defp move_error(:dependency_cycle),
+    do:
+      Json.error_body(
+        409,
+        "cycle",
+        "There the task would wait on itself: what its new parent waits on waits for it."
+      )
 
   defp move_error(_),
     do:
@@ -1049,7 +1067,8 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
         for uuid <- uuids, MapSet.member?(wanted, uuid), a = by_uuid[uuid], not is_nil(a), do: a
 
       Json.prefetch_images(rows)
-      tasks = Enum.map(rows, &Json.task(&1, totals[&1.uuid], [], [], outline))
+      # Lines are born with no conditions.
+      tasks = Enum.map(rows, &Json.task(&1, totals[&1.uuid], [], [], outline, []))
 
       {201, %{tasks: tasks, count: length(tasks)}}
     else
@@ -1135,32 +1154,73 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
         )
 
       to not in allowed ->
-        Json.error_body(
-          409,
-          "invalid_transition",
-          "The task is #{a.status}; from there it can only go to #{Enum.join(allowed, " or ")}.",
-          %{from: a.status, allowed_transitions: allowed}
-        )
+        invalid_transition(a.status)
 
       true ->
-        before = OutlineApi.statuses(a.project_uuid)
-        {action, result} = apply_transition(a, to, key)
-
-        case result do
-          {:ok, _} ->
-            log_transition(conn, action, a, to, key)
-            sync_project_completion(conn)
-
-            # the rows the move took with it: the tasks under a completed
-            # one, a parent whose last task this was, the parents a reopen
-            # reopened
-            also = OutlineApi.changed_besides(before, OutlineApi.statuses(a.project_uuid), a.uuid)
-            {200, %{task: Json.task(Projects.get_assignment(a.uuid)), also_changed: also}}
-
-          {:error, %Ecto.Changeset{} = cs} ->
-            Json.changeset_error(cs)
-        end
+        write_transition(conn, a, to)
     end
+  end
+
+  defp write_transition(conn, a, to) do
+    key = conn.assigns.pk_api_key
+    before = OutlineApi.statuses(a.project_uuid)
+    {action, result} = apply_transition(a, to, key)
+
+    case result do
+      {:ok, _} ->
+        log_transition(conn, action, a, to, key)
+        sync_project_completion(conn)
+
+        # the rows the move took with it: the tasks under a completed
+        # one, a parent whose last task this was, the parents a reopen
+        # reopened
+        also = OutlineApi.changed_besides(before, OutlineApi.statuses(a.project_uuid), a.uuid)
+        {200, %{task: Json.task(Projects.get_assignment(a.uuid)), also_changed: also}}
+
+      # Somebody closed it after this request read it as open.
+      {:already, done} ->
+        invalid_transition(done.status)
+
+      {:error, :not_found} ->
+        Json.error_body(404, "not_found", "The task is gone.")
+
+      # It went to another project after this request read it, where the key
+      # may have other rights.
+      {:error, :stale} ->
+        Json.error_body(
+          409,
+          "conflict",
+          "The task has moved to another project. Reload it, then decide again."
+        )
+
+      # The conditions or the strict order keep it where it is: said, with
+      # what to do first; nothing was written, so nothing is logged.
+      {:error, {:refused, reasons}} ->
+        # What a row of a project the key cannot reach is called is not
+        # told, in the words or in the list.
+        reasons = Projects.mask_refusals(reasons, &Json.within_reach?(key, &1))
+
+        Json.error_body(
+          409,
+          "refused",
+          Projects.refusal_text(reasons, :unrestricted, hints: false, localize: false),
+          %{reasons: Json.refusal_reasons(reasons)}
+        )
+
+      {:error, %Ecto.Changeset{} = cs} ->
+        Json.changeset_error(cs)
+    end
+  end
+
+  defp invalid_transition(from) do
+    allowed = Map.get(Json.transitions(), from, [])
+
+    Json.error_body(
+      409,
+      "invalid_transition",
+      "The task is #{from}; from there it can only go to #{Enum.join(allowed, " or ")}.",
+      %{from: from, allowed_transitions: allowed}
+    )
   end
 
   defp log_transition(conn, action, a, to, key) do
@@ -1251,13 +1311,20 @@ defmodule PhoenixKitProjects.Web.Api.TasksController do
   defp apply_transition(a, "done", key),
     do:
       {"projects.assignment_completed",
-       Projects.complete_assignment(a, ApiKey.accountable_uuid(key))}
+       Projects.close_assignment(a, ApiKey.accountable_uuid(key))}
 
   # Released from waiting ("can be started" — the hand-off tells its
-  # people) or put back to idle; from started or done work, a reopen.
-  defp apply_transition(%Assignment{status: "waiting"} = a, "todo", _key),
-    do:
-      {"projects.assignment_made_ready", Projects.update_assignment_status(a, %{status: "todo"})}
+  # people) or put back to idle; from started or done work, a reopen. A step
+  # the strict order holds is not released before its turn.
+  defp apply_transition(%Assignment{status: "waiting"} = a, "todo", _key) do
+    result =
+      case Gate.order_refusals(a.project_uuid, [a]) do
+        held when held == %{} -> Projects.update_assignment_status(a, %{status: "todo"})
+        %{} = held -> {:error, {:refused, Map.fetch!(held, a.uuid)}}
+      end
+
+    {"projects.assignment_made_ready", result}
+  end
 
   defp apply_transition(a, "todo", _key),
     do: {"projects.assignment_reopened", Projects.reopen_assignment(a)}

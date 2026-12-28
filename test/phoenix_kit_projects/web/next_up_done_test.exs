@@ -18,6 +18,7 @@ defmodule PhoenixKitProjects.Web.NextUpDoneTest do
 
   alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{AssigneeSet, People, Projects}
+  alias PhoenixKitProjects.Schemas.Assignment
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web.ProjectShowLive
   alias PhoenixKitStaff.Schemas.Person
@@ -82,6 +83,36 @@ defmodule PhoenixKitProjects.Web.NextUpDoneTest do
     assert status(ctx.task) == "todo"
   end
 
+  test "opens short: one note field, folded with the rest", ctx do
+    {:ok, view, _html} = show(ctx)
+
+    render_click(view, "complete", %{"uuid" => ctx.task.uuid})
+
+    more = "#next-up-more-#{ctx.task.uuid}"
+    refute has_element?(view, "[name=done_note_line]")
+    assert has_element?(view, more <> " [name=done_note]")
+    assert has_element?(view, more <> " summary", "Notify / add a comment")
+    assert has_element?(view, more <> " [data-next-up-tell]")
+    refute has_element?(view, more <> "[open]")
+    refute has_element?(view, "#next-up-available-#{ctx.task.uuid}")
+  end
+
+  test "what can start next is named above the fold", ctx do
+    {:ok, %{assignment: next}} =
+      Projects.create_task_with_assignment(
+        ctx.project.uuid,
+        %{"title" => "Lay the floor", "ad_hoc" => true},
+        %{"status" => "waiting"}
+      )
+
+    {:ok, _} = Projects.add_dependency(next.uuid, ctx.task.uuid)
+    {:ok, view, _html} = show(ctx)
+
+    render_click(view, "complete", %{"uuid" => ctx.task.uuid})
+
+    assert has_element?(view, "#next-up-available-#{ctx.task.uuid}", "Lay the floor")
+  end
+
   test "confirm completes, keeps the comment and tells the creator with it quoted", ctx do
     :ok = PhoenixKitProjects.DataCase.with_comments_module()
     {:ok, view, _html} = show(ctx)
@@ -101,6 +132,31 @@ defmodule PhoenixKitProjects.Web.NextUpDoneTest do
 
     assert notice.metadata["quote"]["text"] == "Two coats, the hall is dry by Friday." or
              notice.metadata["notification_text"] =~ "Two coats"
+  end
+
+  test "a short ref in the comment is kept as the task's mention, the comment marked as before",
+       ctx do
+    :ok = PhoenixKitProjects.DataCase.with_comments_module()
+
+    {:ok, %{assignment: other}} =
+      Projects.create_task_with_assignment(
+        ctx.project.uuid,
+        %{"title" => "Lay the floor", "ad_hoc" => true},
+        %{"status" => "todo"}
+      )
+
+    ref = Assignment.ref(Projects.get_assignment(other.uuid))
+    {:ok, view, _html} = show(ctx)
+    render_click(view, "complete", %{"uuid" => ctx.task.uuid})
+
+    render_submit(view, "next_up_confirm", %{
+      "uuid" => ctx.task.uuid,
+      "done_note" => "Next is ##{ref}"
+    })
+
+    assert [comment] = PhoenixKitComments.list_comments("assignment", ctx.task.uuid)
+    assert comment.content == "Next is #[project_task:#{other.uuid}|#{ref}]"
+    assert comment.metadata["handoff_note"] == true
   end
 
   test "someone added to who is told is assigned to the task and told", ctx do

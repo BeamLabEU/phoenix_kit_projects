@@ -67,6 +67,11 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
        project: project,
        current_user_uuid: session["current_user_uuid"],
        can_write: session["can_write"] == true,
+       # Whether the right is worth asking for again (`may_write?/1`); with
+       # nobody to ask it of, `tab_write?/5` would answer yes.
+       may_ask:
+         session["can_write"] == true or
+           (session["can_write_restored"] == true and is_binary(session["current_user_uuid"])),
        anchor_date: L10n.local_date(DateTime.utc_now()),
        today: L10n.local_date(DateTime.utc_now()),
        selected: nil,
@@ -110,7 +115,9 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
              :project_grants_changed,
              :project_updated,
              :project_features_changed,
-             :project_modules_changed
+             :project_modules_changed,
+             :project_archived,
+             :project_unarchived
            ] do
     socket = reload_project(socket)
     {:noreply, socket |> assign(can_write: may_write?(socket)) |> assign_log_rights()}
@@ -326,10 +333,11 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
   defp reload_project(socket), do: socket
 
   # The tab's write right as it stands now (`WebHelpers.tab_write?/5`), not
-  # only as the hub handed it at mount.
+  # only as the hub handed it at mount. The hub's no stays a no, unless it was
+  # the archive's alone (`"can_write_restored"`).
   defp may_write?(socket) do
     WebHelpers.tab_write?(
-      socket.assigns.can_write,
+      socket.assigns.may_ask,
       socket.assigns.current_user_uuid,
       socket.assigns.project && socket.assigns.project.uuid,
       :create_tasks,
@@ -1055,7 +1063,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
           <:actions>
             <% path = item_path(@project, @selected_item) %>
             <.link :if={path} navigate={path} class="btn btn-ghost btn-sm">
-              <.icon name="hero-arrow-top-right-on-square" class="w-4 h-4" /> {gettext("Open")}
+              <.icon name="hero-arrow-top-right-on-square" class="w-4 h-4" /> {pgettext("button", "Open")}
             </.link>
             <.button type="button" size="sm" phx-click="close_detail">
               {gettext("Close")}

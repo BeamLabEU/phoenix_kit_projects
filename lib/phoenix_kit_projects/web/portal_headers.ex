@@ -25,6 +25,8 @@ defmodule PhoenixKitProjects.Web.PortalHeaders do
   import Plug.Conn
 
   alias PhoenixKit.Utils.Routes
+  alias PhoenixKitProjects.L10n
+  alias PhoenixKitProjects.Schemas.Project
 
   # phoenix_kit_og is an OPTIONAL dep and may not be compiled into a given
   # host, so the guarded remote call needs this to stay quiet — the same
@@ -62,7 +64,7 @@ defmodule PhoenixKitProjects.Web.PortalHeaders do
   defp assign_og(conn, portal, project) do
     og = %{
       type: "website",
-      title: project.name,
+      title: Project.localized_name(project, L10n.current_content_lang()),
       description: board_description(project),
       url: Routes.url("/portal/#{portal.slug}")
     }

@@ -539,6 +539,30 @@ defmodule PhoenixKitProjects.Web.ProjectShowBossReviewTest do
       c
     end
 
+    test "All comments shows a mention by its label, not its code", %{
+      conn: conn,
+      actor_uuid: actor
+    } do
+      project = started_project()
+      {:ok, project} = Features.set_flags(project, %{"all_comments" => true})
+      a = assignment!(project)
+      ref = Assignment.ref(Projects.get_assignment(a.uuid))
+
+      comment!(
+        "assignment",
+        a.uuid,
+        actor,
+        "Next is #[project_task:#{a.uuid}|#{ref}], then lunch"
+      )
+
+      {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
+      html = render_click(view, "switch_tab", %{"tab" => "all_comments"})
+      pane = Regex.run(~r/id="project-all-comments-.*?<\/ul>/s, html) |> hd()
+
+      assert pane =~ "Next is #{ref}, then lunch"
+      refute pane =~ "project_task:"
+    end
+
     test "All comments lists every task's comments, newest first, under its task",
          %{conn: conn, actor_uuid: actor} do
       project = started_project()

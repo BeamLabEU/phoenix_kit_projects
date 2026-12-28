@@ -20,6 +20,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
     ApiKeys,
     AssigneeSet,
     Authz,
+    Checks,
     Extensions,
     Features,
     InlineImages,
@@ -213,25 +214,42 @@ defmodule PhoenixKitProjects.Web.Api.Json do
     )
   end
 
-  @doc "The key's role must meet `action`'s floor on this project, else 403 `forbidden`."
+  @doc "The key's role must meet `action`'s floor on this project, else `refused_action/3`."
   @spec require_action(Plug.Conn.t(), atom()) :: {:ok, Plug.Conn.t()} | {:halt, Plug.Conn.t()}
   def require_action(conn, action) do
     %{pk_api_key: key, pk_project: project} = conn.assigns
 
-    if Authz.can_role?(project, key.role, action),
-      do: {:ok, conn},
-      else:
-        {:halt,
-         error(
-           conn,
-           :forbidden,
+    if Authz.can_role?(project, key.role, action) do
+      {:ok, conn}
+    else
+      {status, body} = refused_action(project, key, action)
+      {:halt, conn |> put_status(status) |> json(body)}
+    end
+  end
+
+  @doc """
+  The 403 of a key that may not do `action` on `project`, as `error_body/4`:
+  `project_archived` where only the archive refuses it, else `forbidden` (the
+  key could not do it on the restored project either).
+  """
+  @spec refused_action(Project.t(), ApiKey.t(), atom()) :: {integer(), map()}
+  def refused_action(project, key, action) do
+    if Authz.archived_read_only?(project, action) and
+         Authz.can_role?(%{project | archived_at: nil}, key.role, action),
+       do:
+         error_body(
+           403,
+           "project_archived",
+           "This project is archived: its tasks are read-only until a person restores it. Time, comments and notes are still taken.",
+           %{action: action}
+         ),
+       else:
+         error_body(
+           403,
            "forbidden",
            "A #{key.role} key may not #{action} on this project.",
-           %{
-             action: action,
-             role: key.role
-           }
-         )}
+           %{action: action, role: key.role}
+         )
   end
 
   @doc "The project's `feature` (a gate of `Features.gates/1`) must be on, else 403 `feature_disabled`."
@@ -413,6 +431,37 @@ defmodule PhoenixKitProjects.Web.Api.Json do
      %{error: %{code: "validation_failed", message: "Some fields are invalid.", details: details}}}
   end
 
+  @doc """
+  What stopped a move (`Gate.reason/0`) as JSON: a condition still to tick
+  (`kind: "check"`, its `uuid`, `title`, `phase`, the task's
+  `assignment_uuid`, who ticks it — `mode` — and `hint_code`, the code of why
+  the system said no, or null: never a text) or an open row to close first (`kind: "order"`, its
+  `uuid`, `label` and `project_uuid`). An open row of a project the caller
+  cannot reach (`Projects.mask_refusals/2`) is only `kind` and
+  `project_uuid`: neither its title nor its uuid is told.
+  """
+  @spec refusal_reasons([map()]) :: [map()]
+  def refusal_reasons(reasons) when is_list(reasons) do
+    Enum.map(reasons, fn
+      %{kind: :check} = r ->
+        %{
+          kind: "check",
+          uuid: r.uuid,
+          title: r.title,
+          phase: r.phase,
+          assignment_uuid: r.assignment_uuid,
+          mode: r.mode,
+          hint_code: r.hint_code
+        }
+
+      %{kind: :order, hidden: true} = r ->
+        %{kind: "order", project_uuid: r.project_uuid}
+
+      %{kind: :order} = r ->
+        %{kind: "order", uuid: r.uuid, label: r.label, project_uuid: r.project_uuid}
+    end)
+  end
+
   @doc "A `{status, body}` error pair for `idempotent/3`."
   @spec error_body(integer(), String.t(), String.t(), map() | nil) :: {integer(), map()}
   def error_body(status, code, message, details \\ nil) do
@@ -427,10 +476,26 @@ defmodule PhoenixKitProjects.Web.Api.Json do
   from `Ledger.totals_for_assignments/1`: pass the batch for a list, or
   nothing for one task. `outline` is the project's shape
   (`Outline.Api.info/1`), read once for a list; one task reads its own.
+  `checks` — the task's conditions (`Checks.list_many/1`'s list for it, `[]`
+  when it has none): pass it for every row of a list; one task reads its
+  own. A sub-project's row has none and reads nothing.
   """
-  @spec task(Assignment.t(), map() | nil, [map()] | nil, [String.t()] | nil, map() | nil) ::
-          map()
-  def task(%Assignment{} = a, totals \\ nil, labels \\ nil, interactions \\ nil, outline \\ nil) do
+  @spec task(
+          Assignment.t(),
+          map() | nil,
+          [map()] | nil,
+          [String.t()] | nil,
+          map() | nil,
+          [map()] | nil
+        ) :: map()
+  def task(
+        %Assignment{} = a,
+        totals \\ nil,
+        labels \\ nil,
+        interactions \\ nil,
+        outline \\ nil,
+        checks \\ nil
+      ) do
     totals =
       (totals || Map.get(Ledger.totals_for_assignments([a.uuid]), a.uuid))
       |> whole_totals()
@@ -464,6 +529,9 @@ defmodule PhoenixKitProjects.Web.Api.Json do
       allowed_transitions: Map.get(@transitions, a.status, []),
       priority: a.priority,
       progress_pct: a.progress_pct,
+      # may be closed as not needed; and was: `done`, but no work was done
+      optional: a.optional,
+      skipped: a.skipped,
       estimated_duration: a.estimated_duration,
       estimated_duration_unit: a.estimated_duration_unit,
       position: a.position,
@@ -488,11 +556,38 @@ defmodule PhoenixKitProjects.Web.Api.Json do
       interactions:
         if(may_read_interactions?(), do: interactions || interaction_uuids(a), else: []),
       library_task: library_task?(a),
+      checks: checks_json(a, checks),
       started_at: a.started_at,
       completed_at: a.completed_at,
       inserted_at: a.inserted_at,
       updated_at: a.updated_at
     }
+  end
+
+  # The conditions of a task as the API tells them: who ticked is a person's
+  # uuid or a key's, or the system's mark, never two of them, and null while
+  # it is not ticked.
+  defp checks_json(%Assignment{child_project_uuid: uuid}, _checks) when is_binary(uuid), do: []
+
+  defp checks_json(%Assignment{uuid: uuid}, nil), do: checks_json(Checks.list(uuid))
+  defp checks_json(_a, checks), do: checks_json(checks)
+
+  defp checks_json(checks) do
+    for c <- checks do
+      %{
+        uuid: c.uuid,
+        phase: c.phase,
+        title: c.title,
+        checked_at: c.checked_at,
+        checked_by: c.checked_by_uuid,
+        checked_by_key: c.checked_by_key_uuid,
+        mode: c.mode,
+        check_key: c.check_key,
+        params: c.params,
+        checked_by_system: c.checked_by_system,
+        hint_code: c.system_hint
+      }
+    end
   end
 
   @doc """
@@ -538,7 +633,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
 
   @doc """
   Reads the pictures of every description in `assignments` in one go, for
-  the `task/5` calls of a list that follow (a read per row otherwise).
+  the `task/6` calls of a list that follow (a read per row otherwise).
   """
   @spec prefetch_images([Assignment.t()]) :: :ok
   def prefetch_images(assignments) when is_list(assignments) do

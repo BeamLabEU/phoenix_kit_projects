@@ -93,6 +93,46 @@ defmodule PhoenixKitProjects.Web.ApiTest do
 
   # ── Sub-projects: the key's reach ───────────────────────────────
 
+  describe "an archived project" do
+    test "says so where only the archive refuses; time is still taken",
+         %{conn: conn, token: token, project: project, assignment: a} do
+      {:ok, project} = Authz.set_overrides(project, %{"delete_tasks" => "managers"})
+      {:ok, project} = Projects.archive_project(project)
+      c = api(conn, token)
+
+      for {path, body} <- [
+            {"/tasks/#{a.uuid}/start", %{}},
+            {"/tasks/#{a.uuid}/complete", %{}},
+            {"/tasks", %{"title" => "One more"}}
+          ] do
+        assert %{"error" => %{"code" => "project_archived", "details" => %{"action" => _}}} =
+                 c |> post_json("#{@base}#{path}", body, idem()) |> json_response(403),
+               path
+      end
+
+      assert %{"error" => %{"code" => "project_archived"}} =
+               c
+               |> patch_json("#{@base}/tasks/#{a.uuid}", %{"title" => "Reworded"})
+               |> json_response(403)
+
+      assert Projects.get_assignment(a.uuid).status == "todo"
+      assert length(Projects.list_assignments(project.uuid)) == 1
+
+      # Restoring it would not let this key delete.
+      assert %{"error" => %{"code" => "forbidden"}} =
+               c |> delete("#{@base}/tasks/#{a.uuid}") |> json_response(403)
+
+      c
+      |> post_json("#{@base}/tasks/#{a.uuid}/time", %{"minutes" => 5}, idem())
+      |> json_response(201)
+    end
+
+    test "the code is in the contract" do
+      assert Docs.llms_txt() =~ "**403 `project_archived`**"
+      assert inspect(Docs.openapi(), limit: :infinity) =~ ~s("project_archived")
+    end
+  end
+
   describe "sub-projects" do
     test "a key reaches its project and everything nested under it, and can nest more", %{
       conn: conn,
@@ -811,6 +851,28 @@ defmodule PhoenixKitProjects.Web.ApiTest do
         ApiKeys.create(project, %{"name" => "Runner", "role" => "member"}, actor_uuid: user.uuid)
 
       {:ok, minter: user, key: key, token: token}
+    end
+
+    test "a note is accepted on an archived project, from whoever may write it on a live one",
+         %{conn: conn, token: token, project: project, minter: minter, assignment: a} do
+      {:ok, project} = Authz.set_overrides(project, %{"edit_tasks" => "members"})
+
+      {:ok, _key, viewer_token} =
+        ApiKeys.create(project, %{"name" => "Reader", "role" => "viewer"},
+          actor_uuid: minter.uuid
+        )
+
+      {:ok, _} = Projects.archive_project(project)
+      path = "#{@base}/tasks/#{a.uuid}/notes"
+      body = %{summary: "Closed out", usage: %{tokens: 10, minutes: 5}}
+
+      assert %{"note" => %{"summary" => "Closed out"}, "entries" => [_, _]} =
+               conn |> api(token) |> post_json(path, body, idem()) |> json_response(201)
+
+      assert %{"error" => %{"code" => "forbidden"}} =
+               conn |> api(viewer_token) |> post_json(path, body, idem()) |> json_response(403)
+
+      assert [_] = TaskNotes.list(a.uuid)
     end
 
     test "a note with usage lands with its ledger rows; the task answers with what to read first",

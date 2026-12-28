@@ -16,8 +16,8 @@ defmodule PhoenixKitProjects.Web.Widgets.Helpers do
 
   import PhoenixKitWeb.Components.Core.Icon
 
-  alias PhoenixKitProjects.{L10n, Projects}
-  alias PhoenixKitProjects.Schemas.{Assignment, Project}
+  alias PhoenixKitProjects.{L10n, Projects, WorkAmount}
+  alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
 
   @doc "True when the projects module is loaded and enabled."
   @spec available?() :: boolean()
@@ -153,6 +153,26 @@ defmodule PhoenixKitProjects.Web.Widgets.Helpers do
   def hours(h) when h == 0, do: "0h"
 
   def hours(h) when is_number(h), do: L10n.format_decimal(h) <> "h"
+
+  @doc """
+  The project's whole estimate, from its summary: in working days where its
+  weekends do not count, as the project page says it; else in hours.
+  """
+  @spec estimate(Project.t(), map()) :: String.t()
+  def estimate(%Project{counts_weekends: false}, %{total_hours: hours, total_days: days})
+      when hours > 0,
+      do: WorkAmount.text(%{hours: hours, days: days}, false)
+
+  def estimate(_project, summary), do: hours(summary.total_hours)
+
+  @doc "When the work left in a started project ends, laid out from `now`; nil with none left."
+  @spec eta(Project.t(), map() | nil, DateTime.t()) :: DateTime.t() | nil
+  def eta(%Project{started_at: %DateTime{}} = project, %{} = summary, now) do
+    days = summary.total_days * max(100 - summary.progress_pct, 0) / 100
+    Project.eta_from(project, now, Task.to_hours(days, "days", project.counts_weekends))
+  end
+
+  def eta(_project, _summary, _now), do: nil
 
   @doc "A project's name in the reader's language (the primary name when it has none)."
   @spec project_name(Project.t() | map() | nil) :: String.t()

@@ -90,7 +90,9 @@ also `project`, `notes`, `time`, `usage`, `events` and `people` read;
   nothing else: no membership lookup, no admin override, no relationship grant.
   Plus the scope, plus the project's feature gates (`Features.gates/1`): tasks
   calls need `tasks`, ledger calls need `ledger`, the workflow status needs
-  `statuses`.
+  `statuses`. On an archived project the task actions are refused with 403
+  `project_archived` where the role alone would pass, else `forbidden`
+  (`Json.refused_action/3`); time, comments and notes are taken.
 - **Attribution:** ledger entries the key reports are `actor_kind: "ai_agent"`,
   `actor_uuid: key.uuid`, `source: "ai"`. Activity entries for task changes
   carry `actor_uuid: ApiKey.accountable_uuid(key)` — the person the key acts
@@ -168,7 +170,9 @@ child never completes its parent; copied to new sub-projects) — and
 **`agents`** — `take_started_task`, `edit_foreign_text`, `delete_tasks`
 (`none` | `own` | `any`), `amend_own_ledger`, read back as `agent_policy` on
 `/me` and `/project`. Tasks carry who created and who started them (a person
-and/or a key), `waiting_on`, `origin`, labels by name, and their place in the
+and/or a key), `waiting_on`, `origin`, labels by name, `optional` (the task may
+turn out not to be needed) and `skipped` (it was closed as not needed: `status`
+is `done`, but no work was done; both read-only over the API), and their place in the
 project's outline — tasks sit under tasks (`parent_task`, `depth`, `subtasks:
 {done, total}`; `parent` on create and update, `POST /tasks/{id}/move`,
 `POST /tasks/batch` for many lines at once, `GET /tasks?parent=`). Completing
@@ -255,7 +259,9 @@ pending row too: a dead request's reservation is taken over only by the same
 request (and its 72 hours start again). Rows stored before V32 have no hash and
 replay as before. **Required** on the ledger POSTs (appends
 nobody can undo), honoured on task create and transitions. Panel: the one
-thing to block v1 on. A retry that arrives while the first request with that key
+thing to block v1 on. A 409 `refused` or `cycle` is not stored: it wrote nothing and
+may be sent again once the conditions are ticked and the open tasks closed, or
+the dependency in the way is taken off, so the same key runs the work then. A retry that arrives while the first request with that key
 is still running answers 409 `in_progress` and runs nothing. "Still running" is
 a database fact, not a timer: the request pins a connection and holds a Postgres
 session advisory lock on (key, header) while it works, so a slow call is never

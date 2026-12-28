@@ -361,6 +361,98 @@ defmodule PhoenixKitProjects.Web.EventSliceTest do
     refute html =~ "new-event-form-#{project.uuid}"
   end
 
+  describe "a project archived or restored under an open tab" do
+    defp new_event?(view), do: has_element?(view, "[phx-click=open_new_event]")
+
+    test "the buttons go and come back", %{conn: conn, project: project} do
+      {:ok, view, _html} = mount_tab(conn, project, user!())
+      assert new_event?(view)
+
+      {:ok, archived} = Projects.archive_project(project)
+      refute new_event?(view)
+
+      {:ok, _} = Projects.unarchive_project(archived)
+      assert new_event?(view)
+    end
+
+    test "opened on an archived project, it follows the restoring", %{
+      conn: conn,
+      project: project
+    } do
+      {:ok, archived} = Projects.archive_project(project)
+      page = %{"can_write" => false, "can_write_restored" => true}
+      {:ok, view, _html} = mount_tab(conn, archived, user!(), page)
+      refute new_event?(view)
+
+      {:ok, _} = Projects.unarchive_project(archived)
+      assert new_event?(view)
+    end
+
+    # The page answers by the role the viewer acts under, the tab only by the
+    # account, which may hold a stronger one.
+    test "who acts under a narrower role than they hold gains nothing by the restoring",
+         %{conn: conn, project: project} do
+      {:ok, project} =
+        Projects.update_project(project, %{
+          "settings" => Map.put(project.settings, "authz", %{"create_tasks" => "managers"})
+        })
+
+      {:ok, archived} = Projects.archive_project(project)
+      user!()
+      strong = user!()
+      member = PhoenixKitProjects.AssigneeFixtures.user!("manager")
+
+      for {user, role, expected} <- [{strong, "viewer", false}, {member, "manager", true}] do
+        {:ok, _} = PhoenixKitProjects.Members.add_member(archived, user.uuid, role: role)
+        scope = PhoenixKitProjects.AssigneeFixtures.worker_scope(user)
+
+        {:ok, page, _html} =
+          conn |> put_test_scope(scope) |> live("/en/admin/projects/#{archived.uuid}/events")
+
+        tab = Enum.find(live_children(page), &(&1.module == ProjectEventsLive))
+        refute new_event?(tab)
+
+        {:ok, _} = Projects.unarchive_project(Projects.get_project(archived.uuid))
+        assert {role, new_event?(tab)} == {role, expected}
+        {:ok, _} = Projects.archive_project(Projects.get_project(archived.uuid))
+      end
+    end
+
+    test "restoring gives nothing to who had no right, nor to nobody",
+         %{conn: conn, project: project} do
+      {:ok, project} =
+        Projects.update_project(project, %{
+          "settings" => Map.put(project.settings, "authz", %{"create_tasks" => "managers"})
+        })
+
+      {:ok, archived} = Projects.archive_project(project)
+      # The first account of a site is its Owner, who may do anything.
+      user!()
+      reader = PhoenixKitProjects.AssigneeFixtures.user!("reader")
+      {:ok, _} = PhoenixKitProjects.Members.add_member(archived, reader.uuid, role: "viewer")
+      {:ok, view, _html} = mount_tab(conn, archived, reader, %{"can_write" => false})
+
+      {:ok, nobodys, _html} =
+        mount_tab(conn, archived, reader, %{
+          "can_write" => false,
+          "can_write_restored" => true,
+          "current_user_uuid" => nil
+        })
+
+      {:ok, _} = Projects.unarchive_project(archived)
+      refute new_event?(view)
+      refute new_event?(nobodys)
+    end
+
+    test "a tab the page handed no right stays without on a live project",
+         %{conn: conn, project: project} do
+      {:ok, view, _html} = mount_tab(conn, project, user!(), %{"can_write" => false})
+      {:ok, archived} = Projects.archive_project(project)
+      {:ok, _} = Projects.unarchive_project(archived)
+      refute new_event?(view)
+    end
+  end
+
   describe "the project page" do
     test "\"Add to project…\" offers an event and opens the Events tab with its form",
          %{conn: conn, project: project} do

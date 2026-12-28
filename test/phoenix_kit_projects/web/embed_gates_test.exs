@@ -1,7 +1,7 @@
 defmodule PhoenixKitProjects.Web.EmbedGatesTest do
   @moduledoc """
-  Every embeddable page, mounted with a forged session for someone who is a
-  member of one project and has no `projects` permission. Any of them can be
+  Every embeddable page, mounted with a forged session for someone who only
+  has a task in one project and no `projects` permission. Any of them can be
   opened from a project page on My Projects, so each asks for itself: what
   such a viewer may not open is neither shown nor answered to their events.
   """
@@ -9,29 +9,19 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
   use PhoenixKitProjects.LiveCase, async: false
 
   import Ecto.Query, only: [from: 2]
+  import PhoenixKitProjects.AssigneeFixtures
 
-  alias PhoenixKit.Users.Auth
   alias PhoenixKitProjects.{Extensions, Features, Ledger, Members, Projects, QueryCounter}
   alias PhoenixKitProjects.StatusFixtures
   alias PhoenixKitProjects.Test.Repo
   alias PhoenixKitProjects.Web, as: W
-  alias PhoenixKitStaff.Schemas.Person
 
   setup do
-    Extensions.Registry.refresh()
+    ctx = tree!(:person)
     tag = uniq()
 
-    # The first account a site registers is its Owner, who may do anything.
-    user!("first")
-    user = user!("member")
-    person = person!(user, "Worker #{tag}")
-
-    own = fixture_project(%{"start_mode" => "immediate"})
-    {:ok, _} = Members.add_member(own, user.uuid, role: "member")
-    mine = task!(own, "Mine #{tag}", [{"person", person.uuid}])
-
     other = fixture_project(%{"name" => "Secretproject#{tag}"})
-    stranger = person!(user!("stranger"), "Secretperson#{tag}")
+    stranger = person!(user!("stranger"), %{name: "Secretperson#{tag}"})
     theirs = task!(other, "Secrettask#{tag}", [{"person", stranger.uuid}])
 
     template = fixture_template(%{"name" => "Secrettemplate#{tag}"})
@@ -39,44 +29,15 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
     {:ok, library} = Projects.create_task(%{"title" => "Secretlibrary#{tag}"})
 
-    %{
-      user: user,
-      person: person,
-      own: own,
-      mine: mine,
+    Map.merge(ctx, %{
       other: other,
       theirs: theirs,
       template: template,
       in_template: in_template,
       library: library,
-      stranger: stranger
-    }
-  end
-
-  defp uniq, do: System.unique_integer([:positive])
-
-  defp user!(label) do
-    {:ok, user} =
-      Auth.register_user(%{
-        "email" => "#{label}-#{uniq()}@example.com",
-        "password" => "ValidPassword123!"
-      })
-
-    user
-  end
-
-  defp person!(user, name),
-    do: Repo.insert!(%Person{user_uuid: user.uuid, status: "active", name: name})
-
-  defp task!(project, title, assignees \\ []) do
-    {:ok, %{assignment: a}} =
-      Projects.create_task_with_assignment(
-        project.uuid,
-        %{"title" => title, "ad_hoc" => true},
-        %{"status" => "todo", "assignees" => assignees}
-      )
-
-    Projects.get_assignment(a.uuid)
+      stranger: stranger,
+      tag: tag
+    })
   end
 
   defp embed(conn, ctx, lv, session) do
@@ -132,10 +93,10 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
        }},
       # A foreign task named under the viewer's own project.
       {W.AssignmentFormLive,
-       %{"live_action" => "edit", "project_id" => ctx.own.uuid, "id" => ctx.theirs.uuid}},
+       %{"live_action" => "edit", "project_id" => ctx.route.uuid, "id" => ctx.theirs.uuid}},
       {W.AssignmentViewLive, %{"project_id" => ctx.other.uuid, "id" => ctx.theirs.uuid}},
       {W.AssignmentViewLive, %{"project_id" => ctx.template.uuid, "id" => ctx.in_template.uuid}},
-      {W.AssignmentViewLive, %{"project_id" => ctx.own.uuid, "id" => ctx.theirs.uuid}}
+      {W.AssignmentViewLive, %{"project_id" => ctx.route.uuid, "id" => ctx.theirs.uuid}}
     ]
   end
 
@@ -156,8 +117,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       {:ok, view, _} = embed(conn, ctx, W.OverviewLive, %{})
 
       assert Projects.count_templates() > 0
-      %{task_count: tasks, template_count: templates} = :sys.get_state(view.pid).socket.assigns
-      assert {tasks, templates} == {0, 0}
+      refute has_element?(view, "div.text-xl.font-bold", ~r/[1-9]/)
 
       render_click(view, "assignee_search", %{"q" => ""})
       assert_push_event(view, "assignee_results", %{results: rows})
@@ -171,6 +131,8 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       assert picked(view) == []
 
       # Someone on a task of a project the viewer is a member of still is.
+      {:ok, _} = Members.add_member(ctx.route, ctx.user.uuid, role: "member")
+      {:ok, view, _} = embed(conn, ctx, W.OverviewLive, %{})
       render_click(view, "assignee_pick", %{"uuid" => ctx.person.uuid})
       assert picked(view) == [ctx.person.uuid]
     end
@@ -289,7 +251,7 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
        %{"live_action" => "edit", "project_id" => ctx.other.uuid, "id" => ctx.theirs.uuid},
        "library_search", %{"library_q" => "a"}},
       {W.AssignmentFormLive,
-       %{"live_action" => "edit", "project_id" => ctx.own.uuid, "id" => ctx.theirs.uuid},
+       %{"live_action" => "edit", "project_id" => ctx.route.uuid, "id" => ctx.theirs.uuid},
        "library_search", %{"library_q" => "a"}}
     ]
   end
@@ -317,21 +279,197 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
   end
 
   describe "a page refused after it opened" do
-    # The project's task list is switched off.
+    # The page's own refusal, not the access guard's (whose event hook would
+    # halt these without a seal): the project's task list is switched off.
     test "takes no further event: the task view", %{conn: conn} = ctx do
       {:ok, view, _} =
         embed(conn, ctx, W.AssignmentViewLive, %{
-          "project_id" => ctx.own.uuid,
+          "project_id" => ctx.block.uuid,
           "id" => ctx.mine.uuid
         })
 
       refute unanswered?(view, "toggle_desc", %{})
 
-      {:ok, _} = Extensions.disable(ctx.own, "tasks")
-      send(view.pid, {:projects, :project_updated, %{uuid: ctx.own.uuid}})
+      {:ok, _} = Extensions.disable(ctx.block, "tasks")
+      send(view.pid, {:projects, :project_updated, %{uuid: ctx.block.uuid}})
       assert :sys.get_state(view.pid).socket.assigns.not_found?
 
       assert_unanswered(view, "toggle_desc", %{})
+    end
+
+    test "takes no further event: the project page", %{conn: conn} = ctx do
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
+
+      refute unanswered?(view, "side_panel_wide", %{"wide" => true})
+      unassign_and_tell(view, ctx)
+
+      assert :sys.get_state(view.pid).socket.assigns.flash["error"] ==
+               "You no longer have access to this project."
+
+      assert_unanswered(view, "side_panel_wide", %{"wide" => false})
+    end
+
+    test "holds no component and no task: the task view", %{conn: conn} = ctx do
+      PhoenixKitProjects.DataCase.with_comments_module()
+
+      {:ok, view, _} =
+        embed(conn, ctx, W.AssignmentViewLive, %{
+          "project_id" => ctx.block.uuid,
+          "id" => ctx.mine.uuid
+        })
+
+      assert components(view) != %{}
+      assert render(view) =~ "task-view-#{ctx.mine.uuid}"
+
+      unassign_and_tell(view, ctx)
+
+      assert components(view) == %{}
+      refute render(view) =~ "task-view-#{ctx.mine.uuid}"
+    end
+
+    test "holds no component and no task: the project page", %{conn: conn} = ctx do
+      PhoenixKitProjects.DataCase.with_comments_module()
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
+      assert render(view) =~ "Others "
+
+      unassign_and_tell(view, ctx)
+
+      refute render(view) =~ "Others "
+      assert components(view) == %{}
+    end
+
+    # LiveView keeps a component that is no longer drawn until the browser says
+    # it has let it go, and answers it until then. This client never says so.
+    test "takes no comment from a client that keeps the box, and shows it none",
+         %{conn: conn} do
+      PhoenixKitProjects.DataCase.with_comments_module()
+      {:ok, _} = PhoenixKit.Settings.update_setting("comments_rich_text", "false")
+
+      for {lv, type, open} <- [
+            {W.AssignmentViewLive, "assignment", [{"activity_tab", %{"tab" => "comments"}}]},
+            {W.AssignmentViewLive, PhoenixKitProjects.TaskNotes.resource_type(),
+             [{"activity_tab", %{"tab" => "notes"}}]},
+            {W.ProjectShowLive, "project", [{"switch_tab", %{"tab" => "comments"}}]},
+            {W.ProjectShowLive, "project",
+             [
+               {"side_panel_toggle", %{}},
+               {"side_panel_view", %{"view" => "discussion"}},
+               {"side_panel_wide", %{"wide" => true}}
+             ]}
+          ] do
+        ctx = tree!(:person)
+        on = if type == "project", do: ctx.block.uuid, else: ctx.mine.uuid
+
+        {:ok, _} =
+          PhoenixKitComments.create_comment(type, on, ctx.other.user_uuid, %{content: "Early"})
+
+        session =
+          if type == "project",
+            do: %{"id" => on},
+            else: %{"project_id" => ctx.block.uuid, "id" => on}
+
+        # Commenting on the project itself takes a seat in it.
+        {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
+        {:ok, view, _} = embed(conn, ctx, lv, session)
+        for {event, params} <- open, do: render_click(view, event, params)
+        # The box of the tab before is gone first.
+        _ = components(view)
+        {_ref, topic, client} = view.proxy
+
+        post = fn text ->
+          send(view.pid, %Phoenix.Socket.Message{
+            topic: topic,
+            event: "event",
+            ref: "9",
+            payload: %{
+              "type" => "click",
+              "event" => "add_comment",
+              "cid" => cid(view),
+              "value" => %{"comment" => text}
+            }
+          })
+
+          _ = :sys.get_state(view.pid)
+          PhoenixKitComments.count_comments(type, on, status: "published")
+        end
+
+        assert post.("While I may") == 2, "#{inspect(lv)} took no comment at all"
+
+        :sys.suspend(client)
+        {:ok, _} = Members.remove_member(ctx.block, ctx.user.uuid)
+        {:ok, _} = Projects.update_assignment_form(ctx.mine, %{"assignees" => []})
+        assert :sys.get_state(view.pid).socket.assigns[:refused?]
+
+        assert post.("No longer") == 2, "#{inspect(lv)} took a comment"
+
+        {:ok, _} =
+          PhoenixKitComments.create_comment(type, on, ctx.other.user_uuid, %{content: "Late"})
+
+        {_, _, held, _, _} = held(view)[cid(view)]
+        assert held.comments == [], inspect(lv)
+        assert held.current_user == nil
+
+        # The right is back, and with it the thread and who writes.
+        {:ok, _} = Members.add_member(ctx.block, ctx.user.uuid, role: "member")
+        refute :sys.get_state(view.pid).socket.assigns[:refused?]
+        assert post.("Again") == 4, "#{inspect(lv)} took no comment again"
+        {_, _, held, _, _} = held(view)[cid(view)]
+        assert length(held.comments) == 4, inspect(lv)
+        :sys.resume(client)
+      end
+    end
+
+    # Leaving a team is announced to no page: the click is what finds out.
+    test "at a click, says why and closes once", %{conn: conn} do
+      for {lv, event, params, text} <- [
+            {W.ProjectShowLive, "side_panel_wide", %{"wide" => true},
+             "You no longer have access to this project."},
+            {W.AssignmentViewLive, "toggle_desc", %{}, "Task not found."}
+          ] do
+        ctx = tree!(:team)
+        topic = "gates-click-#{uniq()}"
+
+        session =
+          if lv == W.ProjectShowLive,
+            do: %{"id" => ctx.block.uuid},
+            else: %{"project_id" => ctx.block.uuid, "id" => ctx.mine.uuid}
+
+        {:ok, view, _} = embed(conn, ctx, lv, Map.put(session, "pubsub_topic", topic))
+        PhoenixKitProjects.PubSub.subscribe(topic)
+        Repo.delete_all(PhoenixKitStaff.Schemas.TeamMembership)
+
+        assert_unanswered_but_refused(view, event, params)
+        assert render(view) =~ text
+        assert components(view) == %{}
+        assert_receive {:projects, :closed, _}
+
+        tell(view, ctx.block)
+        render_click(view, event, params)
+        refute_received {:projects, :closed, _}
+      end
+    end
+
+    # The step comes as a message from the window over the page.
+    test "takes no step the window asks for either", %{conn: conn} do
+      ctx = tree!(:team)
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
+      Repo.delete_all(PhoenixKitStaff.Schemas.TeamMembership)
+
+      send(
+        view.pid,
+        {:projects, :intent, %{event: "ask_ready", uuid: ctx.mine.uuid, user_uuid: ctx.user.uuid}}
+      )
+
+      assert render(view) =~ "You no longer have access to this project."
+    end
+
+    test "takes no further event: the calendar", %{conn: conn} = ctx do
+      {:ok, view, _} = embed(conn, ctx, W.ProjectCalendarLive, %{"id" => ctx.block.uuid})
+
+      refute unanswered?(view, "toggle_unassigned", %{})
+      unassign_and_tell(view, ctx)
+
+      assert_unanswered(view, "toggle_unassigned", %{})
     end
 
     test "shows no new change and keeps none: the timeline", %{conn: conn} = ctx do
@@ -450,99 +588,19 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     end
 
     test "takes no step asked for by the task view: the project page", %{conn: conn} = ctx do
-      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.own.uuid})
-      {:ok, _} = Members.remove_member(ctx.own, ctx.user.uuid)
+      # Without the flag, who may move a task outlives who may view it.
+      add_viewer!(ctx)
+      mine = task!(ctx.other, "Mine #{uniq()}", [ctx.key])
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.other.uuid})
+      {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
 
       send(
         view.pid,
-        {:projects, :intent,
-         %{event: "start_task", uuid: ctx.mine.uuid, user_uuid: ctx.user.uuid}}
+        {:projects, :intent, %{event: "start_task", uuid: mine.uuid, user_uuid: ctx.user.uuid}}
       )
 
       render(view)
-      assert Projects.get_assignment(ctx.mine.uuid).status == "todo"
-    end
-
-    # LiveView keeps a component that is no longer drawn until the browser says
-    # it has let it go, and answers it until then. This client never says so.
-    test "takes no comment from a client that keeps the box, and shows it none",
-         %{conn: conn} = ctx do
-      PhoenixKitProjects.DataCase.with_comments_module()
-      {:ok, _} = PhoenixKit.Settings.update_setting("comments_rich_text", "false")
-
-      author = user!("author")
-
-      for {lv, type, open} <- [
-            {W.AssignmentViewLive, "assignment", [{"activity_tab", %{"tab" => "comments"}}]},
-            {W.AssignmentViewLive, PhoenixKitProjects.TaskNotes.resource_type(),
-             [{"activity_tab", %{"tab" => "notes"}}]},
-            {W.ProjectShowLive, "project", [{"switch_tab", %{"tab" => "comments"}}]},
-            {W.ProjectShowLive, "project",
-             [
-               {"side_panel_toggle", %{}},
-               {"side_panel_view", %{"view" => "discussion"}},
-               {"side_panel_wide", %{"wide" => true}}
-             ]}
-          ] do
-        on = if type == "project", do: ctx.other.uuid, else: ctx.theirs.uuid
-        before = PhoenixKitComments.count_comments(type, on, status: "published")
-
-        {:ok, _} =
-          PhoenixKitComments.create_comment(type, on, author.uuid, %{content: "Early"})
-
-        session =
-          if type == "project",
-            do: %{"id" => on},
-            else: %{"project_id" => ctx.other.uuid, "id" => on}
-
-        add_viewer!(ctx)
-        {:ok, view, _} = embed(conn, ctx, lv, session)
-        for {event, params} <- open, do: render_click(view, event, params)
-        # The box of the tab before is gone first.
-        _ = components(view)
-        {_ref, topic, client} = view.proxy
-
-        post = fn text ->
-          send(view.pid, %Phoenix.Socket.Message{
-            topic: topic,
-            event: "event",
-            ref: "9",
-            payload: %{
-              "type" => "click",
-              "event" => "add_comment",
-              "cid" => cid(view),
-              "value" => %{"comment" => text}
-            }
-          })
-
-          _ = :sys.get_state(view.pid)
-          PhoenixKitComments.count_comments(type, on, status: "published") - before
-        end
-
-        assert post.("While I may") == 2, "#{inspect(lv)} took no comment at all"
-
-        :sys.suspend(client)
-        {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
-        assert :sys.get_state(view.pid).socket.assigns[:refused?]
-
-        assert post.("No longer") == 2, "#{inspect(lv)} took a comment"
-
-        {:ok, _} =
-          PhoenixKitComments.create_comment(type, on, author.uuid, %{content: "Late"})
-
-        {_, _, held, _, _} = held(view)[cid(view)]
-        assert held.comments == [], inspect(lv)
-        assert held.current_user == nil
-
-        # The right is back, and with it the thread and who writes.
-        add_viewer!(ctx)
-        refute :sys.get_state(view.pid).socket.assigns[:refused?]
-        assert post.("Again") == 4, "#{inspect(lv)} took no comment again"
-        {_, _, held, _, _} = held(view)[cid(view)]
-        assert length(held.comments) == before + 4, inspect(lv)
-        :sys.resume(client)
-        {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
-      end
+      assert Projects.get_assignment(mine.uuid).status == "todo"
     end
   end
 
@@ -602,11 +660,102 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
       assert reads.(40) == reads.(1)
     end
+
+    # Where the flag acts, a guard asks before every click; what a message
+    # makes the page read again, the page asks for itself.
+    test "in a flagged project a burst is one question, and no question is asked for nothing",
+         %{conn: conn} = ctx do
+      for {lv, session} <- [
+            {W.ProjectShowLive, %{"id" => ctx.block.uuid}},
+            {W.AssignmentViewLive, %{"project_id" => ctx.block.uuid, "id" => ctx.mine.uuid}}
+          ] do
+        {:ok, view, _} = embed(conn, ctx, lv, session)
+        render(view)
+
+        one = message_reads(view, List.duplicate(:assignment_updated, 1), ctx)
+        assert one > 0
+
+        assert message_reads(view, List.duplicate(:assignment_updated, 40), ctx) == one,
+               inspect(lv)
+
+        assert message_reads(view, [:assignment_status_changed], ctx) == 0, inspect(lv)
+      end
+    end
+  end
+
+  # What the page reads for these messages, all waiting before it takes one.
+  defp message_reads(view, events, ctx) do
+    :sys.suspend(view.pid)
+
+    for event <- events do
+      payload = %{uuid: ctx.nobody.uuid, project_uuid: ctx.block.uuid}
+      send(view.pid, {:projects, event, payload})
+    end
+
+    {_, count} =
+      QueryCounter.count(fn ->
+        :sys.resume(view.pid)
+        render(view)
+      end)
+
+    count
   end
 
   # A refusal after opening lasts only while the right is missing; one at
   # mount is final.
   describe "refused, then given back, the page answers" do
+    test "the project page: the task moved away and back", %{conn: conn} = ctx do
+      {:ok, view, _} = embed(conn, ctx, W.ProjectShowLive, %{"id" => ctx.block.uuid})
+
+      unassign_and_tell(view, ctx)
+      assert_unanswered(view, "side_panel_wide", %{"wide" => true})
+
+      # Nobody tells it more than that.
+      mine = Projects.get_assignment(ctx.mine.uuid)
+      {:ok, _} = Projects.update_assignment_form(mine, %{"assignees" => [ctx.key]})
+
+      assert render(view) =~ "Others "
+      refute unanswered?(view, "side_panel_wide", %{"wide" => true})
+    end
+
+    test "the task view: the task moved away and back", %{conn: conn} = ctx do
+      {:ok, view, _} =
+        embed(conn, ctx, W.AssignmentViewLive, %{
+          "project_id" => ctx.block.uuid,
+          "id" => ctx.mine.uuid
+        })
+
+      unassign_and_tell(view, ctx)
+      mine = Projects.get_assignment(ctx.mine.uuid)
+      {:ok, _} = Projects.update_assignment_form(mine, %{"assignees" => [ctx.key]})
+
+      assert render(view) =~ "task-view-#{ctx.mine.uuid}"
+      refute unanswered?(view, "toggle_desc", %{})
+    end
+
+    test "both: the flag switched off and on", %{conn: conn} do
+      for lv <- [W.ProjectShowLive, W.AssignmentViewLive] do
+        ctx = tree!(:person)
+        row = task!(ctx.route, "Mine above #{uniq()}", [ctx.key])
+        session = %{"id" => ctx.route.uuid}
+
+        session =
+          if lv == W.ProjectShowLive,
+            do: session,
+            else: %{"project_id" => ctx.route.uuid, "id" => row.uuid}
+
+        {:ok, view, _} = embed(conn, ctx, lv, session)
+        assert render(view) =~ "Mine above"
+
+        route = flag!(ctx.route, false)
+        refute render(view) =~ "Mine above"
+
+        flag!(route)
+        assert render(view) =~ "Mine above"
+        refute :sys.get_state(view.pid).socket.assigns.flash["error"]
+      end
+    end
+
     test "the calendar: a member removed and added back", %{conn: conn} = ctx do
       add_viewer!(ctx)
       {:ok, view, _} = embed(conn, ctx, W.ProjectCalendarLive, %{"id" => ctx.other.uuid})
@@ -614,13 +763,11 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       assert components(view) != %{}
 
       {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
-      tell(view, ctx.other)
       assert secrets(render(view)) == []
       assert components(view) == %{}
       assert_unanswered(view, "toggle_unassigned", %{})
 
       add_viewer!(ctx)
-      tell(view, ctx.other)
 
       assert components(view) != %{}
       refute unanswered?(view, "toggle_unassigned", %{})
@@ -674,7 +821,6 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
         })
 
       {:ok, _} = Members.remove_member(ctx.other, ctx.user.uuid)
-      tell(view, ctx.other)
       assert :sys.get_state(view.pid).socket.assigns.not_found?
       assert render(view) =~ "Task not found."
       assert_unanswered(view, "toggle_desc", %{})
@@ -685,7 +831,6 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
       assert_receive {:projects, :closed, _}
 
       add_viewer!(ctx)
-      tell(view, ctx.other)
 
       refute :sys.get_state(view.pid).socket.assigns.not_found?
       refute unanswered?(view, "toggle_desc", %{})
@@ -738,6 +883,11 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
     cid
   end
 
+  defp assert_unanswered_but_refused(view, event, params) do
+    render_click(view, event, params)
+    assert :sys.get_state(view.pid).socket.assigns[:refused?], "answered #{event}"
+  end
+
   defp tell(view, project) do
     send(view.pid, {:projects, :project_updated, %{uuid: project.uuid}})
     render(view)
@@ -754,6 +904,22 @@ defmodule PhoenixKitProjects.Web.EmbedGatesTest do
 
     html = render_click(view, "set_task_mode", %{"tab" => "existing"})
     assert ctx.library.title in secrets(html)
+  end
+
+  # The viewer's access ends and the page hears of it.
+  defp unassign_and_tell(view, ctx) do
+    {:ok, _} = Projects.update_assignment_form(ctx.mine, %{"assignees" => []})
+
+    for row <- Projects.list_assignments(ctx.block.uuid),
+        row.uuid != ctx.mine.uuid,
+        do: {:ok, _} = Projects.update_assignment_form(row, %{"assignees" => []})
+
+    for m <- Members.list_members(ctx.block.uuid),
+        m.user_uuid == ctx.user.uuid,
+        do: {:ok, _} = Members.remove_member(ctx.block, ctx.user.uuid)
+
+    send(view.pid, {:projects, :project_updated, %{uuid: ctx.block.uuid}})
+    render(view)
   end
 
   defp unanswered?(view, event, params) do

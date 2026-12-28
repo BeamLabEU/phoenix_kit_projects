@@ -246,6 +246,7 @@ defmodule PhoenixKitProjects.History do
   # the comment or time entry that came with it.
   defp order(%{kind: :activity, action: action}) when action in @notice_actions, do: 4
   defp order(%{kind: :activity, auto: true}), do: 3
+  defp order(%{kind: :activity, meta: %{"via" => "system"}}), do: 3
 
   defp order(%{kind: :activity, action: action})
        when action in ["projects.project_completed", "projects.project_reopened"],
@@ -480,14 +481,26 @@ defmodule PhoenixKitProjects.History do
     folded =
       notices
       |> Enum.group_by(
-        &{&1.action, &1.task && &1.task.uuid, &1.actor_uuid, &1.meta["after"],
-         DateTime.to_unix(&1.at)}
+        &{&1.action, &1.task && &1.task.uuid, &1.actor_uuid, DateTime.to_unix(&1.at),
+         &1.meta["met"]}
       )
-      |> Enum.map(fn {_key, [first | _] = group} ->
+      |> Enum.flat_map(fn {_key, group} -> by_cause(group) end)
+      |> Enum.map(fn [first | _] = group ->
         %{first | told: Enum.flat_map(group, & &1.told), target_uuid: nil}
       end)
 
     attach_notices(rest) ++ folded
+  end
+
+  # Two causes in one second are two lines. A notice that keeps its cause to
+  # itself (the reader may not open that project) goes with the first of them.
+  defp by_cause(group) do
+    {unnamed, named} = Enum.split_with(group, &is_nil(&1.meta["after"]))
+
+    case named |> Enum.group_by(& &1.meta["after"]) |> Map.values() do
+      [] -> [unnamed]
+      [first | others] -> [first ++ unnamed | others]
+    end
   end
 
   # A change's extra notices (a team's people told of a reopen, one row

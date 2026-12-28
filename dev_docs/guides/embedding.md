@@ -191,6 +191,16 @@ live_render(@socket, PhoenixKitProjects.Web.PopupHostLive,
   include the resource UUID) so two embeddings of the same LV on one
   page don't collide.
 
+## A sticky bar of the host's own: `--pkp-sticky-top`
+
+On a phone what the project page says (a held Done with its Undo, a refusal)
+sticks `4.5rem` from the top of the window, right under core's header. A host
+with a bar of its own below that header sets the CSS variable
+`--pkp-sticky-top` on an element around the page, or on `:root`, to where its
+bar ends, e.g. `--pkp-sticky-top: calc(4.5rem + 40px)`. The rows a link scrolls
+to keep clear of the bar too. Inside a popup, which
+scrolls by itself, it is `0.5rem` whatever the host says.
+
 ## Behavior notes
 
 - `push_navigate` from within an embedded LV navigates the
@@ -222,6 +232,7 @@ a PubSub broadcast on a host topic:
 | `"mode"` | `"navigate"` | — | `"emit"` switches all nav sites to broadcast; `"popup"` broadcasts only the sites that opt in (forms) and keeps page links |
 | `"pubsub_topic"` | `nil` | `mode in ["emit", "popup"]` | Host-supplied topic |
 | `"frame_ref"` | `nil` | inherited from PopupHost | Race-safe pop identity |
+| `"host_ref"` | `nil` | inherited from PopupHost | Which host the view is in; in every payload, so two tabs of one person do not share their windows |
 | `"close_on"` | `["closed"]` | — | Subset of `["closed", "saved", "deleted"]` |
 
 Event vocabulary (UI-intent verbs, disjoint from
@@ -287,7 +298,7 @@ page as another frame.
 **Client-supplied sessions are sanitized.** The `phx-value-session`
 on an `open_embed` button is client-editable; `sanitize_session_overrides/1`
 drops the host-owned keys (`current_user_uuid`, `mode`, `pubsub_topic`,
-`frame_ref`) at both ends — the emitter's `open_embed` handler and
+`frame_ref`, `host_ref`) at both ends — the emitter's `open_embed` handler and
 `PopupHostLive` before it stamps the frame's session — so a crafted
 payload cannot open a form as another user or re-route its events.
 Never `put_new` an identity key from a wire session.

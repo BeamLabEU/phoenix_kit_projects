@@ -123,7 +123,7 @@ defmodule PhoenixKitProjects.Web.Widgets.CalendarWidget do
     summaries =
       Projects.list_active_projects(viewer: viewer)
       |> Projects.project_tree_summaries()
-      |> Enum.map(&RunningTiers.tag(&1, now))
+      |> RunningTiers.tag_all(now)
 
     {summaries, completed, upcoming} =
       if late_only?(settings),

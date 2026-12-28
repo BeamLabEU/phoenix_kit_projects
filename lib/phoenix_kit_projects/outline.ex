@@ -30,6 +30,8 @@ defmodule PhoenixKitProjects.Outline do
 
   alias PhoenixKit.RepoHelper
   alias PhoenixKitProjects.AssigneeSet
+  alias PhoenixKitProjects.Gate
+  alias PhoenixKitProjects.Handoffs
   alias PhoenixKitProjects.PubSub, as: ProjectsPubSub
   alias PhoenixKitProjects.Schemas.{Assignment, Project, Task}
 
@@ -264,8 +266,16 @@ defmodule PhoenixKitProjects.Outline do
   defp do_settle(%Assignment{} = a, was, actor_uuid) do
     cond do
       a.status == "done" and was != "done" ->
-        down = tick_below(a, actor_uuid)
-        down ++ settle_above(a, actor_uuid)
+        # One look at what the strict order and the conditions allow, for the
+        # tasks under it and then for the ones above.
+        ctx = Gate.context(a.project_uuid)
+
+        case tick_below(a, actor_uuid, ctx) do
+          # What is under it cannot all be closed: nothing under it is, and
+          # nothing above is climbed to from a row whose subtree is open.
+          :refused -> []
+          {down, ctx2} -> down ++ settle_above(a, actor_uuid, ctx2)
+        end
 
       a.status != "done" and was == "done" ->
         reopen_above(a)
@@ -278,7 +288,7 @@ defmodule PhoenixKitProjects.Outline do
   @doc """
   After a task was added, moved or removed: what it now sits under (or no
   longer does) is brought in line — an open task under a done one reopens
-  it. Returns the uuids changed. Like `settle_tree/2` it must run inside
+  it. Returns the uuids changed. Like `settle_tree/3` it must run inside
   `with_project_lock/2`; outside one the status events are sent at once.
   """
   @spec settle_placed(Assignment.t()) :: [binary()]
@@ -298,48 +308,105 @@ defmodule PhoenixKitProjects.Outline do
   Only the parents whose subtasks the write changed tick themselves (one
   reopened by hand stays open through an unrelated move): pass `before:`,
   the `shape/1` read before the write, or `touched:`, the parents it
-  changed. With neither, every parent may tick.
+  changed. With neither, every parent may tick. One the conditions or the
+  order held, freed by this write, stays open too: the row does not tell it
+  from a reopened one, so a person closes it.
   """
   @spec settle_tree(binary(), binary() | nil, keyword()) :: [binary()]
   def settle_tree(project_uuid, actor_uuid \\ nil, opts \\ []) do
+    ctx = Gate.context(project_uuid)
+    tree = tree(project_uuid)
+
+    settle_passes(project_uuid, actor_uuid, parent_auto?(project_uuid), tree, %{
+      status: statuses(tree),
+      changed: [],
+      ctx: ctx,
+      touched: touched_parents(opts, tree.by_parent),
+      closed?: false,
+      held?: false
+    })
+  end
+
+  # A parent the conditions or the order keep open is passed over — and so
+  # is whatever would have climbed from it. Closing another parent can free
+  # it (the walk is by depth, not by what waits on what), so the pass is
+  # repeated while one closed and one was passed over: at most once for each
+  # parent. The state goes through every pass; the shape is read afresh.
+  defp settle_passes(project_uuid, actor_uuid, auto?, tree, state, passes_left \\ nil) do
+    passes_left = passes_left || map_size(tree.by_parent)
+    state = settle_pass(project_uuid, actor_uuid, auto?, tree, state)
+
+    if state.closed? and state.held? and passes_left > 1 do
+      tree = tree(project_uuid)
+      state = %{state | status: statuses(tree), closed?: false, held?: false}
+      settle_passes(project_uuid, actor_uuid, auto?, tree, state, passes_left - 1)
+    else
+      state.changed
+    end
+  end
+
+  # The task rows of a project: with all rows' depths, by uuid, by parent.
+  defp tree(project_uuid) do
     rows = shape(project_uuid)
-    auto? = parent_auto?(project_uuid)
     tasks = Enum.filter(rows, &is_nil(&1.child_project_uuid))
-    by_parent = Enum.group_by(tasks, & &1.parent_uuid)
-    depths = depths(rows)
-    by_uuid = Map.new(tasks, &{&1.uuid, &1})
-    touched = touched_parents(opts, by_parent)
 
-    {_status, changed, _touched} =
-      tasks
-      |> Enum.filter(&Map.has_key?(by_parent, &1.uuid))
-      |> Enum.sort_by(&(-Map.get(depths, &1.uuid, 0)))
-      |> Enum.reduce({Map.new(tasks, &{&1.uuid, &1.status}), [], touched}, fn parent,
-                                                                              {status, changed,
-                                                                               touched} ->
-        kids = Enum.map(Map.fetch!(by_parent, parent.uuid), &Map.fetch!(status, &1.uuid))
-        all_done? = Enum.all?(kids, &(&1 == "done"))
+    %{
+      tasks: tasks,
+      depths: depths(rows),
+      by_uuid: Map.new(tasks, &{&1.uuid, &1}),
+      by_parent: Enum.group_by(tasks, & &1.parent_uuid)
+    }
+  end
 
-        cond do
-          status[parent.uuid] == "done" and not all_done? ->
-            reopen(project_uuid, [parent])
+  defp statuses(tree), do: Map.new(tree.tasks, &{&1.uuid, &1.status})
 
-            {Map.put(status, parent.uuid, "in_progress"), [parent.uuid | changed],
-             touch(touched, by_uuid, parent)}
+  defp settle_pass(project_uuid, actor_uuid, auto?, tree, state) do
+    tree.tasks
+    |> Enum.filter(&Map.has_key?(tree.by_parent, &1.uuid))
+    |> Enum.sort_by(&(-Map.get(tree.depths, &1.uuid, 0)))
+    |> Enum.reduce(state, fn parent, state ->
+      all_done? = all_done_below?(tree, state.status, parent.uuid)
+      current = Map.fetch!(state.status, parent.uuid)
 
-          status[parent.uuid] != "done" and all_done? and auto? and
-              touched?(touched, parent.uuid) ->
-            mark_done(project_uuid, [parent], actor_uuid)
+      cond do
+        current == "done" and not all_done? ->
+          reopen(project_uuid, [parent])
 
-            {Map.put(status, parent.uuid, "done"), [parent.uuid | changed],
-             touch(touched, by_uuid, parent)}
+          %{
+            state
+            | status: Map.put(state.status, parent.uuid, "in_progress"),
+              changed: [parent.uuid | state.changed],
+              ctx: Gate.mark_reopened(state.ctx, [parent.uuid]),
+              touched: touch(state.touched, tree.by_uuid, parent)
+          }
 
-          true ->
-            {status, changed, touched}
-        end
-      end)
+        current != "done" and all_done? and auto? and touched?(state.touched, parent.uuid) ->
+          close_parent(project_uuid, actor_uuid, parent, tree, state)
 
-    changed
+        true ->
+          state
+      end
+    end)
+  end
+
+  defp all_done_below?(tree, status, uuid),
+    do: tree.by_parent |> Map.fetch!(uuid) |> Enum.all?(&(Map.fetch!(status, &1.uuid) == "done"))
+
+  defp close_parent(project_uuid, actor_uuid, parent, tree, state) do
+    case mark_done(project_uuid, [parent], actor_uuid, {state.ctx, [parent.uuid]}) do
+      {[], ctx} ->
+        %{state | ctx: ctx, held?: true}
+
+      {_closed, ctx} ->
+        %{
+          state
+          | status: Map.put(state.status, parent.uuid, "done"),
+            changed: [parent.uuid | state.changed],
+            ctx: ctx,
+            touched: touch(state.touched, tree.by_uuid, parent),
+            closed?: true
+        }
+    end
   end
 
   # Which parents' subtasks this write changed (gained, lost, or a status):
@@ -390,28 +457,54 @@ defmodule PhoenixKitProjects.Outline do
     end
   end
 
-  defp tick_below(%Assignment{} = a, actor_uuid) do
-    open =
-      a.project_uuid
-      |> shape()
-      |> descendants(a.uuid)
-      |> Enum.filter(&(&1.status != "done" and is_nil(&1.child_project_uuid)))
+  @doc """
+  The tasks that closing `a` closes with it: those under it that are
+  accepted, not done and not a sub-project's row — exactly what the tick
+  rules (`settle/3`) close. `a` needs only its `uuid` and `project_uuid`.
+  """
+  @spec would_tick_below(%{
+          required(:uuid) => binary(),
+          required(:project_uuid) => binary(),
+          optional(atom()) => term()
+        }) :: [map()]
+  def would_tick_below(%{uuid: uuid, project_uuid: project_uuid}),
+    do: would_tick_below(shape(project_uuid), uuid)
 
-    mark_done(a.project_uuid, open, actor_uuid)
+  @doc "`would_tick_below/1` among rows already read."
+  @spec would_tick_below([row()], binary()) :: [row()]
+  def would_tick_below(rows, uuid) do
+    rows
+    |> descendants(uuid)
+    |> Enum.filter(&(&1.status != "done" and is_nil(&1.child_project_uuid)))
   end
 
-  defp settle_above(%Assignment{} = a, actor_uuid) do
+  # All or nothing: when anything under the task is kept open by the
+  # conditions or the order, nothing under it is closed — and the task
+  # itself, already closed by the write that brought us here (which judged
+  # the same group under the lock), is not reopened: what changed in the
+  # gap since is the other writer's `settle_tree`'s to put right.
+  defp tick_below(%Assignment{} = a, actor_uuid, ctx) do
+    open = would_tick_below(a)
+    together = [a.uuid | Enum.map(open, & &1.uuid)]
+
+    if map_size(Gate.refusals(ctx, open, "done", closing_together: together)) == 0,
+      do: mark_done(a.project_uuid, open, actor_uuid, {ctx, together}),
+      else: :refused
+  end
+
+  defp settle_above(%Assignment{} = a, actor_uuid, ctx) do
     if parent_auto?(a.project_uuid) do
       rows = shape(a.project_uuid)
-      climb(a.project_uuid, rows, a.uuid, actor_uuid, [])
+      climb(a.project_uuid, rows, a.uuid, actor_uuid, [], ctx)
     else
       []
     end
   end
 
   # One level at a time: a parent whose rows are all done is ticked, and
-  # then stands as a done row for the level above it.
-  defp climb(project_uuid, rows, uuid, actor_uuid, acc) do
+  # then stands as a done row for the level above it. A parent kept open
+  # stops the climb: what is above it is not looked at.
+  defp climb(project_uuid, rows, uuid, actor_uuid, acc, ctx) do
     by_uuid = Map.new(rows, &{&1.uuid, &1})
 
     with %{parent_uuid: parent_uuid} when is_binary(parent_uuid) <- Map.get(by_uuid, uuid),
@@ -420,16 +513,15 @@ defmodule PhoenixKitProjects.Outline do
          true <-
            rows
            |> Enum.filter(&(&1.parent_uuid == parent_uuid))
-           |> Enum.all?(&(&1.status == "done")) do
-      mark_done(project_uuid, [parent], actor_uuid)
-
+           |> Enum.all?(&(&1.status == "done")),
+         {[_ | _], ctx2} <- mark_done(project_uuid, [parent], actor_uuid, {ctx, [parent_uuid]}) do
       rows =
         Enum.map(rows, fn
           %{uuid: ^parent_uuid} = row -> %{row | status: "done"}
           row -> row
         end)
 
-      climb(project_uuid, rows, parent_uuid, actor_uuid, [parent_uuid | acc])
+      climb(project_uuid, rows, parent_uuid, actor_uuid, [parent_uuid | acc], ctx2)
     else
       _ -> acc
     end
@@ -462,33 +554,43 @@ defmodule PhoenixKitProjects.Outline do
         status: "in_progress",
         completed_at: nil,
         completed_by_uuid: nil,
+        skipped: false,
         updated_at: now()
       ]
     )
 
+    PhoenixKitProjects.Checks.untick_reopened(uuids)
     note_status_changes(project_uuid, rows, "in_progress")
     :ok
   end
 
-  defp mark_done(_project_uuid, [], _actor_uuid), do: []
+  # Closes the rows the conditions and the order let go (`gate`: the
+  # context and the rows closed by the same write, which count as done for
+  # the order). Answers the uuids it closed and the context with them done.
+  defp mark_done(_project_uuid, [], _actor_uuid, {ctx, _together}), do: {[], ctx}
 
-  defp mark_done(project_uuid, rows, actor_uuid) do
+  defp mark_done(project_uuid, rows, actor_uuid, {ctx, together}) do
+    held = Gate.refusals(ctx, rows, "done", closing_together: together)
+    rows = Enum.reject(rows, &Map.has_key?(held, &1.uuid))
     uuids = Enum.map(rows, & &1.uuid)
 
-    from(x in Assignment, where: x.uuid in ^uuids and x.status != "done")
-    |> repo().update_all(
-      set: [
-        status: "done",
-        progress_pct: 100,
-        completed_at: now(),
-        completed_by_uuid: actor_uuid,
-        waiting_on: nil,
-        updated_at: now()
-      ]
-    )
+    if uuids != [] do
+      from(x in Assignment, where: x.uuid in ^uuids and x.status != "done")
+      |> repo().update_all(
+        set: [
+          status: "done",
+          progress_pct: 100,
+          completed_at: now(),
+          completed_by_uuid: actor_uuid,
+          waiting_on: nil,
+          updated_at: now()
+        ]
+      )
 
-    note_status_changes(project_uuid, rows, "done")
-    uuids
+      note_status_changes(project_uuid, rows, "done")
+    end
+
+    {uuids, Gate.mark_closed(ctx, uuids)}
   end
 
   defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
@@ -641,7 +743,7 @@ defmodule PhoenixKitProjects.Outline do
   # `mark_done/3`) have no per-row write to hook, so each batch leaves its
   # `{uuid, project_uuid, from, to}` here and the lock announces them once
   # its transaction has committed — nothing for a rolled-back one. Run
-  # outside a lock (`settle_tree/2`'s contract says not to) there is no
+  # outside a lock (`settle_tree/3`'s contract says not to) there is no
   # buffer to leave them in, and no key is created: they are announced at
   # once, so a stray call can never mute a later lock.
   defp note_status_changes(project_uuid, rows, to) do
@@ -665,7 +767,7 @@ defmodule PhoenixKitProjects.Outline do
   defp announce_and_hand_off(changes) do
     changes
     |> Enum.map(&announce_status_change/1)
-    |> PhoenixKitProjects.Handoffs.statuses_changed(:auto)
+    |> Handoffs.statuses_changed(:auto)
   end
 
   # Inside another lock's transaction (`outer` is its buffer) nothing has
@@ -691,13 +793,17 @@ defmodule PhoenixKitProjects.Outline do
   under that parent; `:last`: after its last sibling).
 
   `{:error, :not_found}` for a parent or sibling that is not an accepted
-  row of the same project, `{:error, :cycle}` for a place under itself.
+  row of the same project, `{:error, :cycle}` for a place under itself,
+  `{:error, :dependency_cycle}` where the strict order acts and the task would
+  come to wait on itself through its new parents (`Order.circle_by_move?/3`).
   Broadcasts `:assignment_reordered` — unless `broadcast: false`, for a
   caller running the move inside its own transaction, who broadcasts once
-  that has committed.
+  that has committed. Whose turn has come by leaving a parent that waits
+  goes on (`Handoffs.let_go/2`).
   """
   @spec move(Assignment.t(), binary() | nil, binary() | nil | :last, keyword()) ::
-          {:ok, Assignment.t()} | {:error, :not_found | :cycle | :subproject | term()}
+          {:ok, Assignment.t()}
+          | {:error, :not_found | :cycle | :subproject | :dependency_cycle | term()}
   def move(%Assignment{} = a, parent_uuid, after_uuid \\ :last, opts \\ []) do
     result =
       with_project_lock(a.project_uuid, fn _project ->
@@ -705,24 +811,27 @@ defmodule PhoenixKitProjects.Outline do
         by_uuid = Map.new(rows, &{&1.uuid, &1})
         branch = [a.uuid | rows |> descendants(a.uuid) |> Enum.map(& &1.uuid)]
 
-        case move_error(by_uuid, branch, a.uuid, parent_uuid, after_uuid) do
+        case move_error(by_uuid, branch, a.uuid, parent_uuid, after_uuid) ||
+               circle_error(a.project_uuid, by_uuid[a.uuid], parent_uuid) do
           nil ->
+            held = held_before_move(a.project_uuid, by_uuid[a.uuid], parent_uuid)
             place_branch(a, rows, by_uuid, branch, parent_uuid, after_uuid)
             settle_tree(a.project_uuid, nil, before: rows)
-            repo().get!(Assignment, a.uuid)
+            {repo().get!(Assignment, a.uuid), held}
 
           error ->
             repo().rollback(error)
         end
       end)
 
-    with {:ok, moved} <- result do
+    with {:ok, {moved, held}} <- result do
       if Keyword.get(opts, :broadcast, true) do
         ProjectsPubSub.broadcast_assignment(:assignment_reordered, %{
           project_uuid: moved.project_uuid
         })
       end
 
+      Handoffs.let_go(moved.project_uuid, held)
       {:ok, moved}
     end
   end
@@ -747,6 +856,17 @@ defmodule PhoenixKitProjects.Outline do
       true ->
         nil
     end
+  end
+
+  # A place among the same siblings changes nothing a row waits on.
+  defp held_before_move(_project_uuid, %{parent_uuid: same}, same), do: []
+  defp held_before_move(project_uuid, _row, _parent_uuid), do: Handoffs.held_up(project_uuid)
+
+  defp circle_error(_project_uuid, %{parent_uuid: same}, same), do: nil
+
+  defp circle_error(project_uuid, %{uuid: uuid}, parent_uuid) do
+    if PhoenixKitProjects.Order.circle_by_move?(project_uuid, uuid, parent_uuid),
+      do: :dependency_cycle
   end
 
   defp sibling_of?(by_uuid, branch, uuid, parent_uuid) do
@@ -841,6 +961,8 @@ defmodule PhoenixKitProjects.Outline do
 
   def sync(project_uuid, lines, known, opts) when is_binary(project_uuid) and is_list(lines) do
     known = Map.new(known, &{&1, true})
+    # A line taken out or out from under another may let what waited go on.
+    held = Handoffs.held_up(project_uuid)
     result = with_project_lock(project_uuid, &do_sync(&1, lines, known, opts))
 
     with {:ok, summary} <- result do
@@ -849,6 +971,7 @@ defmodule PhoenixKitProjects.Outline do
       end)
 
       ProjectsPubSub.broadcast_assignment(:assignment_reordered, %{project_uuid: project_uuid})
+      Handoffs.let_go(project_uuid, held)
       {:ok, Map.delete(summary, :renamed_tasks)}
     end
   end
@@ -867,8 +990,8 @@ defmodule PhoenixKitProjects.Outline do
 
     by_uuid = Map.new(rows, &{&1.uuid, &1})
 
-    lines =
-      lines |> normalize_lines(by_uuid) |> maybe_untick(Keyword.get(opts, :allow_done, true))
+    lines = lines |> normalize_lines(by_uuid)
+    lines = maybe_untick(lines, done_allowed?(project, lines, opts))
 
     # 1. New lines become tasks.
     created_count = Enum.count(lines, &is_nil(&1.id))
@@ -914,7 +1037,16 @@ defmodule PhoenixKitProjects.Outline do
     }
   end
 
-  # A new line arrives ticked only when this person may tick.
+  # A new line arrives ticked only when this person may tick — and not into
+  # a project the strict order acts on: a row made there is placed after it
+  # is written, so it cannot be judged against what it waits on, and starts
+  # as `waiting` like any other (`Gate.hold_back?/1`, asked only when a new
+  # line comes ticked).
+  defp done_allowed?(project, lines, opts) do
+    Keyword.get(opts, :allow_done, true) and
+      not (Enum.any?(lines, &(is_nil(&1.id) and &1.done)) and Gate.hold_back?(project.uuid))
+  end
+
   defp maybe_untick(lines, true), do: lines
   defp maybe_untick(lines, _), do: Enum.map(lines, &%{&1 | done: false})
 
@@ -1155,7 +1287,8 @@ defmodule PhoenixKitProjects.Outline do
   Whether taking this task out of the list should hold it instead of
   deleting it: it carries something a stray keystroke must not destroy —
   logged hours or AI usage, a discussion or notes, a description, an owner,
-  dates, an estimate, a dependency, or work already begun by someone.
+  dates, an estimate, a dependency, a condition (with who ticked it), or work
+  already begun by someone.
   `carrying` is `carrying/1` for a set that includes the row.
   """
   @spec protected?(Assignment.t(), %{optional(binary()) => true}) :: boolean()
@@ -1189,8 +1322,10 @@ defmodule PhoenixKitProjects.Outline do
 
   @doc """
   Among `uuids`: the tasks with logged entries, comments, notes,
-  dependencies or files of their own (V27 — deleting the task would take
-  the links to its files with it, leaving the files nowhere).
+  dependencies, files (V27 — deleting the task would take the links to its
+  files with it, leaving the files nowhere) or conditions of their own (V33 —
+  they go with the task, and who ticked them and when; to remove one the
+  system answers is a right of its own, which taking a line out does not ask).
   """
   @spec carrying([binary()]) :: %{optional(binary()) => true}
   def carrying([]), do: %{}
@@ -1220,9 +1355,17 @@ defmodule PhoenixKitProjects.Outline do
       )
       |> repo().all()
 
+    conditions =
+      from(c in PhoenixKitProjects.Schemas.AssignmentCheck,
+        where: c.assignment_uuid in ^uuids,
+        distinct: true,
+        select: c.assignment_uuid
+      )
+      |> repo().all()
+
     asked = Map.new(uuids, &{&1, true})
 
-    for uuid <- logged ++ comments ++ notes ++ deps ++ files,
+    for uuid <- logged ++ comments ++ notes ++ deps ++ files ++ conditions,
         Map.has_key?(asked, uuid),
         into: %{},
         do: {uuid, true}

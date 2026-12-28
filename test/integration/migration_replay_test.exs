@@ -86,6 +86,95 @@ defmodule PhoenixKitProjects.Integration.MigrationReplayTest do
     end
   end
 
+  test "a replay keeps a system's tick and a skipped step", %{schema: s} do
+    %{rows: [[project]]} =
+      Repo.query!(
+        ~s[INSERT INTO "#{s}".phoenix_kit_projects (name) VALUES ('Replay') RETURNING uuid]
+      )
+
+    %{rows: [[task]]} =
+      Repo.query!(
+        ~s[INSERT INTO "#{s}".phoenix_kit_project_tasks (title) VALUES ('Tile') RETURNING uuid]
+      )
+
+    row = insert_assignment(s, project, task, "'accepted'", "'internal'")
+
+    Repo.query!(
+      ~s[UPDATE "#{s}".phoenix_kit_project_assignments SET status = 'done', optional = true, skipped = true WHERE uuid = $1],
+      [row]
+    )
+
+    Repo.query!(
+      """
+      INSERT INTO "#{s}".phoenix_kit_project_assignment_checks
+        (assignment_uuid, phase, title, mode, check_key, params, checked_at, checked_by_system)
+      VALUES ($1, 'start', 'Paid', 'system', 'host.paid', '{"percent": 50}', now(), true)
+      """,
+      [row]
+    )
+
+    assert :ok = replay(s)
+    assert :ok = replay(s)
+
+    assert %{rows: [["system", true]]} =
+             Repo.query!(
+               ~s[SELECT mode, checked_by_system FROM "#{s}".phoenix_kit_project_assignment_checks WHERE assignment_uuid = $1],
+               [row]
+             )
+
+    assert %{rows: [[true, true]]} =
+             Repo.query!(
+               ~s[SELECT optional, skipped FROM "#{s}".phoenix_kit_project_assignments WHERE uuid = $1],
+               [row]
+             )
+  end
+
+  describe "the rules on conditions" do
+    @checked "phoenix_kit_project_assignment_checks_checked_check"
+    @mode "phoenix_kit_project_assignment_checks_mode_check"
+
+    test "a replay adds none again and leaves one a later version widened", %{schema: s} do
+      set_rule(s, @mode, "mode IN ('manual', 'system', 'system_or_manual', 'later')")
+
+      set_rule(
+        s,
+        @checked,
+        "checked_at IS NOT NULL OR phase = 'later' OR (checked_by_uuid IS NULL AND checked_by_key_uuid IS NULL AND NOT checked_by_system)"
+      )
+
+      rules = rules(s)
+      assert map_size(rules) == 9
+
+      assert :ok = replay(s)
+      assert rules(s) == rules
+    end
+  end
+
+  # `%{name => {oid, definition}}`: one dropped and added again has another oid.
+  defp rules(s) do
+    %{rows: rows} =
+      Repo.query!(
+        "SELECT conname, oid, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = $1::text::regclass AND contype = 'c'",
+        [~s("#{s}".phoenix_kit_project_assignment_checks)]
+      )
+
+    Map.new(rows, fn [name, oid, definition] -> {name, {oid, definition}} end)
+  end
+
+  defp set_rule(s, name, definition) do
+    drop_rule(s, name)
+
+    Repo.query!(
+      ~s[ALTER TABLE "#{s}".phoenix_kit_project_assignment_checks ADD CONSTRAINT #{name} CHECK (#{definition})]
+    )
+  end
+
+  defp drop_rule(s, name),
+    do:
+      Repo.query!(
+        ~s[ALTER TABLE "#{s}".phoenix_kit_project_assignment_checks DROP CONSTRAINT #{name}]
+      )
+
   defp insert_assignment(s, project, task, review_status, source) do
     %{rows: [[uuid]]} =
       Repo.query!(

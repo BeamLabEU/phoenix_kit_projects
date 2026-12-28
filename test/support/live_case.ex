@@ -72,6 +72,17 @@ defmodule PhoenixKitProjects.LiveCase do
   end
 
   @doc """
+  What the ids of a row ("task-…", "board-card-…") end with on this page: its
+  uuid, and for a row of a block under the page the page's project too.
+  """
+  def dom(view, %{uuid: uuid, project_uuid: own}) do
+    case :sys.get_state(view.pid).socket.assigns.project.uuid do
+      ^own -> uuid
+      page -> "#{uuid}-in-#{page}"
+    end
+  end
+
+  @doc """
   Returns a real `PhoenixKit.Users.Auth.Scope` struct for testing.
 
   Projects LVs read `socket.assigns[:phoenix_kit_current_user]` (via

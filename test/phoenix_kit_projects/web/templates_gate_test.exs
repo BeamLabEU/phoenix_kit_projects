@@ -37,7 +37,7 @@ defmodule PhoenixKitProjects.Web.TemplatesGateTest do
     conn = put_test_scope(conn, fake_scope(user_uuid: user.uuid, permissions: [], roles: []))
 
     {:ok, page, _} = live(conn, "/en/dashboard/projects?open=#{project.uuid}")
-    [host] = live_children(page)
+    host = find_live_child(page, "member-project-host-#{project.uuid}")
     [show] = live_children(host)
     render_click(show, "open_embed", %{"lv" => @templates_lv})
     render(host)

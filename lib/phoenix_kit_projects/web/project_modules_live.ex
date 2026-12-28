@@ -727,9 +727,12 @@ defmodule PhoenixKitProjects.Web.ProjectModulesLive do
                   <h4 class="mb-1 text-xs font-semibold uppercase opacity-50">
                     {gettext("Who can take part")}
                   </h4>
+                  <%!-- Writes at once: a reconnect must not send the old value again, over a
+                       newer one. --%>
                   <form
                     id={"portal-participation-form-#{@project.uuid}"}
                     phx-change="set_portal_participation"
+                    phx-auto-recover="ignore"
                     class="flex flex-wrap gap-3"
                   >
                     <.select
@@ -766,27 +769,40 @@ defmodule PhoenixKitProjects.Web.ProjectModulesLive do
               <h3 class="text-sm font-semibold opacity-70">{WebHelpers.translate_catalog(ext.name)}</h3>
               <%!-- One column, each toggle right before its label. --%>
               <div class="flex flex-col gap-1">
-                <label
+                <div
                   :for={%{flag: flag, on: on, unmet_requires: unmet} <- flags}
-                  class={["flex items-start gap-3 py-1 cursor-pointer", unmet != [] && "opacity-50"]}
+                  class={["py-1", unmet != [] && "opacity-50"]}
                   title={requires_hint(unmet, @flag_groups)}
                 >
-                  <input
-                    type="checkbox"
-                    class="toggle toggle-primary toggle-sm shrink-0"
-                    checked={on}
-                    disabled={unmet != []}
-                    phx-click="toggle_flag"
-                    phx-value-key={flag.key}
-                    aria-label={gettext("Toggle %{name}", name: WebHelpers.translate_catalog(flag.label))}
-                  />
-                  <span class="text-sm">
-                    {WebHelpers.translate_catalog(flag.label)}
-                    <span :if={unmet != []} class="block text-xs text-warning">
-                      {gettext("Requires: %{list}", list: requires_labels(unmet, @flag_groups))}
+                  <label class="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      class="toggle toggle-primary toggle-sm shrink-0"
+                      checked={on}
+                      disabled={unmet != []}
+                      phx-click="toggle_flag"
+                      phx-value-key={flag.key}
+                      aria-label={gettext("Toggle %{name}", name: WebHelpers.translate_catalog(flag.label))}
+                      aria-describedby={flag.note && "flag-note-#{flag.key}"}
+                    />
+                    <span class="text-sm">
+                      {WebHelpers.translate_catalog(flag.label)}
+                      <span :if={unmet != []} class="block text-xs text-warning">
+                        {gettext("Requires: %{list}", list: requires_labels(unmet, @flag_groups))}
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+                  <%!-- Outside the label: reading it (a tap, a selection) must
+                       not flip a switch that is written at once. --%>
+                  <p
+                    :if={flag.note}
+                    id={"flag-note-#{flag.key}"}
+                    class="ms-10 text-xs opacity-60"
+                    data-flag-note={flag.key}
+                  >
+                    {WebHelpers.translate_catalog(flag.note)}
+                  </p>
+                </div>
               </div>
             </div>
           </div>

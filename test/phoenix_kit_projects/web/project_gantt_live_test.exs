@@ -238,6 +238,9 @@ defmodule PhoenixKitProjects.Web.ProjectGanttLiveTest do
     {:ok, view, _html} =
       live_isolated(conn, ProjectGanttLive, session: view_session(project.uuid, actor))
 
+    # The chart loads after the mount: a row made before that would be in it.
+    render(view)
+
     t3 = fixture_task(%{"estimated_duration" => 1, "estimated_duration_unit" => "days"})
 
     {:ok, a3} =

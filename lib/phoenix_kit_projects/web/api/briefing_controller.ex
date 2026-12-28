@@ -109,7 +109,14 @@ defmodule PhoenixKitProjects.Web.Api.BriefingController do
         |> Enum.filter(&(&1.completed_at && DateTime.compare(&1.completed_at, day_ago) == :gt))
         |> Enum.sort_by(& &1.completed_at, {:desc, DateTime})
         |> Enum.take(20)
-        |> Enum.map(&%{uuid: &1.uuid, title: Assignment.label(&1), completed_at: &1.completed_at})
+        |> Enum.map(
+          &%{
+            uuid: &1.uuid,
+            title: Assignment.label(&1),
+            completed_at: &1.completed_at,
+            skipped: &1.skipped
+          }
+        )
 
       json(conn, %{
         now: DateTime.utc_now() |> DateTime.truncate(:second),

@@ -20,10 +20,11 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
   alias PhoenixKitProjects.Activity
   alias PhoenixKitProjects.Authz
   alias PhoenixKitProjects.CalendarDisplay
+  alias PhoenixKitProjects.CheckCatalog
   alias PhoenixKitProjects.GanttDisplay
   alias PhoenixKitProjects.ListControls
   alias PhoenixKitProjects.Statuses
-  alias PhoenixKitProjects.Web.Components.ConfirmAction
+  alias PhoenixKitProjects.Web.Components.{CheckList, ConfirmAction}
   alias PhoenixKitProjects.Web.Helpers, as: WebHelpers
 
   require Logger
@@ -45,6 +46,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
     WebHelpers.maybe_put_locale(session)
     wrapper_class = Map.get(session, "wrapper_class", @default_wrapper_class)
     available? = Statuses.available?()
+    checks? = CheckCatalog.declared?()
 
     {:ok,
      socket
@@ -55,7 +57,8 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
        page_subtitle: gettext("Defaults for the projects module."),
        page_section: gettext("Settings"),
        page_section_path: Routes.path("/admin/settings"),
-       active_tab: initial_tab(params),
+       active_tab: initial_tab(params, checks?),
+       checks?: checks?,
        wrapper_class: wrapper_class,
        statuses_available: available?,
        status_entities: if(available?, do: Statuses.list_status_source_entities(), else: []),
@@ -68,6 +71,7 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
        gantt_display: GanttDisplay.read(),
        calendar_anim: CalendarDisplay.read(),
        list_controls: ListControls.read(),
+       checks_view: if(initial_tab(params, checks?) == "checks", do: checks_view()),
        # Anchor for the calendar demo grid (real current month, unlike the
        # gantt demo's fixed range — the month grid reads best around today).
        demo_calendar_today: Date.utc_today(),
@@ -107,17 +111,27 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
     end
   end
 
-  @settings_tabs ~w(creation features statuses list_controls timeline calendar)
+  @settings_tabs ~w(creation features checks statuses list_controls timeline calendar)
 
   # The tab a link opens (`?tab=`, as core's Settings overview writes it). Read
   # once at mount: the page is embeddable, so it has no `handle_params/3`, and an
   # embed (params `:not_mounted_at_router`) or an unknown id opens the first.
-  defp initial_tab(%{"tab" => tab}) when tab in @settings_tabs, do: tab
-  defp initial_tab(_params), do: "creation"
+  # `checks?`: whether any application declares a check; with none there is
+  # no Checks tab to open.
+  defp initial_tab(%{"tab" => "checks"}, false), do: "creation"
+  defp initial_tab(%{"tab" => tab}, _checks?) when tab in @settings_tabs, do: tab
+  defp initial_tab(_params, _checks?), do: "creation"
 
   @impl true
+  def handle_event(
+        "switch_settings_tab",
+        %{"tab" => "checks"},
+        %{assigns: %{checks?: false}} = socket
+      ),
+      do: {:noreply, socket}
+
   def handle_event("switch_settings_tab", %{"tab" => tab}, socket) when tab in @settings_tabs do
-    {:noreply, assign(socket, :active_tab, tab)}
+    {:noreply, socket |> assign(:active_tab, tab) |> load_checks_view(tab)}
   end
 
   # An unknown tab id (a crafted event, or a stale client after a tab was
@@ -160,6 +174,23 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
     else
       {:noreply, put_flash(socket, :error, no_permission())}
     end
+  end
+
+  # The Checks tab's catalog work (a DB read, and the providers when the
+  # catalog is degraded) is done when the tab is opened, not for every mount.
+  defp load_checks_view(socket, "checks"), do: assign(socket, checks_view: checks_view())
+  defp load_checks_view(socket, _tab), do: socket
+
+  # What the Checks tab shows, read once per change: the declared checks with
+  # where each stands, and the applications whose list could not be had.
+  defp checks_view do
+    enabled = MapSet.new(CheckCatalog.enabled_keys())
+
+    %{
+      checks: for(c <- CheckCatalog.list(), do: Map.put(c, :enabled?, c.key in enabled)),
+      degraded?: CheckCatalog.degraded?(),
+      failed: Enum.map(CheckCatalog.failed_sources(), &inspect/1)
+    }
   end
 
   defp no_permission, do: gettext("You don't have permission to change the projects settings.")
@@ -248,6 +279,36 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
   end
 
   defp settings_write("toggle_site_flag", _params, socket), do: {:noreply, socket}
+
+  # A check the applications declare, switched on or off for the site. The
+  # box sends the value it is switched TO (as `toggle_site_flag`). A key that
+  # is not a check of this page writes nothing.
+  defp settings_write("toggle_system_check", %{"key" => key, "enabled" => enabled}, socket)
+       when is_binary(key) and enabled in ["true", "false"] do
+    on? = enabled == "true"
+    # Read now, not what the page last showed: the catalog may have changed.
+    view = checks_view()
+
+    if Enum.any?(view.checks, &(&1.key == key)) do
+      case CheckCatalog.set_enabled(key, on?) do
+        {:ok, _} ->
+          Activity.log("projects.system_check_set",
+            actor_uuid: Activity.actor_uuid(socket),
+            resource_type: "projects_settings",
+            metadata: %{"check_key" => key, "enabled" => on?}
+          )
+
+          {:noreply, assign(socket, checks_view: checks_view())}
+
+        {:error, _} ->
+          {:noreply, put_flash(socket, :error, gettext("Could not save the settings."))}
+      end
+    else
+      {:noreply, assign(socket, checks_view: view)}
+    end
+  end
+
+  defp settings_write("toggle_system_check", _params, socket), do: {:noreply, socket}
 
   defp settings_write("toggle_status_translations", _params, socket) do
     new_value = not socket.assigns.use_status_translations
@@ -728,14 +789,15 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
         active_tab={@active_tab}
         on_change="switch_settings_tab"
         variant={:border}
-        tabs={[
+        tabs={Enum.reject([
           %{id: "creation", label: gettext("New Project Page"), icon: "hero-document-plus"},
           %{id: "features", label: gettext("Project Features"), icon: "hero-adjustments-horizontal"},
+          %{id: "checks", label: gettext("Checks"), icon: "hero-shield-check"},
           %{id: "statuses", label: gettext("Workflow Statuses"), icon: "hero-flag"},
           %{id: "list_controls", label: gettext("Task List Controls"), icon: "hero-list-bullet"},
           %{id: "timeline", label: gettext("Timeline Chart"), icon: "hero-chart-bar"},
           %{id: "calendar", label: gettext("Calendar"), icon: "hero-calendar"}
-        ]}
+        ], &(&1.id == "checks" and not @checks?))}
       />
 
       <%!-- New-project page customizer: the creation form defaults to
@@ -783,20 +845,88 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
           {gettext("What every project has unless it sets its own on its Modules & Features page.")}
         </p>
         <div class="flex flex-col gap-1">
+          <div :for={flag <- @site_flags} class="py-1">
+            <label class="flex cursor-pointer items-center gap-3">
+              <input
+                type="checkbox"
+                id={"site-flag-#{flag.key}"}
+                class="toggle toggle-primary toggle-sm shrink-0"
+                checked={Map.get(@site_flag_values, flag.key, false)}
+                phx-click="toggle_site_flag"
+                phx-value-key={flag.key}
+                phx-value-enabled={to_string(not Map.get(@site_flag_values, flag.key, false))}
+                aria-describedby={flag.note && "site-flag-note-#{flag.key}"}
+              />
+              <span class="text-sm">{WebHelpers.translate_catalog(flag.label)}</span>
+            </label>
+            <%!-- Outside the label, as on a project's modules page. --%>
+            <p
+              :if={flag.note}
+              id={"site-flag-note-#{flag.key}"}
+              class="ms-10 text-xs opacity-60"
+              data-flag-note={flag.key}
+            >
+              {WebHelpers.translate_catalog(flag.note)}
+            </p>
+          </div>
+        </div>
+      </.form_section>
+
+      <%!-- The checks the connected applications declare: each is off until
+           the site switches it on, and a task's condition can use only an
+           enabled one. --%>
+      <.form_section
+        :if={@checks_view}
+        title={gettext("Checks")}
+        class={if @active_tab != "checks", do: "hidden"}
+        body_class="gap-3"
+      >
+        <p class="text-xs text-base-content/60">
+          {gettext(
+            "A check lets a condition of a task be ticked by the system. A check is off until you switch it on here."
+          )}
+        </p>
+        <p
+          :if={@checks_view.degraded?}
+          id="system-checks-degraded"
+          role="alert"
+          class="text-sm text-warning"
+        >
+          {gettext("Could not get the list of checks from: %{apps}. Try again in a moment.",
+            apps: Enum.join(@checks_view.failed, ", ")
+          )}
+        </p>
+        <div class="flex flex-col gap-1">
           <label
-            :for={flag <- @site_flags}
-            class="flex cursor-pointer items-center gap-3 py-1"
+            :for={c <- @checks_view.checks}
+            id={"system-check-row-#{CheckList.slug(c.key)}"}
+            class="flex cursor-pointer items-start gap-3 py-2 min-h-11"
           >
             <input
               type="checkbox"
-              id={"site-flag-#{flag.key}"}
-              class="toggle toggle-primary toggle-sm shrink-0"
-              checked={Map.get(@site_flag_values, flag.key, false)}
-              phx-click="toggle_site_flag"
-              phx-value-key={flag.key}
-              phx-value-enabled={to_string(not Map.get(@site_flag_values, flag.key, false))}
+              id={"system-check-#{CheckList.slug(c.key)}"}
+              class="toggle toggle-primary toggle-sm mt-0.5 shrink-0"
+              checked={c.enabled?}
+              phx-click="toggle_system_check"
+              phx-value-key={c.key}
+              phx-value-enabled={to_string(not c.enabled?)}
             />
-            <span class="text-sm">{WebHelpers.translate_catalog(flag.label)}</span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium break-words">{c.name}</span>
+              <span
+                :if={c.description}
+                id={"system-check-description-#{CheckList.slug(c.key)}"}
+                class="block text-xs text-base-content/60 break-words"
+              >
+                {c.description}
+              </span>
+              <span
+                id={"system-check-provider-#{CheckList.slug(c.key)}"}
+                class="block text-xs text-base-content/50 break-words"
+              >
+                {gettext("From: %{app}", app: inspect(c.source))}
+              </span>
+            </span>
           </label>
         </div>
       </.form_section>
@@ -813,9 +943,12 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
 
           <%!-- Default status list: the entity a project's "Shared default"
                draws from. Pick any entity, or generate a starter list. --%>
+          <%!-- Writes at once: a reconnect must not send the old value again, over a
+               newer one. --%>
           <form id="default-status-entity-form"
             :if={@statuses_available}
             phx-change="select_default_status_entity"
+            phx-auto-recover="ignore"
             class="flex flex-col gap-2"
           >
             <.select
@@ -880,7 +1013,9 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
             )}
           </p>
 
-          <form id="list-controls-form" phx-change="set_list_controls" class="grid gap-3 sm:grid-cols-2">
+          <%!-- Writes at once: a reconnect must not send the old value again, over a
+               newer one. --%>
+          <form id="list-controls-form" phx-change="set_list_controls" phx-auto-recover="ignore" class="grid gap-3 sm:grid-cols-2">
             <.select
               name="controls_mode"
               label={gettext("Show the controls")}
@@ -941,9 +1076,12 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
                overflow / fit / opacity) appear for the chosen style. --%>
           <section class="flex flex-col gap-2">
             <.section_header icon="hero-tag" title={gettext("Labels")} />
+            <%!-- Writes at once: a reconnect must not send the old value again, over a
+                 newer one. --%>
             <form
               id="gantt-labels-form"
               phx-change="set_gantt_label"
+              phx-auto-recover="ignore"
               class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
             >
               <.select
@@ -1002,9 +1140,12 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
           <%!-- Bars --%>
           <section class="flex flex-col gap-2">
             <.section_header icon="hero-bars-3-bottom-left" title={gettext("Bars")} />
+            <%!-- Writes at once: a reconnect must not send the old value again, over a
+                 newer one. --%>
             <form
               id="gantt-bars-form"
               phx-change="set_gantt_label"
+              phx-auto-recover="ignore"
               class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
             >
               <.select
@@ -1071,7 +1212,9 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
                 label={gettext("Route around bars")}
                 on={@gantt_display.avoid_collisions}
               />
-              <form id="gantt-deps-form" phx-change="set_gantt_label" class="min-w-48">
+              <%!-- Writes at once: a reconnect must not send the old value again, over a
+                   newer one. --%>
+              <form id="gantt-deps-form" phx-change="set_gantt_label" phx-auto-recover="ignore" class="min-w-48">
                 <.select
                   name="bus_attach_mode"
                   label={gettext("Arrow attachment")}
@@ -1166,7 +1309,9 @@ defmodule PhoenixKitProjects.Web.ProjectsSettingsLive do
             />
           </div>
 
-          <form id="calendar-anim-form" phx-change="set_calendar_anim" class="flex flex-col gap-3">
+          <%!-- Writes at once: a reconnect must not send the old value again, over a
+               newer one. --%>
+          <form id="calendar-anim-form" phx-change="set_calendar_anim" phx-auto-recover="ignore" class="flex flex-col gap-3">
             <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <label class="flex flex-col gap-1">
                 <span class="text-sm font-medium">

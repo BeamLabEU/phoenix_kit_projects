@@ -1026,7 +1026,9 @@ defmodule PhoenixKitProjects.Web.ApiKeysLive do
                     </div>
                   </.table_default_cell>
                   <.table_default_cell>
-                    <form id={"preset-#{row.key.uuid}-#{grant.project_uuid}"} phx-change="set_preset" class="flex items-center gap-2">
+                    <%!-- Writes at once: a reconnect must not send the old value again, over a
+                         newer one. --%>
+                    <form id={"preset-#{row.key.uuid}-#{grant.project_uuid}"} phx-change="set_preset" phx-auto-recover="ignore" class="flex items-center gap-2">
                       <input type="hidden" name="key" value={row.key.uuid} />
                       <input type="hidden" name="project" value={grant.project_uuid} />
                       <div class="min-w-40">
@@ -1048,7 +1050,9 @@ defmodule PhoenixKitProjects.Web.ApiKeysLive do
                     </p>
                   </.table_default_cell>
                   <.table_default_cell :if={is_nil(row.key.user_uuid)}>
-                    <form id={"role-#{row.key.uuid}-#{grant.project_uuid}"} phx-change="set_role" class="min-w-28">
+                    <%!-- Writes at once: a reconnect must not send the old value again, over a
+                         newer one. --%>
+                    <form id={"role-#{row.key.uuid}-#{grant.project_uuid}"} phx-change="set_role" phx-auto-recover="ignore" class="min-w-28">
                       <input type="hidden" name="key" value={row.key.uuid} />
                       <input type="hidden" name="project" value={grant.project_uuid} />
                       <.select name="role" class="select-sm" value={grant.role} options={Enum.map(ApiKey.roles(), &{ProjectApiLive.role_name(&1), &1})} disabled={not can?} />
@@ -1065,7 +1069,9 @@ defmodule PhoenixKitProjects.Web.ApiKeysLive do
                 </.table_default_row>
                 <.table_default_row :if={open?} id={"grid-#{row.key.uuid}-#{grant.project_uuid}"} hover={false}>
                   <.table_default_cell colspan={4} class="bg-base-200/40">
-                    <form id={"grid-form-#{row.key.uuid}-#{grant.project_uuid}"} phx-change="set_grid" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 py-2">
+                    <%!-- Writes at once: a reconnect must not send the old value again, over a
+                         newer one. --%>
+                    <form id={"grid-form-#{row.key.uuid}-#{grant.project_uuid}"} phx-change="set_grid" phx-auto-recover="ignore" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 py-2">
                       <input type="hidden" name="key" value={row.key.uuid} />
                       <input type="hidden" name="project" value={grant.project_uuid} />
                       <% grid = ApiAccess.grid(grant.scopes) %>
@@ -1136,7 +1142,7 @@ defmodule PhoenixKitProjects.Web.ApiKeysLive do
         :if={@api_token}
         id="api-keys-token-modal"
         api_token={@api_token}
-        project_name={(@api_token[:project] && @api_token.project.name) || ""}
+        project_name={(@api_token[:project] && project_name(@api_token.project)) || ""}
       />
       <.confirm_action_modal confirm={assigns[:confirm_action]} />
     </div>
@@ -1323,7 +1329,7 @@ defmodule PhoenixKitProjects.Web.ApiKeysLive do
 
     Map.merge(t, %{
       ref: a && Assignment.ref(a),
-      title: a && Assignment.label(a),
+      title: a && Assignment.label(a, L10n.current_content_lang()),
       href: a && project && Paths.task(project, a),
       project_name: (project && project_name(project)) || gettext("(deleted project)")
     })

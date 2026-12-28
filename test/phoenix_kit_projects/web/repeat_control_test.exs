@@ -55,6 +55,29 @@ defmodule PhoenixKitProjects.Web.RepeatControlTest do
     assert html =~ "Every 3 days"
   end
 
+  # The steps `PkpKeepStack` takes in the form that comes back: the choice
+  # first, the number and the unit once they are drawn. The version must stay
+  # as it was in between, or the script stops and shows its note.
+  test "put back after a dropped connection in two steps, every 3 days is saved", ctx do
+    path = "/en/admin/projects/#{ctx.project.uuid}/assignments/#{ctx.a.uuid}/edit"
+    {:ok, view, html} = live(ctx.conn, path)
+    refute html =~ "assignment[repeat_every]"
+    [version] = Regex.run(~r/data-pkp-version="([^"]+)"/, html, capture: :all_but_first)
+
+    view
+    |> form("#assignment-form")
+    |> render_change(%{"assignment" => %{"repeat" => "custom"}})
+
+    assert has_element?(view, "#assignment-form[data-pkp-version='#{version}']")
+
+    view
+    |> form("#assignment-form")
+    |> render_change(%{"assignment" => %{"repeat_every" => "3", "repeat_unit" => "day"}})
+
+    view |> form("#assignment-form") |> render_submit()
+    assert Projects.get_assignment(ctx.a.uuid).repeat_rule == %{"every" => 3, "unit" => "day"}
+  end
+
   test "the custom unit's word agrees with the number beside it", ctx do
     path = "/en/admin/projects/#{ctx.project.uuid}/assignments/#{ctx.a.uuid}/edit"
     {:ok, view, _html} = live(ctx.conn, path)

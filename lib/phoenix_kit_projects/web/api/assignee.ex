@@ -172,13 +172,7 @@ defmodule PhoenixKitProjects.Web.Api.Assignee do
          )}
 
       not Authz.can_role?(project, key.role, :assign_tasks) ->
-        {:error,
-         Json.error_body(
-           403,
-           "forbidden",
-           "A #{key.role} key may not assign_tasks on this project.",
-           %{action: :assign_tasks, role: key.role}
-         )}
+        {:error, Json.refused_action(project, key, :assign_tasks)}
 
       true ->
         :ok

@@ -224,6 +224,50 @@ defmodule PhoenixKitProjects.Web.FormsNight1125Test do
       assert restored.session["id"] == a.uuid
     end
 
+    # A comment may have been typed in it: the browser asks for the window it
+    # was typed in, over the same task's that the address opened again.
+    test "a kept view replaces the address's view of the same task", %{conn: conn} do
+      project = fixture_project()
+
+      {:ok, %{assignment: a}} =
+        Projects.create_task_with_assignment(
+          project.uuid,
+          %{"title" => "A", "ad_hoc" => true},
+          %{}
+        )
+
+      view = host(conn)
+
+      open = fn ->
+        send(
+          view.pid,
+          {:projects, :opened,
+           %{
+             lv: PhoenixKitProjects.Web.AssignmentViewLive,
+             session: %{"id" => a.uuid, "project_id" => project.uuid}
+           }}
+        )
+
+        render(view)
+        [frame] = stack(view)
+        frame
+      end
+
+      kept = open.()
+      render_click(view, "close_top_modal", %{"frame-ref" => to_string(kept.frame_ref)})
+      reopened = open.()
+
+      # Nothing typed in it: the reopened one stays.
+      render_hook(view, "pkp_restore_stack", %{"frames" => [kept.restore_token]})
+      assert stack(view) == [reopened]
+
+      payload = %{"frames" => [kept.restore_token], "typed" => true}
+      render_hook(view, "pkp_restore_stack", payload)
+      assert [restored] = stack(view)
+      refute restored.frame_ref == reopened.frame_ref
+      assert restored.restore_token == kept.restore_token
+    end
+
     test "every frame has its pinned ✕ and the offline notice", %{conn: conn} do
       html = open_form(host(conn), fixture_project())
 

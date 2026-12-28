@@ -33,7 +33,7 @@ defmodule PhoenixKitProjects.ResourceLinks do
   alias PhoenixKit.RepoHelper
   alias PhoenixKit.Users.Auth
   alias PhoenixKit.Users.Auth.Scope
-  alias PhoenixKitProjects.{Authz, L10n, Projects, Refs}
+  alias PhoenixKitProjects.{AssigneeAccess, Authz, L10n, Projects, Refs}
   alias PhoenixKitProjects.Schemas.{Assignment, Project}
 
   @base "/admin/projects"
@@ -306,16 +306,14 @@ defmodule PhoenixKitProjects.ResourceLinks do
   def visible_resource_uuids(uuids, opts) do
     scope = viewer(Keyword.get(opts, :scope) || Keyword.get(opts, :user_uuid))
 
-    case accessible_project_uuids(scope) do
+    case seated_project_uuids(scope) do
       :none ->
         []
 
       :all ->
         uuids
 
-      allowed ->
-        allowed = MapSet.new(allowed)
-
+      seated ->
         # A uuid here is either a project or a task; a task is visible
         # exactly when its project is.
         task_projects =
@@ -325,18 +323,26 @@ defmodule PhoenixKitProjects.ResourceLinks do
           |> repo().all()
           |> Map.new()
 
-        # `allowed` is already everything the viewer may open — their
+        project_of = &Map.get(task_projects, &1, &1)
+
+        # `seated` is already everything the viewer's seats open — their
         # projects and what is nested under them, never a template nor
         # anything under one (`Projects.viewable_subtrees_uuids/1`, the
         # pages' rule) — so a project or a task's project is visible exactly
         # when it is in it. The old climb to a parent let a record under a
         # template through, which the page refuses (zai, 2026-11-25).
-        Enum.filter(uuids, fn uuid ->
-          case Map.get(task_projects, uuid) do
-            nil -> MapSet.member?(allowed, uuid)
-            project_uuid -> MapSet.member?(allowed, project_uuid)
-          end
-        end)
+        {open, rest} = Enum.split_with(uuids, &(project_of.(&1) in seated))
+
+        # Only what no seat opens is asked of the viewer's own tasks: a
+        # thread asks this once for every comment with a mention in it.
+        case rest do
+          [] ->
+            open
+
+          _ ->
+            by_task = scope |> Authz.subject_user_uuid_of() |> through_tasks()
+            Enum.filter(uuids, &(&1 in open or project_of.(&1) in by_task))
+        end
     end
   rescue
     e ->
@@ -387,9 +393,17 @@ defmodule PhoenixKitProjects.ResourceLinks do
 
   defp viewer(scope), do: scope
 
-  defp accessible_project_uuids(nil), do: :none
-
   defp accessible_project_uuids(scope) do
+    with uuids when is_list(uuids) <- seated_project_uuids(scope) do
+      by_task = scope |> Authz.subject_user_uuid_of() |> through_tasks()
+      if uuids ++ by_task == [], do: :none, else: Enum.uniq(uuids ++ by_task)
+    end
+  end
+
+  # `accessible_project_uuids/1` through a seat alone, maybe none (`[]`).
+  defp seated_project_uuids(nil), do: :none
+
+  defp seated_project_uuids(scope) do
     if Authz.admin_all?(scope) do
       :all
     else
@@ -398,16 +412,22 @@ defmodule PhoenixKitProjects.ResourceLinks do
       # project above it): `list_projects_for/1` listed top-level projects
       # only, so a member of just a sub-project found nothing with `#` and
       # saw their own project's chips locked.
-      with user_uuid when is_binary(user_uuid) <- Authz.subject_user_uuid_of(scope),
-           # The scope answers the "everyone" condition: it carries the role
-           # the viewer switched to (codex, 2026-11-26).
-           [_ | _] = uuids <-
-             Projects.visible_project_uuids(user_uuid, scope) do
-        uuids
-      else
+      case Authz.subject_user_uuid_of(scope) do
+        # The scope answers the "everyone" condition: it carries the role
+        # the viewer switched to (codex, 2026-11-26).
+        user_uuid when is_binary(user_uuid) -> Projects.visible_project_uuids(user_uuid, scope)
         _ -> :none
       end
     end
+  end
+
+  # What `assignee_access` opens to someone on a task: no seat, yet every page
+  # of the tree opens for them, an archived one too.
+  defp through_tasks(user_uuid) do
+    user_uuid
+    |> AssigneeAccess.projects_for(archived: true)
+    |> Enum.map(& &1.uuid)
+    |> Projects.viewable_subtrees_uuids()
   end
 
   defp scope_to(queryable, :all, _field), do: queryable

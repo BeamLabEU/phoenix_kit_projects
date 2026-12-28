@@ -81,7 +81,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowDrawerTest do
     {:ok, view, _} = live(conn, "/en/admin/projects/#{p.uuid}")
 
     {host, form, html} =
-      open_drawer(view, p, "button[phx-value-lv$='AssignmentFormLive']", "Add task")
+      open_drawer(view, p, "button[data-id='add-task-sheet']", "Add task")
 
     # Centred, not a right-hand sheet (the boss, 2026-11-18).
     refute html =~ ~s(class="modal modal-end")
@@ -126,7 +126,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowDrawerTest do
     {:ok, view, _} = live(conn, "/en/admin/projects/#{p.uuid}")
 
     {_host, form, _} =
-      open_drawer(view, p, "button[phx-value-lv$='AssignmentFormLive']", "Add task")
+      open_drawer(view, p, "button[data-id='add-task-sheet']", "Add task")
 
     # The header inside the sheet still says what it is …
     assert render(form) =~ "Add task"
@@ -174,7 +174,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowDrawerTest do
     {:ok, view, _} = live(conn, "/en/admin/projects/#{p.uuid}")
 
     {host, form, _} =
-      open_drawer(view, p, "button[phx-value-lv$='AssignmentFormLive']", "Add task")
+      open_drawer(view, p, "button[data-id='add-task-sheet']", "Add task")
 
     form |> element("#assignment-close") |> render_click()
     assert gone(host)
@@ -211,7 +211,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowDrawerTest do
     {:ok, view, _} = live(conn, "/en/admin/projects/#{p.uuid}")
 
     {host, form, _} =
-      open_drawer(view, p, "button[phx-value-lv$='AssignmentFormLive']", "Add task")
+      open_drawer(view, p, "button[data-id='add-task-sheet']", "Add task")
 
     first = "First #{System.unique_integer([:positive])}"
 
@@ -241,6 +241,8 @@ defmodule PhoenixKitProjects.Web.ProjectShowDrawerTest do
     # Still open, reset, re-keyed and clean: Esc may close it again.
     html = render(form)
     assert html =~ ~s(id="new-task-title-1")
+    # The same form element, for another task: `PkpKeepStack` forgets the first.
+    assert has_element?(form, "#assignment-form[data-pkp-entry='1']")
     refute html =~ "keep me out of the next one"
     refute :sys.get_state(form.pid).socket.assigns.dirty?
     assert eventually(fn -> if render(host) =~ ~s(data-closeable="true"), do: true end)

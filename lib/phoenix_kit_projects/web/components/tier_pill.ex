@@ -3,7 +3,7 @@ defmodule PhoenixKitProjects.Web.Components.TierPill do
   Status pill rendered next to a project title on the Running
   dashboard. Encodes the prioritized-tier classification:
 
-    * `:late` — past `planned_end`, not done (red, exclamation)
+    * `:late` — behind its plan, not done (`RunningTiers`; red, exclamation)
     * `:near_done` — progress ≥ 75% (green, flag)
     * `:on_track` — has tasks, not late, not near-done (info, check)
     * `:empty` — no tasks yet (ghost, inbox)

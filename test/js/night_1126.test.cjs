@@ -142,7 +142,7 @@ function matches(n, sel) {
   if ((m = sel.match(/^\[data-editor-id(?:="([^"]+)")?\]$/))) return m[1] ? n.attrs["data-editor-id"] === m[1] : "data-editor-id" in n.attrs;
   if ((m = sel.match(/^input\[type="hidden"\]\[data-leaf-sync-input="([^"]+)"\]$/))) return n.attrs.type === "hidden" && n.attrs["data-leaf-sync-input"] === m[1];
   if (sel === "[data-editor-visual]") return "data-editor-visual" in n.attrs;
-  if (sel === "form[phx-change]" || sel === ".phx-connected form[phx-change]") return n.attrs.tag === "form";
+  if (/^(\.phx-connected )?form\[phx-change\]/.test(sel)) return n.attrs.tag === "form" && !(sel.includes(":not") && n.attrs["phx-auto-recover"] === "ignore");
   if ((m = sel.match(/^\[name="([^"]+)"\]$/))) return n.attrs.name === m[1];
   if (sel === "[data-pkp-kept-note]") return "data-pkp-kept-note" in n.attrs;
   if (sel === "[data-pkp-apply-kept]") return "data-pkp-apply-kept" in n.attrs;

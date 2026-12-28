@@ -148,13 +148,15 @@ defmodule PhoenixKitProjects.Web.Components.AssignmentStatusBadge do
   `todo` is named exactly as the status, "Can be started" (the boss,
   2026-11-18: "the button should be can be started").
   """
-  @spec action_label(:allow_start | :start | :mark_done | :reopen, boolean()) :: String.t()
+  @spec action_label(:allow_start | :start | :mark_done | :reopen | :skip, boolean()) ::
+          String.t()
   def action_label(action, subproject? \\ false)
   def action_label(:allow_start, _), do: pgettext("task action", "Can be started")
   def action_label(:start, _), do: pgettext("task action", "Start")
   def action_label(:mark_done, true), do: pgettext("sub-project action", "Mark done")
   def action_label(:mark_done, _), do: pgettext("task action", "Mark done")
   def action_label(:reopen, _), do: pgettext("task action", "Reopen")
+  def action_label(:skip, _), do: pgettext("task action", "Not needed")
 
   @doc """
   ON HOLD — work that started and then had something before it reopened. A
@@ -182,16 +184,27 @@ defmodule PhoenixKitProjects.Web.Components.AssignmentStatusBadge do
 
   attr(:status, :string, required: true)
   attr(:subproject, :boolean, default: false, doc: "a sub-project's row (the word's gender)")
+  attr(:skipped, :boolean, default: false, doc: "closed as not needed, not done")
   attr(:size, :string, default: "sm", values: ~w(xs sm md lg))
   attr(:class, :string, default: nil)
 
   def assignment_status_badge(assigns) do
     ~H"""
-    <span class={["badge", size_class(@size), badge_class(@status), @class]}>
-      {label(@status, @subproject)}
+    <span class={[
+      "badge",
+      size_class(@size),
+      if(skipped?(assigns), do: "badge-ghost", else: badge_class(@status)),
+      @class
+    ]}>
+      {if skipped?(assigns),
+        do: pgettext("task status", "Not needed"),
+        else: label(@status, @subproject)}
     </span>
     """
   end
+
+  # The mark says something only while the row is closed.
+  defp skipped?(%{skipped: skipped, status: status}), do: skipped and status == "done"
 
   # Literal per size — an interpolated "badge-#{size}" is invisible to the
   # Tailwind scanner, so the class only exists if some other file happens to

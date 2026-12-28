@@ -1153,7 +1153,7 @@ defmodule PhoenixKitProjects.Web.TasksLive do
             {column_cell(assigns, col, task)}
           <% end %>
           <.table_default_cell class="text-right whitespace-nowrap">
-            <.table_row_menu :if={@can_manage_library} id={"task-menu-#{task.uuid}"}>
+            <.row_menu :if={@can_manage_library} id={"task-menu-#{task.uuid}"}>
               <.smart_menu_link
                 navigate={Paths.edit_task(task.uuid)}
                 emit={{PhoenixKitProjects.Web.TaskFormLive, %{"live_action" => "edit", "id" => task.uuid}}}
@@ -1180,7 +1180,7 @@ defmodule PhoenixKitProjects.Web.TasksLive do
                 label={gettext("Delete")}
                 variant="error"
               />
-            </.table_row_menu>
+            </.row_menu>
           </.table_default_cell>
         </.sortable_row>
       </.sortable_tbody>

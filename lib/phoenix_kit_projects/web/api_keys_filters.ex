@@ -24,7 +24,8 @@ defmodule PhoenixKitProjects.Web.ApiKeysFilters do
   import PhoenixKitWeb.Components.Core.Select, only: [select: 1]
   import PhoenixKitWeb.Components.Core.TableDefault, only: [search_toolbar: 1]
 
-  alias PhoenixKitProjects.Schemas.ApiKey
+  alias PhoenixKitProjects.L10n
+  alias PhoenixKitProjects.Schemas.{ApiKey, Project}
 
   @threshold 5
   @fields ~w(status kind person project q)
@@ -145,7 +146,7 @@ defmodule PhoenixKitProjects.Web.ApiKeysFilters do
 
   defp project_name(projects, uuid) do
     case Map.get(projects, uuid) do
-      %{name: name} -> name
+      %Project{} = project -> Project.localized_name(project, L10n.current_content_lang())
       _ -> "—"
     end
   end

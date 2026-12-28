@@ -1264,7 +1264,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       # Nothing renders between the page wrapper and the URL mirror that
       # opens the tab area: no empty header box.
       [_, before_tabs] =
-        Regex.run(~r/<div class="flex flex-col w-full[^"]*">(.*?)<div\s+id="project-url-/s, html)
+        Regex.run(~r/<div id="project-page-[^>]*>(.*?)<div\s+id="project-url-/s, html)
 
       assert String.trim(before_tabs) == "", "unexpected header markup: #{before_tabs}"
     end
@@ -1393,6 +1393,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "in_progress",
         "ordered_ids" => [a.uuid]
@@ -1409,6 +1410,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "done",
         "ordered_ids" => [a.uuid]
@@ -1455,6 +1457,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "in_progress",
         "ordered_ids" => [a.uuid, o2.uuid]
@@ -1473,6 +1476,51 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       assert untouched == [o1.uuid, o2.uuid, o3.uuid]
     end
 
+    test "the card below says where, else the one above, else the order stays", %{
+      conn: conn,
+      project: project,
+      a: a
+    } do
+      [b, c, d] =
+        for title <- ~w(b c d),
+            do:
+              PhoenixKitProjects.AssigneeFixtures.task!(project, title, [], %{"status" => "todo"})
+
+      {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
+      names = %{a.uuid => "a", b.uuid => "b", c.uuid => "c", d.uuid => "d"}
+      order = fn -> Enum.map(Projects.list_assignments(project.uuid), &names[&1.uuid]) end
+
+      drop = fn row, from, to, cards ->
+        render_hook(view, "board_move", %{
+          "fromStatus" => from,
+          "moved_id" => row.uuid,
+          "status" => to,
+          "ordered_ids" => Enum.map(cards, & &1.uuid)
+        })
+      end
+
+      # Alone in the column.
+      drop.(a, "todo", "in_progress", [a])
+      assert order.() == ~w(a b c d)
+      # The last in it: after the card above, not at the end of the plan.
+      drop.(c, "todo", "in_progress", [a, c])
+      assert order.() == ~w(a c b d)
+      # A card below comes first.
+      drop.(d, "todo", "in_progress", [a, d, c])
+      assert order.() == ~w(a d c b)
+      # The same within a column.
+      drop.(a, "in_progress", "in_progress", [d, c, a])
+      assert order.() == ~w(d c a b)
+      drop.(a, "in_progress", "in_progress", [d, a, c])
+      assert order.() == ~w(d a c b)
+
+      # Nothing moved: nothing is written, and the card goes back to its place.
+      drop.(b, "todo", "todo", [b])
+      assert order.() == ~w(d a c b)
+      uuid = b.uuid
+      assert_push_event(view, "pkp-board:revert", %{uuid: ^uuid, column: "todo"})
+    end
+
     test "a drop with no ordered_ids leaves the plan alone", %{
       conn: conn,
       project: project,
@@ -1482,7 +1530,11 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
 
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
-      render_hook(view, "board_move", %{"moved_id" => a.uuid, "status" => "in_progress"})
+      render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
+        "moved_id" => a.uuid,
+        "status" => "in_progress"
+      })
 
       assert Projects.list_assignments(project.uuid) |> Enum.map(& &1.uuid) == before
       assert Projects.get_assignment(a.uuid).status == "in_progress"
@@ -1519,6 +1571,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
 
       # Same column, new order: a reorder and nothing else.
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => b.uuid,
         "status" => "todo",
         "ordered_ids" => [b.uuid, a.uuid]
@@ -1528,6 +1581,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
 
       # A real move still changes the status; the drop position is ignored.
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => b.uuid,
         "status" => "in_progress",
         "ordered_ids" => [b.uuid, a.uuid]
@@ -1541,6 +1595,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => a.uuid,
         "status" => "archived",
         "ordered_ids" => [a.uuid]
@@ -1563,6 +1618,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLiveTest do
       {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}")
 
       render_hook(view, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => stranger.uuid,
         "status" => "done",
         "ordered_ids" => [stranger.uuid]

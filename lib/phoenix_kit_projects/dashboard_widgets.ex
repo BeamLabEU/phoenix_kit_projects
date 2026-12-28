@@ -24,7 +24,8 @@ defmodule PhoenixKitProjects.DashboardWidgets do
   via `Web.Widgets.Helpers.resolve_project/1`.
   """
 
-  alias PhoenixKitProjects.Projects
+  alias PhoenixKitProjects.{L10n, Projects}
+  alias PhoenixKitProjects.Schemas.Project
 
   alias PhoenixKitProjects.Web.Widgets.{
     CalendarWidget,
@@ -61,7 +62,7 @@ defmodule PhoenixKitProjects.DashboardWidgets do
 
     options =
       Projects.list_projects()
-      |> Enum.map(fn p -> {p.name || p.uuid, p.uuid} end)
+      |> Enum.map(&{Project.localized_name(&1, L10n.current_content_lang()) || &1.uuid, &1.uuid})
       |> Enum.sort_by(fn {name, _} -> name end)
 
     [prompt | options]

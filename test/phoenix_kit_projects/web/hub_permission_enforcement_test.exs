@@ -171,6 +171,7 @@ defmodule PhoenixKitProjects.Web.HubPermissionEnforcementTest do
       render_click(lv, "make_idle", %{"uuid" => ctx.child_task.uuid})
 
       render_click(lv, "board_move", %{
+        "fromStatus" => "todo",
         "moved_id" => ctx.child_task.uuid,
         "status" => "waiting",
         "ordered_ids" => [ctx.child_task.uuid]

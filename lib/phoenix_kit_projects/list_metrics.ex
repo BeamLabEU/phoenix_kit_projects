@@ -10,7 +10,8 @@ defmodule PhoenixKitProjects.ListMetrics do
   (`test/phoenix_kit_projects/batched_list_metrics_test.exs` pins that):
 
     * `:tasks`    — `%{total, done, open, has_work, progress_pct, planned_end,
-      subprojects}` — its own tasks; progress rolls sub-projects in
+      late?, subprojects}` — its own tasks; progress rolls sub-projects in; a
+      route and its sub-projects end when the route's plan says (`Schedule.in_routes/2`)
     * `:due`      — `%{overdue, next_due}` (a task's deadline)
     * `:events`   — the next event's start, where the project has one
     * `:members`  — `%{count, people: [%{uuid, name, role}]}`, oldest first
@@ -33,7 +34,7 @@ defmodule PhoenixKitProjects.ListMetrics do
   alias PhoenixKit.RepoHelper
   alias PhoenixKit.Users.Auth.User
   alias PhoenixKitProjects.AssigneeSet
-  alias PhoenixKitProjects.{Extensions, People, Projects}
+  alias PhoenixKitProjects.{Extensions, People, Projects, Schedule}
   alias PhoenixKitProjects.Schemas.{Assignment, Project, ProjectEvent, ProjectMember, WorkEntry}
 
   @families ~w(tasks due events members assignee ledger activity creators parents ext)a
@@ -81,6 +82,9 @@ defmodule PhoenixKitProjects.ListMetrics do
     :exit, _ -> empty(family)
   end
 
+  defp past?(nil, _now), do: false
+  defp past?(at, now), do: DateTime.compare(at, now) == :lt
+
   defp empty(:ext), do: []
   defp empty(_family), do: %{}
 
@@ -95,10 +99,20 @@ defmodule PhoenixKitProjects.ListMetrics do
   # its slider says, and a sub-project's own progress rolls into its
   # parent's — the figure the project page and the dashboard cards show.
   # One read per depth level of the forest, however many projects.
-  defp read(:tasks, projects, _uuids, _opts) do
+  defp read(:tasks, projects, _uuids, opts) do
+    now = Keyword.get(opts, :now, DateTime.utc_now())
+    in_routes = Schedule.in_routes(projects, now: now)
+
     projects
     |> Projects.project_tree_summaries()
     |> Map.new(fn node ->
+      planned =
+        in_routes[node.project.uuid] ||
+          %{
+            planned_end: node.planned_end,
+            late?: is_nil(node.project.archived_at) and past?(node.planned_end, now)
+          }
+
       {node.project.uuid,
        %{
          total: node.task_total,
@@ -106,7 +120,8 @@ defmodule PhoenixKitProjects.ListMetrics do
          open: node.task_total - node.task_done,
          has_work: node.total > 0,
          progress_pct: node.progress_pct,
-         planned_end: node.planned_end,
+         planned_end: planned.planned_end,
+         late?: planned.late?,
          subprojects: node.subproject_count
        }}
     end)

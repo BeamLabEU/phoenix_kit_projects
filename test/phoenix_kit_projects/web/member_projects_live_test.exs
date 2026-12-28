@@ -7,7 +7,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
   use PhoenixKitProjects.LiveCase, async: false
 
   alias PhoenixKit.Users.Auth
-  alias PhoenixKitProjects.Members
+  alias PhoenixKitProjects.{AssigneeFixtures, Members, Projects}
 
   defp user_fixture do
     {:ok, user} =
@@ -31,7 +31,9 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
 
   test "lists ONLY the user's member projects, with the role badge",
        %{conn: conn, mine: mine, other: other} do
-    {:ok, _view, html} = live(conn, "/en/dashboard/projects")
+    {:ok, view, _html} = live(conn, "/en/dashboard/projects")
+    # The list alone: the bell names projects too.
+    html = view |> element("#my-projects") |> render()
 
     assert html =~ mine.name
     refute html =~ other.name
@@ -40,11 +42,21 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
   end
 
   test "the module switched off closes the page like every other surface",
-       %{conn: conn, mine: mine} do
+       %{conn: conn, user: user, mine: mine} do
+    step = AssigneeFixtures.task!(mine, "Step", [{"person", AssigneeFixtures.person!(user).uuid}])
+
+    {:ok, _} = Projects.start_project(mine)
+
+    # The list and the viewer's own steps: the bell names the project too.
+    {:ok, view, _html} = live(conn, "/en/dashboard/projects")
+    assert has_element?(view, "#my-projects", mine.name)
+    assert has_element?(view, "#my-step-#{step.uuid}")
+
     {:ok, _} = PhoenixKit.Settings.update_boolean_setting("projects_enabled", false)
 
-    {:ok, _view, html} = live(conn, "/en/dashboard/projects")
-    refute html =~ mine.name
+    {:ok, view, _html} = live(conn, "/en/dashboard/projects")
+    refute has_element?(view, "#my-projects")
+    refute has_element?(view, "#my-step-#{step.uuid}")
 
     {:ok, _view, html} = live(conn, "/en/dashboard/projects?open=#{mine.uuid}")
     refute html =~ "member-project-host-"
@@ -59,8 +71,8 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
 
     {:ok, _} = Members.add_member(template, user.uuid, role: "member")
 
-    {:ok, _view, html} = live(conn, "/en/dashboard/projects")
-    refute html =~ template.name
+    {:ok, view, _html} = live(conn, "/en/dashboard/projects")
+    refute view |> element("#my-projects") |> render() =~ template.name
   end
 
   test "?open= renders the embedded project host for a MEMBER project",
@@ -102,7 +114,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
     conn = put_test_scope(conn, fake_scope(user_uuid: lonely.uuid, permissions: []))
 
     {:ok, _view, html} = live(conn, "/en/dashboard/projects")
-    assert html =~ "not a member of any project"
+    assert html =~ "You have no projects yet."
   end
 
   test "no authenticated user degrades to the empty state (production redirects upstream)" do
@@ -111,7 +123,7 @@ defmodule PhoenixKitProjects.Web.MemberProjectsLiveTest do
       |> Plug.Test.init_test_session(%{})
 
     {:ok, _view, html} = live(conn, "/en/dashboard/projects")
-    assert html =~ "not a member of any project"
+    assert html =~ "You have no projects yet."
   end
 
   test "Members.projects_for_user returns {project, role} pairs, newest membership first",

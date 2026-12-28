@@ -757,4 +757,65 @@ defmodule PhoenixKitProjects.Web.ProjectCalendarLiveTest do
     [_, count] = Regex.run(~r/Unassigned\s*<span[^>]*>(\d+)<\/span>/, html)
     String.to_integer(count)
   end
+
+  describe "what others change while the calendar is open" do
+    setup do
+      {project, _a1, _a2} = started_project_with_tasks()
+      {:ok, _} = Extensions.enable(project, "events")
+      {:ok, project: project}
+    end
+
+    defp meeting!(project) do
+      at = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      {:ok, event} =
+        ProjectEvents.create(project, %{
+          title: "Meet the client",
+          starts_at: at,
+          ends_at: DateTime.add(at, 3600),
+          all_day: false
+        })
+
+      event
+    end
+
+    # The project's own events the page holds, by title.
+    defp meetings(view) do
+      for %{id: "event:" <> _, title: title} <-
+            :sys.get_state(view.pid).socket.assigns[:events] || [],
+          do: title
+    end
+
+    test "an event added, called off and taken away",
+         %{conn: conn, actor_uuid: actor, project: project} do
+      {:ok, view, _html} =
+        live_isolated(conn, ProjectCalendarLive, session: view_session(project.uuid, actor))
+
+      assert meetings(view) == []
+      event = meeting!(project)
+      assert meetings(view) == ["Meet the client"]
+
+      {:ok, event} = ProjectEvents.cancel(event)
+      assert meetings(view) == ["✕ Meet the client"]
+
+      :ok = ProjectEvents.delete(event)
+      assert meetings(view) == []
+    end
+
+    test "the group's grant that let the viewer in", %{conn: conn, project: project} do
+      %{user: user, key: {"team", team_uuid}} = PhoenixKitProjects.AssigneeFixtures.worker!(:team)
+      {:ok, grant} = PhoenixKitProjects.Grants.grant(project, "team", team_uuid, "viewer")
+
+      {:ok, view, _html} =
+        live_isolated(conn, ProjectCalendarLive,
+          session: %{"id" => project.uuid, "current_user_uuid" => user.uuid}
+        )
+
+      render(view)
+      PhoenixKitProjects.Grants.revoke(grant.uuid)
+
+      assert %{"error" => "You no longer have access to this project."} =
+               assert_redirect(view, Paths.projects())
+    end
+  end
 end

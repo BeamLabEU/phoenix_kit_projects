@@ -1,6 +1,6 @@
 defmodule PhoenixKitProjects.Web.Components.SmartMenuLink do
   @moduledoc """
-  Embed-mode aware `<li>` entry for use inside `<.table_row_menu>`.
+  Embed-mode aware `<li>` entry for use inside `<.row_menu>`.
 
   Behaves like `<.smart_link>` (renders a real `<a href>` in navigate
   mode, fires the shared `open_embed` event in emit mode), but produces
@@ -12,7 +12,7 @@ defmodule PhoenixKitProjects.Web.Components.SmartMenuLink do
 
   ## Example
 
-      <.table_row_menu id={"row-menu-\#{task.uuid}"}>
+      <.row_menu id={"row-menu-\#{task.uuid}"}>
         <.smart_menu_link
           navigate={Paths.edit_task(task.uuid)}
           emit={{PhoenixKitProjects.Web.TaskFormLive,
@@ -28,7 +28,7 @@ defmodule PhoenixKitProjects.Web.Components.SmartMenuLink do
           label={gettext("Delete")}
           variant="error"
         />
-      </.table_row_menu>
+      </.row_menu>
   """
 
   use Phoenix.Component

@@ -216,6 +216,7 @@ defmodule PhoenixKitProjects.Web.Components.MoveProject do
     <li role="none" aria-disabled="true" title={@reason} class="opacity-50 cursor-not-allowed">
       <span
         role="menuitem"
+        tabindex="-1"
         aria-disabled="true"
         class="flex items-center gap-2 px-3 py-2 rounded-lg text-sm w-full text-left"
       >

@@ -10,7 +10,9 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget do
   import PhoenixKitWeb.Components.Core.Icon
   import PhoenixKitProjects.Web.Widgets.Helpers
 
-  alias PhoenixKitProjects.Paths
+  require Logger
+
+  alias PhoenixKitProjects.{Paths, Schedule}
   alias PhoenixKitProjects.Schemas.Project
 
   @impl true
@@ -40,22 +42,26 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget do
     now = DateTime.utc_now()
     summary = safe_project_summary(project)
 
-    remaining =
-      if summary,
-        do: max(summary.total_hours - summary.total_hours * summary.progress_pct / 100, 0.0),
-        else: 0.0
+    case summary && in_route(project, now) do
+      %{planned_end: planned_end, projected_end: eta, late?: late?} ->
+        assign(socket, summary: %{summary | planned_end: planned_end}, eta: eta, late?: late?)
 
-    late? =
-      summary && summary.planned_end && summary.progress_pct < 100 &&
-        DateTime.compare(now, summary.planned_end) == :gt
+      _ ->
+        late? =
+          summary && summary.planned_end && summary.progress_pct < 100 &&
+            is_nil(project.archived_at) && DateTime.compare(now, summary.planned_end) == :gt
 
-    socket
-    |> assign(:summary, summary)
-    |> assign(
-      :eta,
-      if(project.started_at, do: Project.eta_from(project, now, remaining), else: nil)
-    )
-    |> assign(:late?, late? == true)
+        assign(socket, summary: summary, eta: eta(project, summary, now), late?: late? == true)
+    end
+  end
+
+  # A route and its sub-projects go by the route's plan, as on their pages.
+  defp in_route(project, now) do
+    Schedule.in_routes([project], now: now)[project.uuid]
+  rescue
+    e ->
+      Logger.warning("[ProjectScheduleWidget] in_route failed: #{Exception.message(e)}")
+      nil
   end
 
   @impl true
@@ -104,7 +110,7 @@ defmodule PhoenixKitProjects.Web.Widgets.ProjectScheduleWidget do
         </div>
 
         <div :if={@view == "detailed"} class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-          <.line label={gettext("Estimate")} value={hours(@summary.total_hours)} />
+          <.line label={gettext("Estimate")} value={estimate(@project, @summary)} />
           <.line label={gettext("Planned end")} value={date(@summary.planned_end)} />
           <.line label={gettext("Tasks")} value={"#{@summary.done}/#{@summary.total}"} />
           <.line label={gettext("Sub-projects")} value={@summary.subproject_count} />

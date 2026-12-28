@@ -7,7 +7,7 @@ defmodule PhoenixKitProjects.OutlineTest do
 
   use PhoenixKitProjects.DataCase, async: false
 
-  alias PhoenixKitProjects.{Ledger, Outline, Projects}
+  alias PhoenixKitProjects.{Checks, Ledger, Outline, Projects}
   alias PhoenixKitProjects.Schemas.Assignment
 
   defp project do
@@ -193,6 +193,30 @@ defmodule PhoenixKitProjects.OutlineTest do
       {:ok, %{created: created}} = Outline.sync(p.uuid, [line("Elsewhere", 0, other.uuid)], [])
       assert map_size(created) == 1
       assert Projects.get_assignment(other.uuid).project_uuid != p.uuid
+    end
+  end
+
+  describe "a task with a condition" do
+    test "is held when its line goes, and keeps the tick" do
+      p = project()
+      a = task(p, "Order the stone")
+      keep = task(p, "Keep")
+      {:ok, _} = Checks.replace(a, [%{"phase" => "start", "title" => "Deposit"}])
+      [check] = Checks.list(a.uuid)
+      {:ok, _} = Checks.tick(check.uuid, assignment_uuid: a.uuid)
+
+      {:ok, summary} = Outline.sync(p.uuid, [line("Keep", 0, keep.uuid)], [a.uuid, keep.uuid])
+
+      assert summary.removed == []
+      assert summary.held == [a.uuid]
+      assert [%{title: "Deposit", checked_at: %DateTime{}}] = Checks.list(a.uuid)
+    end
+
+    test "is not an empty draft" do
+      a = task(project(), "Draft")
+      assert Projects.empty_draft?(a)
+      {:ok, _} = Checks.replace(a, [%{"phase" => "start", "title" => "Deposit"}])
+      refute Projects.empty_draft?(a)
     end
   end
 

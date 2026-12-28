@@ -34,12 +34,37 @@ defmodule PhoenixKitProjects.Web.ProjectModulesLiveTest do
     assert Extensions.enabled?(project, "tasks")
   end
 
+  test "a switch that also changes the rows says so under its name", %{
+    conn: conn,
+    project: project
+  } do
+    {:ok, view, _} = live(conn, "/en/admin/projects/#{project.uuid}/modules")
+
+    for key <- ~w(strict_order quick_done),
+        do: assert(has_element?(view, "[data-flag-note='#{key}']", "next step as a button"))
+
+    refute has_element?(view, "[data-flag-note='conditions']")
+  end
+
   test "toggle_flag writes an explicit value", %{conn: conn, project: project} do
     {:ok, view, _html} = live(conn, "/en/admin/projects/#{project.uuid}/modules")
 
     assert Features.on?(project, "assignees")
     view |> element("input[phx-value-key='assignees'][phx-click='toggle_flag']") |> render_click()
     refute Features.on?(project.uuid, "assignees")
+  end
+
+  # Who switches it on opens the whole project to everybody on a task in it.
+  test "a flag says under its label what the label cannot", %{conn: conn, project: project} do
+    {:ok, modules, _html} = live(conn, "/en/admin/projects/#{project.uuid}/modules")
+    {:ok, form, _html} = live(conn, "/en/admin/projects/new")
+
+    for view <- [modules, form] do
+      note = "[data-flag-note=assignee_access]"
+      assert has_element?(view, note, "the hours with their report and AI cost")
+      assert has_element?(view, note, "Access stays after the task is done.")
+      refute has_element?(view, "[data-flag-note=assignees]")
+    end
   end
 
   test "dependency matrix disables dependents and explains", %{conn: conn, project: project} do

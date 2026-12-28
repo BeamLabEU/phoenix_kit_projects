@@ -912,6 +912,15 @@ defmodule PhoenixKitProjects.Web.ProjectFormCreationTest do
       assert Enum.any?(later, &(&1.id == "flag-row-labels"))
     end
 
+    test "a switch that also changes the rows says so under its name", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/en/admin/projects/new")
+
+      for key <- ~w(strict_order quick_done),
+          do: assert(has_element?(view, "#flag-row-#{key} [data-flag-note]", "as a button"))
+
+      refute has_element?(view, "#flag-row-labels [data-flag-note]")
+    end
+
     test "typing a name flashes nothing", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/en/admin/projects/new")
 

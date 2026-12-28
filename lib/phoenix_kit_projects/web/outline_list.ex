@@ -125,6 +125,9 @@ defmodule PhoenixKitProjects.Web.OutlineList do
     style = style(project, fx, assignments)
 
     can = rights(socket)
+    # Only the box: the rights themselves also drive the list's writes, and
+    # a tick of one's own task is judged by the page's `complete` event.
+    can = Map.put(can, :tick_own, tick_own?(socket, can))
 
     socket =
       assign(socket,
@@ -1107,7 +1110,7 @@ defmodule PhoenixKitProjects.Web.OutlineList do
       class="rounded-box border border-base-200 bg-base-100 px-2 py-1"
       data-lines={JSON.encode!(@lines)}
       data-can-edit={if @can.edit, do: "1", else: "0"}
-      data-can-tick={if @can.tick, do: "1", else: "0"}
+      data-can-tick={if @can.tick or Map.get(@can, :tick_own, false), do: "1", else: "0"}
       data-can-nest={if Map.get(@can, :nest, true), do: "1", else: "0"}
       data-delete={if line_option(@project, "delete", true), do: "1", else: "0"}
       data-handles={if line_option(@project, "handles", false), do: "1", else: "0"}
@@ -1197,6 +1200,8 @@ defmodule PhoenixKitProjects.Web.OutlineList do
   a person puts each back or confirms the delete.
   """
   def held_tray(assigns) do
+    assigns = assign(assigns, :lang, L10n.current_content_lang())
+
     ~H"""
     <div :if={@held != []} id={"outline-held-#{@project.uuid}"} class="mt-3 rounded-box border border-dashed border-warning/50 bg-warning/5 p-3">
       <p class="text-xs font-medium text-base-content/70 flex items-center gap-1">
@@ -1209,7 +1214,7 @@ defmodule PhoenixKitProjects.Web.OutlineList do
       <ul class="flex flex-col gap-1">
         <li :for={a <- @held} class="flex items-center gap-2 text-sm">
           <.ref_chip ref={Refs.task_ref(@project.key, a.number)} />
-          <span class="truncate flex-1 text-base-content/60 line-through">{Assignment.label(a)}</span>
+          <span class="truncate flex-1 text-base-content/60 line-through">{Assignment.label(a, @lang)}</span>
           <button type="button" class="btn btn-ghost btn-xs" phx-click="outline_restore" phx-value-uuid={a.uuid} phx-disable-with={gettext("Restoring…")}>
             <.icon name="hero-arrow-uturn-left" class="w-3.5 h-3.5" /> {gettext("Restore")}
           </button>
@@ -1219,7 +1224,7 @@ defmodule PhoenixKitProjects.Web.OutlineList do
             class="btn btn-ghost btn-xs text-error"
             {PhoenixKitProjects.Web.Components.ConfirmAction.ask("outline_purge",
               uuid: a.uuid,
-              title: gettext("Delete “%{title}”?", title: Assignment.label(a)),
+              title: gettext("Delete “%{title}”?", title: Assignment.label(a, @lang)),
               message: gettext("Everything it carries goes with it. This cannot be undone."),
               confirm: gettext("Delete")
             )}
@@ -1284,6 +1289,17 @@ defmodule PhoenixKitProjects.Web.OutlineList do
       tick: fx[:tasks] == true and Authz.can?(scope, project, :update_status),
       nest: fx[:subtasks] != false
     }
+  end
+
+  # Whether someone without the project's tick has tasks of their own to tick
+  # (`assignee_access`). The flag is read only for them.
+  defp tick_own?(_socket, %{tick: true}), do: false
+
+  defp tick_own?(socket, _can) do
+    movable = socket.assigns[:movable] || MapSet.new()
+
+    socket.assigns.fx[:tasks] == true and MapSet.size(movable) > 0 and
+      Authz.assignee_access?(socket.assigns.project)
   end
 
   # The new parent and everything above it unfold, as the drag's drop does:

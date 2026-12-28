@@ -23,6 +23,7 @@ A [PhoenixKit](https://github.com/BeamLabEU/phoenix_kit) plugin for **project + 
 - **Per-project hub** — files, whiteboards, events, discussions, an Hours tab and a public issue portal, each switched per project; feature flags inside each
 - **JSON API** (`/api/projects/v1`) — API keys with per-project access for agents and integrations; the contract is generated as `llms.txt` and `openapi.json` (see `dev_docs/guides/api.md`)
 - **Hours and Time** — the work ledger read back by person, task, project and day, with a printable report; the Time page sets each task's plan against what really happened
+- **Conditions the system answers** — a task's condition can be ticked by the application that hosts the module (`mode`: manual / system / system or manual): it declares checks (`phoenix_kit_project_checks/0`), answers in batches, and says when its data changed (`SystemChecks.data_changed/1`); the host contract is in `AGENTS.md` ("System checks host contract") and the supervisors come from `PhoenixKitProjects.children/0`
 - **Mass-assignment guard** — `completed_by_uuid` / `completed_at` can only be set through the server-trusted `status_changeset/2`
 - Real-time updates via `PhoenixKit.PubSub.Manager`
 - Activity logging for every mutation

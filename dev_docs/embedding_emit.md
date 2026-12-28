@@ -41,6 +41,7 @@ Every embeddable LV reads four new session keys via
 | `"mode"` | `"navigate"` | — | `"navigate"` keeps PR #6 behaviour; `"emit"` enables broadcasts |
 | `"pubsub_topic"` | `nil` | `mode == "emit"` | Host-supplied topic string; mount **raises** if `emit` is set without a topic |
 | `"frame_ref"` | `nil` | inherited from PopupHost | Opaque integer; stamped into every emit so the receiver can dedup against the modal stack |
+| `"host_ref"` | `nil` | inherited from PopupHost | Opaque string; stamped into every emit, so a `PopupHostLive` leaves alone what comes from another one on the topic (the same page in a second tab) |
 | `"max_stack_depth"` | `5` | — | Cap on simultaneous modal frames a single `PopupHostLive` will hold; further `:opened` events are refused with a logged warning |
 
 `session["redirect_to"]` from PR #6 stays supported in navigate mode.
@@ -137,6 +138,12 @@ topic:
 
 # kind() :: :project | :task | :template | :assignment
 ```
+
+Every payload also carries `host_ref: String.t() | nil`: which `PopupHostLive`
+the emitter is in. A host drops what names another one. An application that
+subscribes for `:saved` and the like may ignore it, and one that broadcasts an
+`:opened` of its own leaves it out: that is for every host on the topic, so the
+window opens in each tab the person has open there.
 
 **`close:` flag.** `:saved` and `:deleted` carry a close-intent flag so
 the emitter — not the receiver — decides whether the modal frame
