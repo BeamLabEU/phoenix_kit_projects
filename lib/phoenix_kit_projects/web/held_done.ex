@@ -17,8 +17,13 @@ defmodule PhoenixKitProjects.Web.HeldDone do
   attr(:a, :map, required: true)
   attr(:id, :string, required: true)
 
-  @doc "A Done that is not written yet; Undo sends `undo_done` with the task's uuid."
+  @doc """
+  A Done that is not written yet; Undo sends `undo_done` with the task's uuid.
+  Says how long the Undo stays, so nobody wonders when the Done is written.
+  """
   def held_done(assigns) do
+    assigns = assign(assigns, :seconds, max(div(QuickDone.window_ms() + 999, 1000), 1))
+
     ~H"""
     <span id={@id} class="inline-flex flex-wrap items-center gap-2" role="status">
       <.assignment_status_badge status="done" subproject={Assignment.subproject?(@a)} />
@@ -31,6 +36,9 @@ defmodule PhoenixKitProjects.Web.HeldDone do
       >
         {gettext("Undo")}
       </button>
+      <span id={"#{@id}-window"} class="text-xs text-base-content/60">
+        {ngettext("%{count} second to undo", "%{count} seconds to undo", @seconds)}
+      </span>
     </span>
     """
   end

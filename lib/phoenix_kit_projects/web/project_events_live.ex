@@ -1012,7 +1012,7 @@ defmodule PhoenixKitProjects.Web.ProjectEventsLive do
               phx-click="restore_event"
               phx-value-uuid={@selected.uuid}
             >
-              <.icon name="hero-arrow-uturn-left" class="w-4 h-4" /> {gettext("Back on")}
+              <.icon name="hero-arrow-uturn-left" class="w-4 h-4" /> {gettext("Put back on")}
             </.button>
             <.button
               :if={@can_write}

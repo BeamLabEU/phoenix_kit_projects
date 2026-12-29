@@ -1807,7 +1807,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
       :if={@adds.log_time?}
       phx-click="open_log_time"
       icon="hero-clock"
-      label={gettext("Time on the project")}
+      label={gettext("Log time on the project")}
     />
     """
   end
@@ -6024,7 +6024,7 @@ defmodule PhoenixKitProjects.Web.ProjectShowLive do
   end
 
   defp archived_refusal,
-    do: gettext("This project is archived. Restore it to change its tasks.")
+    do: gettext("This project is archived. Unarchive it to change its tasks.")
 
   # A step the person took here. When it finished a sub-project by itself
   # (its last task done, `subproject_auto`), what that unlocks is offered

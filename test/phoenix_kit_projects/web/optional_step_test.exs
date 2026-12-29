@@ -339,6 +339,8 @@ defmodule PhoenixKitProjects.Web.OptionalStepTest do
           live(ctx.conn, "/en/admin/projects/#{project.uuid}/assignments/#{a.uuid}/edit")
 
         assert has_element?(lv, ~s(input[type="checkbox"][name="assignment[optional]"])) == drawn?
+        # Where it is not offered, the form says where it would be.
+        assert has_element?(lv, "#optional-needs-order") == not drawn?
       end
     end
   end
