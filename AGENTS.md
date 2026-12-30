@@ -1989,7 +1989,7 @@ The panel's next slice from 2026-10-05, built:
 - **"Add to project…"** beside "Add task" on the project page, in place of
   the "Add sub-project" button: Sub-project, every contributed tab that
   declares `add:` (the Events tab's "Event"; see `Extensions.Extension`),
-  and "Time on the project". A tab pick re-mounts that tab under a new
+  and "Log time on the project". A tab pick re-mounts that tab under a new
   `live_render` id with `"intent" => "add"` in its session.
 - **Log time takes a day**: the project page's Log time has a date (the
   viewer's today by default, never later); an earlier day is stamped

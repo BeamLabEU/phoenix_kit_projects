@@ -6009,7 +6009,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
             label={gettext("May not be needed")}
             class="checkbox-primary checkbox-sm"
           />
-          <p :if={@kind == "task" and not @order?} id="optional-needs-order" class="text-xs text-base-content/60">
+          <p :if={@kind == "task" and not @order?} id={"optional-needs-order-#{@dom}"} class="text-xs text-base-content/60">
             {gettext("A task can be marked “May not be needed” where the project keeps a strict order.")}
           </p>
 

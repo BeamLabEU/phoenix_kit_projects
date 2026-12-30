@@ -3152,7 +3152,7 @@ defmodule PhoenixKitProjects.Projects do
     end
   end
 
-  @doc "Restores an archived project by clearing `archived_at`."
+  @doc "Unarchives the project by clearing `archived_at`, reversing `archive_project/1`."
   @spec unarchive_project(Project.t()) :: {:ok, Project.t()} | {:error, Ecto.Changeset.t()}
   def unarchive_project(%Project{} = p) do
     with {:ok, updated} <-

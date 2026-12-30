@@ -12369,8 +12369,8 @@ msgstr "Öffnet dieses Projekt über die Aufgabe"
 #, elixir-autogen, elixir-format
 msgid "%{count} second to undo"
 msgid_plural "%{count} seconds to undo"
-msgstr[0] "Noch %{count} Sekunde zum Rückgängigmachen"
-msgstr[1] "Noch %{count} Sekunden zum Rückgängigmachen"
+msgstr[0] "%{count} Sekunde zum Rückgängigmachen"
+msgstr[1] "%{count} Sekunden zum Rückgängigmachen"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6013
 #, elixir-autogen, elixir-format
