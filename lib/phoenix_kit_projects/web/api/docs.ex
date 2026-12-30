@@ -1404,7 +1404,7 @@ defmodule PhoenixKitProjects.Web.Api.Docs do
     {403, "forbidden",
      "The key's role may not perform this action on this project. Do not retry."},
     {403, "project_archived",
-     "The project is archived: its tasks are read-only for everyone, whatever the key's role. Time, comments and notes are still taken. Do not retry until a person has restored it."},
+     "The project is archived: its tasks are read-only for everyone, whatever the key's role. Time, comments and notes are still taken. Do not retry until a person has unarchived it."},
     {403, "scope_missing",
      "The key's access in this project does not cover this call (the area is none, or read where it needs write). Access is set per project: check `projects` on /me. Do not retry."},
     {403, "feature_disabled",

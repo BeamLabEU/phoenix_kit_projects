@@ -110,10 +110,13 @@ defmodule PhoenixKitProjects.Web.ApiTest do
                path
       end
 
-      assert %{"error" => %{"code" => "project_archived"}} =
+      assert %{"error" => %{"code" => "project_archived", "message" => message}} =
                c
                |> patch_json("#{@base}/tasks/#{a.uuid}", %{"title" => "Reworded"})
                |> json_response(403)
+
+      # The word of the page's menu item, for the person the agent asks.
+      assert message =~ "until a person unarchives it"
 
       assert Projects.get_assignment(a.uuid).status == "todo"
       assert length(Projects.list_assignments(project.uuid)) == 1
@@ -129,6 +132,7 @@ defmodule PhoenixKitProjects.Web.ApiTest do
 
     test "the code is in the contract" do
       assert Docs.llms_txt() =~ "**403 `project_archived`**"
+      assert Docs.llms_txt() =~ "until a person has unarchived it"
       assert inspect(Docs.openapi(), limit: :infinity) =~ ~s("project_archived")
     end
   end

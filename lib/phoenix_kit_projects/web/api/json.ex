@@ -241,7 +241,7 @@ defmodule PhoenixKitProjects.Web.Api.Json do
          error_body(
            403,
            "project_archived",
-           "This project is archived: its tasks are read-only until a person restores it. Time, comments and notes are still taken.",
+           "This project is archived: its tasks are read-only until a person unarchives it. Time, comments and notes are still taken.",
            %{action: action}
          ),
        else:
