@@ -262,6 +262,10 @@ defmodule PhoenixKitProjects.QuickDone do
 
   defp announce(user_uuid, payload), do: PubSub.broadcast_done(user_uuid, payload)
 
+  @doc "How long a Done is held before it is written, in milliseconds."
+  @spec window_ms() :: pos_integer()
+  def window_ms, do: window()
+
   # Configurable for the tests, which do not wait six seconds.
   defp window, do: Application.get_env(:phoenix_kit_projects, :quick_done_window_ms, @window)
 end

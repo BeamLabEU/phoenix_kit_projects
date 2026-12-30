@@ -142,7 +142,7 @@ defmodule PhoenixKitProjects.Web.InsertBlockLiveTest do
       tpl = template!("Into the archive")
       render_click(view, "insert_block_open", %{})
       html = render_click(view, "insert_block", %{"template" => tpl.uuid})
-      assert html =~ "This project is archived. Restore it to change its tasks."
+      assert html =~ "This project is archived. Unarchive it to change its tasks."
       assert children(archived) == []
     end
 

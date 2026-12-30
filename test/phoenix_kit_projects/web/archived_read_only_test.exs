@@ -14,7 +14,7 @@ defmodule PhoenixKitProjects.Web.ArchivedReadOnlyTest do
   @work ~w(create_tasks edit_tasks delete_tasks assign_tasks update_status set_health)a
   @rest ~w(view comment log_time log_time_for_others upload_files manage_members
            manage_modules edit_settings archive_project delete_project)a
-  @refusal "This project is archived. Restore it to change its tasks."
+  @refusal "This project is archived. Unarchive it to change its tasks."
 
   defp archive!(project) do
     {:ok, archived} = Projects.archive_project(Projects.get_project(project.uuid))

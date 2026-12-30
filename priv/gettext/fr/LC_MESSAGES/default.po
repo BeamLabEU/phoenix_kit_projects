@@ -163,8 +163,8 @@ msgid "Actions"
 msgstr "Actions"
 
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:1134
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6243
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6709
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6246
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6712
 #: lib/phoenix_kit_projects/web/components/check_list.ex:571
 #: lib/phoenix_kit_projects/web/project_form_live.ex:2610
 #: lib/phoenix_kit_projects/web/project_members_live.ex:573
@@ -176,7 +176,7 @@ msgstr "Ajouter"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:2995
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5633
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6317
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6320
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3932
 #: lib/phoenix_kit_projects/web/task_form_live.ex:830
 #, elixir-autogen, elixir-format
@@ -203,7 +203,7 @@ msgstr "Archiver"
 msgid "Archived"
 msgstr "Archivé"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6496
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6499
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:873
 #: lib/phoenix_kit_projects/web/components/move_project.ex:418
 #: lib/phoenix_kit_projects/web/portal_live.ex:511
@@ -225,8 +225,8 @@ msgid "Cancel"
 msgstr "Annuler"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5667
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6673
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6693
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6676
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6696
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:898
 #: lib/phoenix_kit_projects/web/components/form_parts.ex:118
 #: lib/phoenix_kit_projects/web/components/popup_host.ex:254
@@ -353,7 +353,7 @@ msgstr "Impossible de mettre à jour la durée."
 msgid "Could not update progress."
 msgstr "Impossible de mettre à jour la progression."
 
-#: lib/phoenix_kit_projects/web/held_done.ex:67
+#: lib/phoenix_kit_projects/web/held_done.ex:75
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1957
 #: lib/phoenix_kit_projects/web/project_show_live.ex:3343
 #: lib/phoenix_kit_projects/web/project_show_live.ex:3357
@@ -362,7 +362,7 @@ msgstr "Impossible de mettre à jour la progression."
 msgid "Could not update task."
 msgstr "Impossible de mettre à jour la tâche."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6099
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6102
 #, elixir-autogen, elixir-format
 msgid "Counts weekends (e.g. deliveries, external processes)"
 msgstr "Compte les week-ends (livraisons, processus externes…)"
@@ -622,8 +622,8 @@ msgstr "Nouveau modèle"
 msgid "No other tasks in the library to depend on."
 msgstr "Aucune autre tâche dans la bibliothèque dont dépendre."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6293
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6324
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6296
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6327
 #, elixir-autogen, elixir-format
 msgid "No other tasks in this project to depend on."
 msgstr "Aucune autre tâche dans ce projet dont dépendre."
@@ -858,8 +858,8 @@ msgid "Running"
 msgstr "En cours"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5676
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6682
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6722
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6685
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6725
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:870
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3705
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2348
@@ -874,10 +874,10 @@ msgid "Save"
 msgstr "Enregistrer"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5671
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6456
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6678
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6705
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6713
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6459
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6681
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6708
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6716
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:869
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:1206
 #: lib/phoenix_kit_projects/web/outline_list.ex:1126
@@ -916,14 +916,14 @@ msgstr "Date planifiée"
 msgid "Scheduled for %{when}"
 msgstr "Planifié pour %{when}"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6292
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6320
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6295
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6323
 #: lib/phoenix_kit_projects/web/task_form_live.ex:833
 #, elixir-autogen, elixir-format
 msgid "Select task"
 msgstr "Sélectionner la tâche"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6283
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6286
 #, elixir-autogen, elixir-format
 msgid "Selections will be applied when you save this task."
 msgstr "Les sélections seront appliquées à l'enregistrement."
@@ -1101,7 +1101,7 @@ msgstr "Les tâches ont changé ; veuillez réessayer."
 msgid "Tasks in progress"
 msgstr "Tâches en cours"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6282
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6285
 #, elixir-autogen, elixir-format
 msgid "Tasks in this project that must finish before this one can start."
 msgstr "Tâches de ce projet qui doivent se terminer avant que celle-ci puisse commencer."
@@ -1230,7 +1230,7 @@ msgstr "Désarchiver"
 msgid "Unarchiving…"
 msgstr "Désarchivage…"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6824
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6827
 #: lib/phoenix_kit_projects/web/components/duration_input.ex:228
 #, elixir-autogen, elixir-format
 msgid "Unit"
@@ -1781,8 +1781,8 @@ msgid "Date created"
 msgstr "Date de création"
 
 #: lib/phoenix_kit_projects/calendar_display.ex:527
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6063
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6068
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6066
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6071
 #: lib/phoenix_kit_projects/web/components/time_input.ex:273
 #: lib/phoenix_kit_projects/web/project_gantt_live.ex:543
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1661
@@ -1827,8 +1827,8 @@ msgstr "Entité de statuts par défaut créée."
 msgid "Defaults for the projects module."
 msgstr "Valeurs par défaut du module projets."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6665
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6670
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6668
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6673
 #: lib/phoenix_kit_projects/web/outline_list.ex:1229
 #: lib/phoenix_kit_projects/web/outline_list.ex:1232
 #: lib/phoenix_kit_projects/web/project_events_live.ex:1026
@@ -1883,7 +1883,7 @@ msgstr "Chaque projet est une ligne continue sur le mois."
 msgid "Each task spans the days it is scheduled to run, in the project's task order — the same schedule as the Timeline tab."
 msgstr "Chaque tâche s'étend sur les jours où elle est planifiée, dans l'ordre des tâches du projet — le même planning que l'onglet « Chronologie »."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6053
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6056
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:998
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:684
 #: lib/phoenix_kit_projects/web/helpers.ex:180
@@ -1985,7 +1985,7 @@ msgid "Label style"
 msgstr "Style d'étiquette"
 
 #: lib/phoenix_kit_projects.ex:685
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6106
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6109
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:1009
 #: lib/phoenix_kit_projects/web/project_form_live.ex:1719
 #: lib/phoenix_kit_projects/web/project_modules_live.ex:814
@@ -2221,7 +2221,7 @@ msgstr "Choisissez un projet à imbriquer."
 msgid "Pick a strategy before applying."
 msgstr "Choisissez une stratégie avant d'appliquer."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6067
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6070
 #: lib/phoenix_kit_projects/web/project_list_columns.ex:101
 #: lib/phoenix_kit_projects/web/widgets/project_schedule_widget.ex:114
 #, elixir-autogen, elixir-format
@@ -2294,8 +2294,8 @@ msgstr "Comment lire le calendrier"
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:1065
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:2977
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5623
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6213
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6307
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6216
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6310
 #: lib/phoenix_kit_projects/web/components/check_list.ex:677
 #: lib/phoenix_kit_projects/web/components/task_files.ex:88
 #: lib/phoenix_kit_projects/web/components/task_files.ex:124
@@ -2353,7 +2353,7 @@ msgstr "Contourner les barres"
 msgid "Row height"
 msgstr "Hauteur de ligne"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6976
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6979
 #: lib/phoenix_kit_projects/web/project_form_live.ex:711
 #: lib/phoenix_kit_projects/web/widgets/project_schedule_widget.ex:71
 #: lib/phoenix_kit_projects/web/widgets/project_schedule_widget.ex:79
@@ -2463,7 +2463,7 @@ msgstr "Statuts de cette liste :"
 msgid "Stripes — diagonal inverse-colour stripes"
 msgstr "Rayures — rayures diagonales de la couleur inverse"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6975
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6978
 #: lib/phoenix_kit_projects/web/project_show_live.ex:1797
 #: lib/phoenix_kit_projects/web/project_show_live.ex:10606
 #: lib/phoenix_kit_projects/web/project_show_live.ex:10682
@@ -2726,7 +2726,7 @@ msgid "A red ring marks a late task — not done, but past its scheduled days."
 msgstr "Un anneau rouge signale une tâche en retard — non terminée, mais au-delà de ses jours planifiés."
 
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:900
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6430
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6433
 #: lib/phoenix_kit_projects/web/components/assignee_filter_panel.ex:119
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1102
 #, elixir-autogen, elixir-format
@@ -2763,7 +2763,7 @@ msgstr "via %{name}"
 msgid "Add person…"
 msgstr "Ajouter une personne…"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6425
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6428
 #: lib/phoenix_kit_projects/web/components/assignee_filter_panel.ex:102
 #: lib/phoenix_kit_projects/web/project_form_live.ex:2569
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1649
@@ -2773,7 +2773,7 @@ msgstr "Ajouter une personne…"
 msgid "Load more"
 msgstr "Charger plus"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6426
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6429
 #: lib/phoenix_kit_projects/web/components/assignee_filter_panel.ex:103
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1650
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2247
@@ -2783,7 +2783,7 @@ msgid "Loading…"
 msgstr "Chargement…"
 
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:919
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6427
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6430
 #: lib/phoenix_kit_projects/web/components/assignee_filter_panel.ex:104
 #: lib/phoenix_kit_projects/web/project_form_live.ex:2570
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1651
@@ -2801,7 +2801,7 @@ msgid "Remove %{name}"
 msgstr "Retirer %{name}"
 
 #: lib/phoenix_kit_projects/web/api_keys_live.ex:918
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6424
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6427
 #: lib/phoenix_kit_projects/web/components/assignee_filter_panel.ex:101
 #: lib/phoenix_kit_projects/web/project_form_live.ex:2568
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1648
@@ -3202,7 +3202,7 @@ msgstr "Tous les tableaux blancs"
 
 #: lib/phoenix_kit_projects/hours/report.ex:89
 #: lib/phoenix_kit_projects/hours/report.ex:163
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6454
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6457
 #: lib/phoenix_kit_projects/web/project_events_live.ex:968
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1342
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1343
@@ -3365,7 +3365,7 @@ msgid "File removed."
 msgstr "Fichier retiré."
 
 #: lib/phoenix_kit_projects.ex:814
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6474
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6477
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:1075
 #: lib/phoenix_kit_projects/web/project_files_live.ex:63
 #: lib/phoenix_kit_projects/web/project_files_live.ex:240
@@ -3400,7 +3400,7 @@ msgstr "Donnez un titre à l'événement (200 caractères max)."
 msgid "Give the whiteboard a name (up to 160 characters)."
 msgstr "Donnez un nom au tableau blanc (160 caractères max)."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6457
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6460
 #: lib/phoenix_kit_projects/web/project_events_live.ex:977
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1420
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2187
@@ -3967,7 +3967,7 @@ msgstr "Toute personne ayant le lien du portail de ce projet pourra y accéder s
 msgid "Assign tasks"
 msgstr "Attribuer des tâches"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6573
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6576
 #, elixir-autogen, elixir-format
 msgid "Attached by the submitter"
 msgstr "Joint par l'auteur du signalement"
@@ -4434,13 +4434,13 @@ msgid "Public issue board"
 msgstr "Tableau public des signalements"
 
 #: lib/phoenix_kit_projects.ex:900
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6554
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6557
 #, elixir-autogen, elixir-format
 msgid "Public portal"
 msgstr "Portail public"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6613
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:6616
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6619
 #, elixir-autogen, elixir-format
 msgid "Publish to the public board"
 msgstr "Publier sur le tableau public"
@@ -4549,7 +4549,7 @@ msgstr "Envoi…"
 msgid "Sent anonymously from the public board. Images are re-encoded on arrival."
 msgstr "Envoyé anonymement depuis le tableau public. Les images sont réencodées à la réception."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6575
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6578
 #, elixir-autogen, elixir-format
 msgid "Sent by an anonymous visitor and re-encoded on arrival. Look at them before publishing — publishing puts them on the open internet."
 msgstr "Envoyées par un visiteur anonyme et réencodées à la réception. Regardez-les avant de publier — la publication les met sur l'Internet ouvert."
@@ -4584,12 +4584,12 @@ msgstr "Les paramètres, l'adhésion, l'archivage et la suppression restent touj
 msgid "Show all %{count} tasks"
 msgstr "Afficher les %{count} tâches"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6551
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6554
 #, elixir-autogen, elixir-format
 msgid "Show on the public portal"
 msgstr "Afficher sur le portail public"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6556
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6559
 #, elixir-autogen, elixir-format
 msgid "Show this issue (title and status only) on the project's public page."
 msgstr "Afficher ce signalement (titre et statut seulement) sur la page publique du projet."
@@ -4671,7 +4671,7 @@ msgstr "Signalements à examiner"
 msgid "Submit issues"
 msgstr "Envoyer des signalements"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6589
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6592
 #: lib/phoenix_kit_projects/web/project_show_live.ex:9560
 #, elixir-autogen, elixir-format
 msgid "Submitted attachment"
@@ -4743,7 +4743,7 @@ msgstr "Le profil de facturation lié n'existe plus."
 msgid "The portal is back to a private link."
 msgstr "Le portail est de retour sur un lien privé."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6618
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6621
 #, elixir-autogen, elixir-format
 msgid "This board is on the open internet and can be indexed by search engines. The issue's description is shown too."
 msgstr "Ce tableau est sur l'Internet ouvert et peut être indexé par les moteurs de recherche. La description du signalement est aussi affichée."
@@ -5016,7 +5016,7 @@ msgstr "dans %{count} jours"
 msgid "not started"
 msgstr "non démarré"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6977
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6980
 #: lib/phoenix_kit_projects/web/project_form_live.ex:712
 #: lib/phoenix_kit_projects/web/projects_settings_live.ex:58
 #, elixir-autogen, elixir-format
@@ -5033,7 +5033,7 @@ msgstr "Paramètres"
 msgid "Discard your changes?"
 msgstr "Abandonner vos modifications ?"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6020
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6023
 #, elixir-autogen, elixir-format
 msgid "Add to the task library"
 msgstr "Ajouter à la bibliothèque de tâches"
@@ -5509,11 +5509,6 @@ msgstr "Avertissement"
 msgid "entries"
 msgstr "entrées"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:2930
-#, elixir-autogen, elixir-format
-msgid "That project is archived — restore it before nesting it."
-msgstr "Ce projet est archivé — restaurez-le avant de l'imbriquer."
-
 #: lib/phoenix_kit_projects/resource_links.ex:266
 #, elixir-autogen, elixir-format
 msgid "Task in %{project}"
@@ -5987,7 +5982,7 @@ msgstr "Agent IA"
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:450
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:462
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:489
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6389
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6392
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1717
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2435
 #: lib/phoenix_kit_projects/web/project_list_columns.ex:113
@@ -5999,7 +5994,7 @@ msgstr "Coût IA"
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:451
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:464
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:490
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6377
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6380
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1714
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2427
 #, elixir-autogen, elixir-format
@@ -6010,7 +6005,7 @@ msgstr "Temps IA"
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:449
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:463
 #: lib/phoenix_kit_projects/web/api_keys_usage.ex:488
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6383
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6386
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1716
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2431
 #: lib/phoenix_kit_projects/web/project_list_columns.ex:112
@@ -6234,7 +6229,7 @@ msgstr "Heures — %{project}"
 msgid "Hours — all projects"
 msgstr "Heures — tous les projets"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6439
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6442
 #: lib/phoenix_kit_projects/web/project_events_live.ex:953
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2223
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2327
@@ -6572,8 +6567,8 @@ msgstr "Jeu"
 
 #: lib/phoenix_kit_projects/api_access.ex:73
 #: lib/phoenix_kit_projects/hours/report.ex:157
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6064
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6069
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6067
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6072
 #: lib/phoenix_kit_projects/web/components/time_input.ex:367
 #: lib/phoenix_kit_projects/web/gettext_manifest.ex:68
 #: lib/phoenix_kit_projects/web/project_history_live.ex:140
@@ -6827,7 +6822,7 @@ msgstr "IA %{amount}"
 msgid "AI agents"
 msgstr "Agents IA"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6402
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6405
 #, elixir-autogen, elixir-format
 msgid "AI figures are self-reported. Its full notes open from the chip icon on the task's row."
 msgstr "Les chiffres de l'IA sont déclarés par l'agent. Ses notes complètes s'ouvrent depuis l'icône de puce sur la ligne de la tâche."
@@ -6845,7 +6840,7 @@ msgstr "Notes de l'IA"
 msgid "AI only"
 msgstr "IA uniquement"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6720
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6723
 #, elixir-autogen, elixir-format
 msgid "Add and close"
 msgstr "Ajouter et fermer"
@@ -6865,7 +6860,7 @@ msgstr "Toujours des cartes de tâches"
 msgid "Automatic — a text list until a feature needs more room"
 msgstr "Automatique — une liste de texte jusqu'à ce qu'une fonctionnalité demande plus de place"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6418
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6421
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2239
 #, elixir-autogen, elixir-format
 msgid "Back to me"
@@ -6887,7 +6882,7 @@ msgstr "Enregistrement impossible. Réessayez."
 msgid "Discussion and agent notes"
 msgstr "Discussion et notes d'agent"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6706
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6709
 #, elixir-autogen, elixir-format
 msgid "Enter"
 msgstr "Entrée"
@@ -6902,12 +6897,12 @@ msgstr "Entrée ajoute une tâche · Tab en fait une sous-tâche · les modifica
 msgid "Enter adds a task · changes are saved as you type"
 msgstr "Entrée ajoute une tâche · les modifications sont enregistrées pendant la saisie"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6728
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6731
 #, elixir-autogen, elixir-format
 msgid "Enter adds it and starts the next"
 msgstr "Entrée l'ajoute et démarre la suivante"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6730
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6733
 #, elixir-autogen, elixir-format
 msgid "Enter adds it and starts the next · Esc closes"
 msgstr "Entrée l'ajoute et démarre la suivante · Échap ferme"
@@ -6943,7 +6938,7 @@ msgstr "Heures et utilisation de l'IA"
 msgid "How it looks"
 msgstr "Apparence"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6371
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6374
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:1705
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2415
 #, elixir-autogen, elixir-format
@@ -6955,12 +6950,12 @@ msgstr "Temps humain"
 msgid "Include"
 msgstr "Inclure"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6398
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6401
 #, elixir-autogen, elixir-format
 msgid "Latest from the AI"
 msgstr "Dernières nouvelles de l'IA"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6406
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6409
 #, elixir-autogen, elixir-format
 msgid "Log for"
 msgstr "Enregistrer pour"
@@ -6970,13 +6965,13 @@ msgstr "Enregistrer pour"
 msgid "Log time for other people"
 msgstr "Enregistrer du temps pour d'autres personnes"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6422
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6425
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2243
 #, elixir-autogen, elixir-format
 msgid "Me — or search a person"
 msgstr "Moi — ou rechercher une personne"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6647
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6650
 #, elixir-autogen, elixir-format
 msgid "Not saved"
 msgstr "Non enregistré"
@@ -7034,7 +7029,7 @@ msgid "Show subtasks"
 msgstr "Afficher les sous-tâches"
 
 #: lib/phoenix_kit_projects.ex:650
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6155
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6158
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:1093
 #, elixir-autogen, elixir-format
 msgid "Subtasks"
@@ -7114,7 +7109,7 @@ msgstr "Tout cocher"
 msgid "Tick the subtasks too?"
 msgstr "Cocher aussi les sous-tâches ?"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6368
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6371
 #, elixir-autogen, elixir-format
 msgid "Time and AI usage"
 msgstr "Temps et utilisation de l'IA"
@@ -8687,7 +8682,7 @@ msgstr "Afficher tout ce qui vient avant et après"
 msgid "Trace the chain of “%{task}”"
 msgstr "Afficher la chaîne de « %{task} »"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6330
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6333
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:1085
 #: lib/phoenix_kit_projects/web/project_show_live.ex:10283
 #, elixir-autogen, elixir-format
@@ -8695,7 +8690,7 @@ msgid "Unlocks"
 msgstr "Débloque"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5598
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6280
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6283
 #: lib/phoenix_kit_projects/web/assignment_view_live.ex:1084
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3907
 #: lib/phoenix_kit_projects/web/project_show_live.ex:10282
@@ -8712,7 +8707,7 @@ msgstr "IA %{time}"
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5450
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5724
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:5725
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6673
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6676
 #, elixir-autogen, elixir-format
 msgid "Back to task"
 msgstr "Retour à la tâche"
@@ -8756,7 +8751,7 @@ msgid "View the task"
 msgstr "Voir la tâche"
 
 #: lib/phoenix_kit_projects/web/assignment_form_live.ex:2988
-#: lib/phoenix_kit_projects/web/held_done.ex:32
+#: lib/phoenix_kit_projects/web/held_done.ex:37
 #: lib/phoenix_kit_projects/web/project_show_live.ex:11523
 #, elixir-autogen, elixir-format
 msgid "Undo"
@@ -8856,7 +8851,7 @@ msgstr "Terminée à %{time}"
 msgid "Editing"
 msgstr "Modification"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6523
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6526
 #: lib/phoenix_kit_projects/web/helpers.ex:184
 #, elixir-autogen, elixir-format
 msgid "Finished at"
@@ -8913,7 +8908,7 @@ msgstr "Rien cette semaine"
 msgid "Nothing to show for this range."
 msgstr "Rien à afficher pour cette période."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6338
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6341
 #, elixir-autogen, elixir-format
 msgid "Nothing waits for this task."
 msgstr "Rien n'attend cette tâche."
@@ -8952,7 +8947,7 @@ msgstr "Échéance dépassée"
 msgid "Planned"
 msgstr "Planifié"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6062
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6065
 #, elixir-autogen, elixir-format
 msgid "Planned start"
 msgstr "Début planifié"
@@ -8968,7 +8963,7 @@ msgstr "Cherchez une personne, une équipe ou un service"
 msgid "Set deadline"
 msgstr "Définir l'échéance"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6527
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6530
 #, elixir-autogen, elixir-format
 msgid "Set when the task is started and done; correct them here if they were pressed late."
 msgstr "Définis au démarrage et à la fin de la tâche ; corrigez-les ici si le bouton a été pressé en retard."
@@ -8978,14 +8973,14 @@ msgstr "Définis au démarrage et à la fin de la tâche ; corrigez-les ici si l
 msgid "Something here needs fixing"
 msgstr "Quelque chose est à corriger ici"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6517
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6520
 #: lib/phoenix_kit_projects/web/helpers.ex:183
 #: lib/phoenix_kit_projects/web/project_hours_live.ex:2215
 #, elixir-autogen, elixir-format
 msgid "Started at"
 msgstr "Commencée le"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6331
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6334
 #, elixir-autogen, elixir-format
 msgid "Tasks that wait for this one to finish."
 msgstr "Tâches qui attendent la fin de celle-ci."
@@ -9005,7 +9000,7 @@ msgstr "Équipes et services"
 msgid "That deadline could not be saved."
 msgstr "Impossible d'enregistrer cette échéance."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6072
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6075
 #, elixir-autogen, elixir-format
 msgid "The plan: when the work is meant to happen. A time belongs to its day. Only the deadline makes a task overdue."
 msgstr "Le plan : quand le travail doit avoir lieu. Une heure appartient à son jour. Seule l'échéance met une tâche en retard."
@@ -9032,7 +9027,7 @@ msgstr "Demain %{time}"
 msgid "Waiting for your answer"
 msgstr "En attente de votre réponse"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6511
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6514
 #, elixir-autogen, elixir-format
 msgid "When it really happened"
 msgstr "Quand cela s'est réellement passé"
@@ -9109,7 +9104,7 @@ msgstr "travaillé par %{names}"
 msgid "can be moved, not removed"
 msgstr "peut être déplacé, pas supprimé"
 
-#: lib/phoenix_kit_projects/web/held_done.ex:102
+#: lib/phoenix_kit_projects/web/held_done.ex:110
 #, elixir-autogen, elixir-format
 msgid "This task changed meanwhile. Have a look and try again."
 msgstr "Cette tâche a changé entre-temps. Veuillez vérifier et réessayer."
@@ -9302,12 +9297,12 @@ msgstr "Supprimer le tableau blanc « %{name} » ?"
 msgid "Delete “%{title}”?"
 msgstr "Supprimer « %{title} » ?"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6797
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6800
 #, elixir-autogen, elixir-format
 msgid "Does not repeat"
 msgstr "Ne se répète pas"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6484
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6487
 #: lib/phoenix_kit_projects/web/project_form_live.ex:3375
 #, elixir-autogen, elixir-format
 msgid "Drop files here or choose them"
@@ -9335,7 +9330,7 @@ msgstr "Tout ce qu'elle contient est supprimé avec elle. Cette action est irré
 msgid "Everything using it stops working, in every project."
 msgstr "Tout ce qui l'utilise cesse de fonctionner, dans tous les projets."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6801
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6804
 #, elixir-autogen, elixir-format
 msgid "Every…"
 msgstr "Tous les…"
@@ -9373,7 +9368,7 @@ msgstr "A une fin"
 msgid "How it ends"
 msgstr "Comment il se termine"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6818
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6821
 #, elixir-autogen, elixir-format
 msgid "How often"
 msgstr "Fréquence"
@@ -9543,7 +9538,7 @@ msgstr "Retirer ce fichier de la tâche ?"
 msgid "Remove “%{name}” from the project?"
 msgstr "Retirer « %{name} » du projet ?"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6791
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6794
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:687
 #: lib/phoenix_kit_projects/web/helpers.ex:189
 #, elixir-autogen, elixir-format
@@ -9685,7 +9680,7 @@ msgstr "Ce dont dispose chaque projet tant qu'il ne définit pas ses propres ré
 msgid "What is wrong or missing? Whoever works on it is told, with your words."
 msgstr "Qu'est-ce qui ne va pas ou manque ? La personne qui s'en occupe en est informée, avec vos mots."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6445
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6448
 #, elixir-autogen, elixir-format
 msgid "What was done"
 msgstr "Ce qui a été fait"
@@ -9762,7 +9757,7 @@ msgstr[0] "Tous les %{count} mois"
 msgstr[1] "Tous les %{count} mois"
 
 #: lib/phoenix_kit_projects/repeats.ex:176
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6799
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6802
 #, elixir-autogen, elixir-format
 msgctxt "repeat"
 msgid "Every %{count} week"
@@ -9777,14 +9772,14 @@ msgid "Every day"
 msgstr "Tous les jours"
 
 #: lib/phoenix_kit_projects/repeats.ex:170
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6800
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6803
 #, elixir-autogen, elixir-format
 msgctxt "repeat"
 msgid "Every month"
 msgstr "Tous les mois"
 
 #: lib/phoenix_kit_projects/repeats.ex:167
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6798
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6801
 #, elixir-autogen, elixir-format
 msgctxt "repeat"
 msgid "Every week"
@@ -10131,7 +10126,7 @@ msgstr "a retiré un fichier"
 msgid "removed a file from"
 msgstr "a retiré un fichier de"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6832
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6835
 #, elixir-autogen, elixir-format
 msgctxt "repeat unit"
 msgid "day"
@@ -10139,7 +10134,7 @@ msgid_plural "days"
 msgstr[0] "jour"
 msgstr[1] "jours"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6834
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6837
 #, elixir-autogen, elixir-format
 msgctxt "repeat unit"
 msgid "month"
@@ -10147,7 +10142,7 @@ msgid_plural "months"
 msgstr[0] "mois"
 msgstr[1] "mois"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6833
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6836
 #, elixir-autogen, elixir-format
 msgctxt "repeat unit"
 msgid "week"
@@ -10395,21 +10390,21 @@ msgid_plural "%{count} tasks added to project."
 msgstr[0] "1 tâche ajoutée au projet."
 msgstr[1] "%{count} tâches ajoutées au projet."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7055
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7058
 #, elixir-autogen, elixir-format
 msgid "1 task ticked"
 msgid_plural "%{count} tasks ticked"
 msgstr[0] "1 tâche cochée"
 msgstr[1] "%{count} tâches cochées"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6718
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6721
 #, elixir-autogen, elixir-format
 msgid "Add %{count} task"
 msgid_plural "Add %{count} tasks"
 msgstr[0] "Ajouter %{count} tâche"
 msgstr[1] "Ajouter %{count} tâches"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7127
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7130
 #, elixir-autogen, elixir-format
 msgid "Added in this order"
 msgstr "Ajoutées dans cet ordre"
@@ -10421,22 +10416,22 @@ msgid_plural "Could not add every task: %{count} were added."
 msgstr[0] "Toutes les tâches n'ont pas pu être ajoutées : %{count} a été ajoutée."
 msgstr[1] "Toutes les tâches n'ont pas pu être ajoutées : %{count} ont été ajoutées."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7060
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7063
 #, elixir-autogen, elixir-format
 msgid "No library task matches “%{q}”."
 msgstr "Aucune tâche de la bibliothèque ne correspond à « %{q} »."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7067
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7070
 #, elixir-autogen, elixir-format
 msgid "Often used"
 msgstr "Souvent utilisées"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7064
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7067
 #, elixir-autogen, elixir-format
 msgid "Recent"
 msgstr "Récentes"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7047
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:7050
 #, elixir-autogen, elixir-format
 msgid "Search the library"
 msgstr "Rechercher dans la bibliothèque"
@@ -10637,7 +10632,7 @@ msgstr "Ce que vous avez modifié depuis le dernier enregistrement est perdu."
 msgid "Discard"
 msgstr "Abandonner"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6650
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6653
 #, elixir-autogen
 msgid "Unsaved changes"
 msgstr "Modifications non enregistrées"
@@ -10877,7 +10872,7 @@ msgstr "Masquer le panneau latéral"
 msgid "Its last task is done, so these tasks can start: the people below are told when you confirm, with your comment. Cancel, and they stay as they are."
 msgstr "Sa dernière tâche est terminée, ces tâches peuvent donc commencer : les personnes ci-dessous sont prévenues à la confirmation, avec votre commentaire. Annulez, et rien ne change."
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6354
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6357
 #, elixir-autogen, elixir-format
 msgid "Logged time is saved at once. Files are saved with the task when you press Save — Close drops them."
 msgstr "Le temps saisi est enregistré tout de suite. Les fichiers sont enregistrés avec la tâche quand vous appuyez sur Enregistrer — Fermer les abandonne."
@@ -10902,7 +10897,7 @@ msgstr "Réunions et jalons"
 msgid "Meetings, milestones and reviews added to, changed or removed from your projects"
 msgstr "Réunions, jalons et revues ajoutés, modifiés ou retirés de vos projets"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6143
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6146
 #, elixir-autogen, elixir-format
 msgid "Moved when you press Save"
 msgstr "Déplacée quand vous appuyez sur Enregistrer"
@@ -10962,7 +10957,7 @@ msgstr "Retiré quand vous appuyez sur Enregistrer"
 msgid "Saved when you press Save"
 msgstr "Enregistré quand vous appuyez sur Enregistrer"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6272
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6275
 #, elixir-autogen, elixir-format
 msgid "Saved with the task when you press Save — Close drops these changes."
 msgstr "Enregistré avec la tâche quand vous appuyez sur Enregistrer — Fermer abandonne ces changements."
@@ -11196,18 +11191,18 @@ msgstr "En faire une sous-tâche de la tâche au-dessus"
 msgid "Move it out a level"
 msgstr "Remonter d’un niveau"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6231
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6232
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6234
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6235
 #, elixir-autogen, elixir-format
 msgid "New subtask"
 msgstr "Nouvelle sous-tâche"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6136
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6139
 #, elixir-autogen, elixir-format
 msgid "None — top-level task"
 msgstr "Aucune — tâche de premier niveau"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6135
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6138
 #, elixir-autogen, elixir-format
 msgid "Parent task"
 msgstr "Tâche parente"
@@ -11392,11 +11387,6 @@ msgstr "Ce projet a été modifié pendant que vous étiez hors ligne. Ce que vo
 msgid "Add to project…"
 msgstr "Ajouter au projet…"
 
-#: lib/phoenix_kit_projects/web/project_events_live.ex:1015
-#, elixir-autogen, elixir-format
-msgid "Back on"
-msgstr "Rétablir"
-
 #: lib/phoenix_kit_projects/web/project_events_live.ex:1002
 #: lib/phoenix_kit_projects/web/project_events_live.ex:1005
 #, elixir-autogen, elixir-format
@@ -11437,11 +11427,6 @@ msgstr "Consigner ce qui s’est passé"
 #, elixir-autogen, elixir-format
 msgid "This event can't have time logged on it."
 msgstr "On ne peut pas saisir de temps sur cet événement."
-
-#: lib/phoenix_kit_projects/web/project_show_live.ex:1810
-#, elixir-autogen, elixir-format
-msgid "Time on the project"
-msgstr "Temps sur le projet"
 
 #: lib/phoenix_kit_projects/web/components/history_feed.ex:513
 #, elixir-autogen, elixir-format
@@ -12006,30 +11991,30 @@ msgstr "le système, sinon une personne"
 msgid "a person"
 msgstr "une personne"
 
-#: lib/phoenix_kit_projects/check_catalog.ex:505
-#: lib/phoenix_kit_projects/check_catalog.ex:513
-#: lib/phoenix_kit_projects/check_catalog.ex:520
+#: lib/phoenix_kit_projects/check_catalog.ex:540
+#: lib/phoenix_kit_projects/check_catalog.ex:548
+#: lib/phoenix_kit_projects/check_catalog.ex:555
 #, elixir-autogen, elixir-format
 msgid "The check did not confirm"
 msgstr "La vérification n’a pas confirmé"
 
-#: lib/phoenix_kit_projects/check_catalog.ex:478
-#: lib/phoenix_kit_projects/check_catalog.ex:496
+#: lib/phoenix_kit_projects/check_catalog.ex:513
+#: lib/phoenix_kit_projects/check_catalog.ex:531
 #, elixir-autogen, elixir-format
 msgid "The check is not available just now"
 msgstr "La vérification n’est pas disponible pour le moment"
 
-#: lib/phoenix_kit_projects/check_catalog.ex:469
+#: lib/phoenix_kit_projects/check_catalog.ex:504
 #, elixir-autogen, elixir-format
 msgid "Waiting for the system's check"
 msgstr "En attente de la vérification du système"
 
-#: lib/phoenix_kit_projects/check_catalog.ex:472
+#: lib/phoenix_kit_projects/check_catalog.ex:507
 #, elixir-autogen, elixir-format
 msgid "The check is switched off: tick the condition by hand"
 msgstr "La vérification est désactivée : cochez la condition à la main"
 
-#: lib/phoenix_kit_projects/check_catalog.ex:475
+#: lib/phoenix_kit_projects/check_catalog.ex:510
 #, elixir-autogen, elixir-format
 msgid "The check is not offered any more"
 msgstr "La vérification n’est plus proposée"
@@ -12156,12 +12141,6 @@ msgstr "Vous n’avez pas encore de projet."
 msgid "The next step opens by itself"
 msgstr "L’étape suivante s’ouvre d’elle-même"
 
-#: lib/phoenix_kit_projects/web/assignment_form_live.ex:1473
-#: lib/phoenix_kit_projects/web/project_show_live.ex:6027
-#, elixir-autogen, elixir-format
-msgid "This project is archived. Restore it to change its tasks."
-msgstr "Ce projet est archivé. Restaurez-le pour modifier ses tâches."
-
 #: lib/phoenix_kit_projects/schemas/assignment.ex:308
 #, elixir-autogen, elixir-format
 msgid "only an optional task that is still open can be marked as not needed"
@@ -12224,12 +12203,12 @@ msgstr "Attribué à : %{names}"
 msgid "Nobody is told — nobody but you can be notified."
 msgstr "Personne n’est prévenu — personne d’autre que vous ne peut être notifié."
 
-#: lib/phoenix_kit_projects/web/held_done.ex:91
+#: lib/phoenix_kit_projects/web/held_done.ex:99
 #, elixir-autogen, elixir-format
 msgid "Already done by %{name}, %{time}"
 msgstr "Déjà terminée par %{name}, %{time}"
 
-#: lib/phoenix_kit_projects/web/held_done.ex:97
+#: lib/phoenix_kit_projects/web/held_done.ex:105
 #, elixir-autogen, elixir-format
 msgid "Already done."
 msgstr "Déjà terminée."
@@ -12244,24 +12223,24 @@ msgstr "Terminer sans question, avec annulation"
 msgid "%{name} is marking this done."
 msgstr "%{name} est en train de la marquer comme terminée."
 
-#: lib/phoenix_kit_projects/web/held_done.ex:79
+#: lib/phoenix_kit_projects/web/held_done.ex:87
 #: lib/phoenix_kit_projects/web/project_show_live.ex:2131
 #, elixir-autogen, elixir-format
 msgid "This task is being marked done."
 msgstr "Cette tâche est en train d’être marquée comme terminée."
 
-#: lib/phoenix_kit_projects/web/held_done.ex:64
-#: lib/phoenix_kit_projects/web/held_done.ex:117
+#: lib/phoenix_kit_projects/web/held_done.ex:72
+#: lib/phoenix_kit_projects/web/held_done.ex:125
 #, elixir-autogen, elixir-format
 msgid "Done."
 msgstr "Terminée."
 
-#: lib/phoenix_kit_projects/web/held_done.ex:123
+#: lib/phoenix_kit_projects/web/held_done.ex:131
 #, elixir-autogen, elixir-format
 msgid "Done. Next: %{steps}"
 msgstr "Terminée. Ensuite : %{steps}"
 
-#: lib/phoenix_kit_projects/web/held_done.ex:76
+#: lib/phoenix_kit_projects/web/held_done.ex:84
 #, elixir-autogen, elixir-format
 msgid "It is done already. Reopen it if that was a mistake."
 msgstr "Elle est déjà terminée. Rouvrez-la si c’était une erreur."
@@ -12385,3 +12364,36 @@ msgstr "Ne peut pas ouvrir ce projet — pas averti"
 #, elixir-autogen, elixir-format
 msgid "Opens this project through the task"
 msgstr "Ouvre ce projet grâce à la tâche"
+
+#: lib/phoenix_kit_projects/web/held_done.ex:40
+#, elixir-autogen, elixir-format
+msgid "%{count} second to undo"
+msgid_plural "%{count} seconds to undo"
+msgstr[0] "%{count} seconde pour annuler"
+msgstr[1] "%{count} secondes pour annuler"
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:6013
+#, elixir-autogen, elixir-format
+msgid "A task can be marked “May not be needed” where the project keeps a strict order."
+msgstr "Une tâche peut être marquée « Peut ne pas être nécessaire » là où le projet suit un ordre strict."
+
+#: lib/phoenix_kit_projects/web/project_show_live.ex:1810
+#, elixir-autogen, elixir-format
+msgid "Log time on the project"
+msgstr "Saisir le temps sur le projet"
+
+#: lib/phoenix_kit_projects/web/project_events_live.ex:1015
+#, elixir-autogen, elixir-format
+msgid "Put back on"
+msgstr "Remettre au programme"
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:2930
+#, elixir-autogen, elixir-format
+msgid "That project is archived — unarchive it before nesting it."
+msgstr "Ce projet est archivé — désarchivez-le avant de l'imbriquer."
+
+#: lib/phoenix_kit_projects/web/assignment_form_live.ex:1473
+#: lib/phoenix_kit_projects/web/project_show_live.ex:6027
+#, elixir-autogen, elixir-format
+msgid "This project is archived. Unarchive it to change its tasks."
+msgstr "Ce projet est archivé. Désarchivez-le pour modifier ses tâches."

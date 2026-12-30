@@ -28,6 +28,41 @@ defmodule PhoenixKitProjects.CheckCatalog do
   rebuilds it. While a provider raises it is **degraded**: remembered for 5 s
   only, and a key it lacks is `:unavailable`, not `:undeclared`. A check is off until the
   site switches it on (`set_enabled/2`). `state/1` says where one stands.
+
+  ## Host contract
+
+  A condition has a `mode` (`manual` | `system` | `system_or_manual`) and, for
+  the last two, a `check_key` the application declares. Settings → Checks, where
+  the site switches each check on, appears once at least one is declared. When
+  the host is asked is in `PhoenixKitProjects.SystemChecks`. What a host has to
+  do:
+
+    1. **Declare** `phoenix_kit_project_checks/0` (the shape above; the only
+       param type is `:integer`). A check is off until the site switches it on.
+
+    2. **Answer**: `answer/1` is **pure**: it gets a batch and reads nothing of
+       the calling process. It runs in a task of
+       `PhoenixKitProjects.AskSupervisor`, 3 s per batch. An API `transition`
+       with an `Idempotency-Key` holds a pool connection for the whole
+       question, so do not depend on a second one.
+
+           # [%{ref: 1, key: "host.paid_at_least", params: %{"percent" => 50},
+           #    root_project_uuid: uuid, project_uuid: uuid}, …]
+           %{1 => {:ok, true}}   # {:ok, false, "awaiting"} | {:error, term}
+
+       The hint code (`[a-z0-9_]`, ≤ 64) is all the module stores and the API
+       shows; `hint_text/1` words it, in the viewer's process.
+
+    3. **Supervisors**: `PhoenixKitProjects.children/0` returns
+       `AskSupervisor` and `SignalSupervisor`. A host that does not collect
+       module children starts them itself; without them nothing is asked.
+       While the host is not heard (also when it is down or slow) a standing
+       tick stays and a never-ticked `system` condition stays open: nobody can
+       tick it by hand while its check is switched on.
+
+    4. **Signal** what a check reads changing:
+       `PhoenixKitProjects.SystemChecks.data_changed(project_uuid | [uuid])`,
+       **after the commit**.
   """
 
   require Logger

@@ -1470,7 +1470,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     socket
     |> assign_not_found_placeholders()
     |> WebHelpers.close_refused(
-      gettext("This project is archived. Restore it to change its tasks."),
+      gettext("This project is archived. Unarchive it to change its tasks."),
       Paths.project(project_id)
     )
   end
@@ -2927,7 +2927,7 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
     do: gettext("That project can't be nested here.")
 
   defp link_error_message(:archived),
-    do: gettext("That project is archived — restore it before nesting it.")
+    do: gettext("That project is archived — unarchive it before nesting it.")
 
   defp link_error_message(:not_found), do: gettext("That project no longer exists.")
 
@@ -6009,6 +6009,9 @@ defmodule PhoenixKitProjects.Web.AssignmentFormLive do
             label={gettext("May not be needed")}
             class="checkbox-primary checkbox-sm"
           />
+          <p :if={@kind == "task" and not @order?} id="optional-needs-order" class="text-xs text-base-content/60">
+            {gettext("A task can be marked “May not be needed” where the project keeps a strict order.")}
+          </p>
 
           <.checkbox
             :if={

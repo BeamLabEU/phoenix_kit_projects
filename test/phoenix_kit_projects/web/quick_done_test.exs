@@ -90,6 +90,8 @@ defmodule PhoenixKitProjects.Web.QuickDoneTest do
       refute has_element?(view, dialog(ctx.root))
       assert has_element?(view, held(view, row), "Done")
       assert has_element?(view, "#{held(view, row)}-undo", "Undo")
+      # How long the Undo stays is said beside it.
+      assert has_element?(view, "#{held(view, row)}-window", "6 seconds to undo")
       refute has_element?(view, "#row-start-#{dom(view, row)}")
       assert status(row) == "todo"
       assert entries(row) == before
