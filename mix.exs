@@ -111,7 +111,7 @@ defmodule PhoenixKitProjects.MixProject do
 
   defp deps do
     [
-      # Floor 3.14.1, ceiling open through every core 3.x. 3.7.0 brought the
+      # Floor 3.15.0, ceiling open through every core 3.x. 3.7.0 brought the
       # `PeoplePicker` the assignee fields and the next-up dialogs are built on
       # (with `PhoenixKitProjects.PeopleSource`); 3.10.0 `PhoenixKitWeb.CSP`
       # (`Web.CSP` calls it directly) and `<.person_chip>`; 3.11.0 the Settings
@@ -120,7 +120,11 @@ defmodule PhoenixKitProjects.MixProject do
       # admin header's `page_heading` (an edit page's header names its record,
       # `Web.Crumbs.edit_titles/2`), `Languages.native_display_name/2` (the
       # language tabs, `FormParts.native_tabs/1`) and Leaf 0.15;
-      # 3.14.x Leaf 0.17 and MDEx 0.16.
+      # 3.14.x Leaf 0.17 and MDEx 0.16; 3.15.0 `Migrations.ModuleChain` (how
+      # `Migrations.Schema` reads its marker), the public
+      # `Multilang.language_entry/3` (`L10n.language_entry/2`), a text `field`
+      # on `<.sort_header_cell>` (the projects list's extension columns) and
+      # Leaf 0.18.3.
       # `Web.Helpers.assign_embed_user/2` and the notification fan-outs call
       # core directly, with no fallback for an older one.
       #
@@ -130,7 +134,7 @@ defmodule PhoenixKitProjects.MixProject do
       # the breakage lands only on consumers. Core majors are not assumed
       # compatible. `core_pin_conformance_test.exs` guards this, and
       # `core_ui_api_conformance_test.exs` the core attrs and slots the pages use.
-      pk_dep(:phoenix_kit, ">= 3.14.1 and < 4.0.0"),
+      pk_dep(:phoenix_kit, ">= 3.15.0 and < 4.0.0"),
       # PhoenixKitAI owns the generic AI-translation pipeline this module's
       # `AITranslatable` / `AITranslateBinding` code plugs into, and calls
       # `handle_ai_usage/1` back. 0.28 is the release this package is built and

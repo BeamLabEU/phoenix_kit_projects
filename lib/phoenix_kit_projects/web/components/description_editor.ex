@@ -11,9 +11,10 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
   field's own name (`sync_input_name`), so a save posts it like the textarea
   did; its keystrokes also arrive as `{:leaf_changed, …}` messages, which
   `changed/1` reads, so a form that saves as it is changed keeps doing so.
-  Leaf only honours its content on the first render, so the editor's id
+  Leaf takes `content` as the starting document only, so the editor's id
   carries the language (`editor_id/2`): a language switch mounts a fresh
-  one with that language's text.
+  one with that language's text. (Leaf's `document_key`, for a page that
+  keeps one id, is not needed: every record and language has its own.)
 
       <.description_editor
         id={DescriptionEditor.editor_id("assignment-description", @current_lang)}
@@ -291,8 +292,8 @@ defmodule PhoenixKitProjects.Web.Components.DescriptionEditor do
          own JS with no option to drop it or translate it (the
          walk-through, 2026-10-31). --%>
     <%!-- Leaf renders an inline <style> and <script> of its own: both nonces,
-         for a host's nonce policy (`Web.CSP`). Core's floor (3.14) admits
-         only Leaf 0.17, which takes both. --%>
+         for a host's nonce policy (`Web.CSP`). Core's floor (3.15) admits
+         only Leaf 0.18.3 and later, which takes both. --%>
     <%!-- Leaf's slash menu (0.15 and later) is off: it offers task lists, callouts,
          video and super/subscript, which `RichText` (the page's reader)
          does not draw — a description must read on the page as it does in

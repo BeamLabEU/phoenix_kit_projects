@@ -11,10 +11,13 @@ dependency chains within a project, sub-projects, workflow statuses, a
 per-project extension hub (files, whiteboards, events, discussions, a public
 portal), dashboard widgets and a public issue portal.
 
-- **Depends on:** `phoenix_kit` `>= 3.14.1 and < 4.0.0` (Hex — floor 3.14.1,
-  the core this module is built and tested against. It carries the admin
+- **Depends on:** `phoenix_kit` `>= 3.15.0 and < 4.0.0` (Hex — floor 3.15.0,
+  the core this module is built and tested against. It carries
+  `Migrations.ModuleChain` (the chain's version reader), the public
+  `Multilang.language_entry/3` and a text `field` on `<.sort_header_cell>`
+  (3.15.0), the admin
   header's `page_heading` (`Web.Crumbs.edit_titles/2`),
-  `Languages.native_display_name/2` (the language tabs) and Leaf 0.15 (3.12.0; 0.17 since 3.14), `PeoplePicker`
+  `Languages.native_display_name/2` (the language tabs) and Leaf 0.15 (3.12.0; 0.18.3 since 3.15), `PeoplePicker`
   (3.7.0), `PhoenixKitWeb.CSP` and `<.person_chip>` (3.10.0), the Settings
   overview reading `settings_tabs/0`'s `metadata` and `Leaf.Markdown.to_html/2`
   (3.11.0), all called with no fallback. Never set a floor below the version
@@ -426,7 +429,7 @@ core's `guides/content-security-policy.md`). Templates read the nonce through
   `script_nonce={PhoenixKitProjects.Web.CSP.nonce(:script) || ""}` and
   `style_nonce={PhoenixKitProjects.Web.CSP.nonce(:style)}`; a new render does
   the same. `style_nonce` is Leaf 0.13.5; this module requires no Leaf
-  version of its own, but its core floor (3.14.1) admits only Leaf 0.17,
+  version of its own, but its core floor (3.15.0) admits only Leaf 0.18.3 and later,
   so both attributes are always there (`leaf_csp_test.exs` asserts
   it). With a style nonce Leaf hands its `style`
   attributes to the hook as `data-leaf-style`, so the `leaf.js` the page
@@ -861,7 +864,9 @@ a fresh install this chain builds them:
 - **V1 is a baseline**: an idempotent (`IF NOT EXISTS`) restatement of the
   exact table shape core's chain produced. On an install that came through 2.x
   every statement no-ops and the marker is simply stamped.
-  `migrated_version_runtime/1` treats a marker-less-but-present
+  `migrated_version_runtime/1` reads the marker through core's
+  `PhoenixKit.Migrations.ModuleChain`: a catalog that cannot be read raises
+  (core reports it and writes no migration), never `0`. It treats a marker-less-but-present
   `phoenix_kit_projects` table as already at V1, so existing installs never
   regenerate a pointless migration. **Never edit V1** — a shape change is V2+,
   and one that touches a core-created table needs core's `ExpectedSchema`

@@ -37,7 +37,7 @@ Add to your parent PhoenixKit app's `mix.exs`:
 {:phoenix_kit_projects, "~> 0.39"}
 ```
 
-This module requires PhoenixKit `>= 3.14.1 and < 4.0.0`. When upgrading from
+This module requires PhoenixKit `>= 3.15.0 and < 4.0.0`. When upgrading from
 0.38, update `phoenix_kit_projects`, `phoenix_kit`, `leaf`, `mdex` and
 `mdex_native` together, then run `mix phoenix_kit.update`: the release brings
 migrations V31 to V33. Rebuild the host's assets so the browser loads the

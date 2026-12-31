@@ -26,7 +26,9 @@ defmodule PhoenixKitProjects.CoreUiApiConformanceTest do
     FormActions,
     FormSection,
     Modal,
-    PopoverPanel
+    PopoverPanel,
+    TableDefault,
+    UserInfo
   }
 
   alias PhoenixKitWeb.Components.LayoutWrapper
@@ -45,7 +47,11 @@ defmodule PhoenixKitProjects.CoreUiApiConformanceTest do
     # The admin header's per-record title (core 3.12): an edit page assigns
     # `page_heading` (+ `_path`) through `Web.Crumbs.edit_titles/2`, and a
     # core without the attr shows nothing of it, with no warning anywhere.
-    {LayoutWrapper, :app_layout, [:page_heading, :page_heading_path], []}
+    {LayoutWrapper, :app_layout, [:page_heading, :page_heading_path], []},
+    # Assignee faces, and the projects list's headers (an extension column's
+    # `field` is text, which core takes since 3.15).
+    {UserInfo, :user_avatar_group, [:people, :extra, :max, :size, :gravatar, :class], []},
+    {TableDefault, :sort_header_cell, [:field, :sort, :priority, :class], [:inner_block]}
   ]
 
   for {module, component, attrs, slots} <- @used do

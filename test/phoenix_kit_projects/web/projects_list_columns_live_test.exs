@@ -233,8 +233,12 @@ defmodule PhoenixKitProjects.Web.ProjectsListColumnsLiveTest do
       client!(b, "alfa")
 
       {:ok, view, _} = live(conn, @path)
-      html = render_click(view, "toggle_sort", %{"by" => @client})
+      header = ~s|th button[phx-value-by="#{@client}"]|
+      assert has_element?(view, ~s|th[aria-sort="none"] button[phx-value-by="#{@client}"]|)
+
+      html = view |> element(header) |> render_click()
       assert order(html, projects) == [b.name, a.name, c.name]
+      assert has_element?(view, ~s|th[aria-sort="ascending"] button[phx-value-by="#{@client}"]|)
 
       {:ok, _view, html} = live(conn, @path <> "?sort=ext&sortx=#{@client}&dir=desc")
       assert order(html, projects) == [a.name, b.name, c.name]

@@ -7,11 +7,17 @@ defmodule PhoenixKitProjects.MigrationsVersionTest do
   """
   use PhoenixKitProjects.DataCase, async: false
 
+  alias PhoenixKit.Migrations.ModuleChain
   alias PhoenixKitProjects.Migrations.Schema, as: Chain
   alias PhoenixKitProjects.Test.Repo, as: VersionRepo
 
   @moduletag :integration
-  @moduletag :needs_unreleased_core
+
+  defmodule UnreachableRepo do
+    @moduledoc false
+    def query(_sql, _params, _opts \\ []),
+      do: {:error, %DBConnection.ConnectionError{message: "connection refused"}}
+  end
 
   @prefix "pk_mc_version_test"
   @table "phoenix_kit_projects"
@@ -51,6 +57,18 @@ defmodule PhoenixKitProjects.MigrationsVersionTest do
 
   test "the test database's own install reads the current version" do
     assert Chain.migrated_version_runtime() == Chain.current_version()
+  end
+
+  # 0 means "not installed", which `mix phoenix_kit.update` answers with a
+  # migration whose rollback drops the tables.
+  test "a database that cannot be read raises, never 0" do
+    repo = Application.fetch_env!(:phoenix_kit, :repo)
+    on_exit(fn -> Application.put_env(:phoenix_kit, :repo, repo) end)
+    Application.put_env(:phoenix_kit, :repo, UnreachableRepo)
+
+    assert_raise ModuleChain.UnreadableError, ~r/connection refused/, fn ->
+      Chain.migrated_version_runtime(prefix: "public")
+    end
   end
 
   test "an invalid prefix raises instead of reading 0" do

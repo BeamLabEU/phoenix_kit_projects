@@ -75,5 +75,35 @@ defmodule PhoenixKitProjects.Web.AssigneeChipTest do
 
     assert Enum.sort(String.split(people, ",")) ==
              Enum.sort(Enum.map(members, fn {u, _} -> u.uuid end))
+
+    # The four faces shown are named, the rest counted: by core's group,
+    # which gets a list `Assignees.faces/2` has already cut.
+    [_, title] = Regex.run(~r/title="([^"]+)"/, html)
+    assert title =~ ~r/ and 1 other$/
+    assert length(String.split(title, ", ")) == 4
+  end
+
+  # A face whose account did not come with it (`Assignees.faces/2` left-joins).
+  test "a person without an account keeps their initials in the stack" do
+    {user, person} = person!("Anna")
+
+    assigns = %{
+      faces: %{
+        faces: [
+          %{uuid: person.uuid, name: "Anna", user: user},
+          %{uuid: UUIDv7.generate(), name: "Mart Tamm", user: nil}
+        ],
+        extra: 0
+      }
+    }
+
+    html =
+      rendered_to_string(~H"""
+      <AssigneeFaces.assignee_faces faces={@faces} />
+      """)
+
+    assert html =~ ">MT<"
+    assert html =~ ~s(title="Anna, Mart Tamm")
+    refute html =~ ~r/>\+\d/
   end
 end

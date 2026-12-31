@@ -121,7 +121,18 @@ defmodule PhoenixKitProjects.Migrations.Schema do
     v33_conditions_and_optional(p, prefix)
     document_creator_project_fk(p, prefix)
 
-    execute("COMMENT ON TABLE #{p}phoenix_kit_projects IS '#{@marker_prefix}#{@current_version}'")
+    record_version(prefix, @current_version)
+  end
+
+  # Core writes the marker in the format its reader parses, so the two cannot
+  # drift apart.
+  defp record_version(prefix, version) do
+    execute(
+      ModuleChain.version_comment(@version_table, version,
+        prefix: prefix,
+        marker_prefix: @marker_prefix
+      )
+    )
   end
 
   defp run_dependency_chain(chain, prefix) do
@@ -303,12 +314,12 @@ defmodule PhoenixKitProjects.Migrations.Schema do
       execute("ALTER TABLE #{p}phoenix_kit_project_assignments DROP COLUMN IF EXISTS source")
     end
 
-    down_early(p, target)
+    down_early(p, prefix, target)
   end
 
   # V1..V8. Split from the newer half purely so neither function grows an
   # unreadable number of branches as the chain lengthens.
-  defp down_early(p, target) do
+  defp down_early(p, prefix, target) do
     if target < 8 do
       execute("DROP TABLE IF EXISTS #{p}phoenix_kit_project_invoiced_entries")
     end
@@ -340,7 +351,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
       execute("DROP TABLE IF EXISTS #{p}phoenix_kit_projects")
       execute("DROP TABLE IF EXISTS #{p}phoenix_kit_project_tasks")
     else
-      execute("COMMENT ON TABLE #{p}phoenix_kit_projects IS '#{@marker_prefix}#{target}'")
+      record_version(prefix, target)
     end
   end
 

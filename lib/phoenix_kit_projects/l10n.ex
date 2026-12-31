@@ -6,9 +6,7 @@ defmodule PhoenixKitProjects.L10n do
   is safe to translate: the three-letter month labels and the surrounding
   string template all go through Gettext.
 
-  The 12 month labels are intentionally listed as separate `gettext/1`
-  calls so the string-extraction task picks them up into the .pot file.
-  Don't collapse them into a map-based lookup.
+  The month labels are core's (`PhoenixKit.Utils.Date.short_month/1`).
   """
 
   use Gettext, backend: PhoenixKitWeb.Gettext

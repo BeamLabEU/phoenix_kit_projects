@@ -2,10 +2,8 @@ defmodule PhoenixKitProjects.L10nTest do
   @moduledoc """
   Direct unit tests for the date/time formatting helpers — no DB.
 
-  The 12 short_month branches are intentionally listed as separate
-  `gettext/1` calls (see `L10n.@moduledoc`) so the string-extraction
-  task can see them. Each one needs a covering test or the extractor
-  silently drops a label.
+  `short_month/1` is core's (`PhoenixKit.Utils.Date`); its labels are pinned
+  here because every date this module prints is built from them.
   """
 
   use ExUnit.Case, async: true
