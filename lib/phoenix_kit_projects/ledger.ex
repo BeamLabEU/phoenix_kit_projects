@@ -33,6 +33,7 @@ defmodule PhoenixKitProjects.Ledger do
   require Logger
 
   alias PhoenixKit.RepoHelper
+  alias PhoenixKit.Utils.Number
   alias PhoenixKitProjects.Activity
   alias PhoenixKitProjects.Invoicing
   alias PhoenixKitProjects.PubSub
@@ -464,7 +465,7 @@ defmodule PhoenixKitProjects.Ledger do
   end
 
   # "30", not "30.0000": the column's scale is not part of the figure.
-  defp plain(%Decimal{} = d), do: d |> Decimal.normalize() |> Decimal.to_string(:normal)
+  defp plain(%Decimal{} = d), do: Number.format_decimal(d)
   defp plain(other), do: to_string(other)
 
   defp maybe_put_billable(attrs, billable) when is_boolean(billable),

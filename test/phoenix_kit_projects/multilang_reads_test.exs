@@ -27,26 +27,31 @@ defmodule PhoenixKitProjects.MultilangReadsTest do
     end
   end
 
+  # Entries are per-language field maps, as every reader stores them.
   describe "language_entry/2" do
     test "prefers the exact code" do
-      assert L10n.language_entry(%{"es-ES" => :exact, "es" => :base}, "es-ES") == :exact
+      assert L10n.language_entry(
+               %{"es-ES" => %{"v" => "exact"}, "es" => %{"v" => "base"}},
+               "es-ES"
+             ) == %{"v" => "exact"}
     end
 
     test "falls back to the base code" do
-      assert L10n.language_entry(%{"et" => :base}, "et-EE") == :base
+      assert L10n.language_entry(%{"et" => %{"v" => "base"}}, "et-EE") == %{"v" => "base"}
     end
 
     test "finds a same-base dialect for a base code" do
-      assert L10n.language_entry(%{"es-ES" => :dialect}, "es") == :dialect
+      assert L10n.language_entry(%{"es-ES" => %{"v" => "dialect"}}, "es") == %{"v" => "dialect"}
     end
 
     test "picks the same sibling every time" do
-      assert L10n.language_entry(%{"es-MX" => :mx, "es-AR" => :ar}, "es-CL") == :ar
+      assert L10n.language_entry(%{"es-MX" => %{"v" => "mx"}, "es-AR" => %{"v" => "ar"}}, "es-CL") ==
+               %{"v" => "ar"}
     end
 
     test "is nil for another language, an unset one and an unset map" do
-      assert L10n.language_entry(%{"fr-FR" => :fr}, "es-ES") == nil
-      assert L10n.language_entry(%{"es-ES" => :es}, nil) == nil
+      assert L10n.language_entry(%{"fr-FR" => %{"v" => "fr"}}, "es-ES") == nil
+      assert L10n.language_entry(%{"es-ES" => %{"v" => "es"}}, nil) == nil
       assert L10n.language_entry(nil, "es-ES") == nil
     end
   end

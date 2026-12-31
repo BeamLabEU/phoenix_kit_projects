@@ -14,7 +14,6 @@ defmodule PhoenixKitProjects.L10n do
   use Gettext, backend: PhoenixKitWeb.Gettext
   require Gettext.Macros
 
-  alias PhoenixKit.Modules.Languages.DialectMapper
   alias PhoenixKit.Settings
   alias PhoenixKit.Utils.{Multilang, TimeZone}
 
@@ -359,28 +358,17 @@ defmodule PhoenixKitProjects.L10n do
   A viewer on the primary language gets no sibling: their text is the primary
   column, which another dialect's override must not replace.
   """
-  @spec language_entry(map() | nil, String.t() | nil) :: term()
+  @spec language_entry(map() | nil, String.t() | nil) :: map() | nil
   def language_entry(entries, lang) when is_map(entries) and is_binary(lang) do
-    base = DialectMapper.extract_base(lang)
-
-    case entries do
-      %{^lang => entry} -> entry
-      %{^base => entry} -> entry
-      _ -> sibling_entry(entries, lang, base)
+    # Core's lookup. The primary language (a settings read) is consulted only
+    # once a sibling is what would be returned, so a plain miss costs no query.
+    with nil <- Multilang.language_entry(entries, lang, siblings: false),
+         %{} = sibling <- Multilang.language_entry(entries, lang) do
+      if lang != primary_language(), do: sibling
     end
   end
 
   def language_entry(_entries, _lang), do: nil
-
-  defp sibling_entry(entries, lang, base) do
-    key =
-      entries
-      |> Map.keys()
-      |> Enum.filter(&(is_binary(&1) and DialectMapper.extract_base(&1) == base))
-      |> Enum.min(fn -> nil end)
-
-    if key && lang != primary_language(), do: Map.get(entries, key)
-  end
 
   # A read must still render the primary text with the settings unreachable.
   defp primary_language do
@@ -423,16 +411,5 @@ defmodule PhoenixKitProjects.L10n do
 
   @doc "Short 3-letter month name, translated (`Jan`, `Feb`, ...)."
   @spec short_month(1..12) :: String.t()
-  def short_month(1), do: gettext("Jan")
-  def short_month(2), do: gettext("Feb")
-  def short_month(3), do: gettext("Mar")
-  def short_month(4), do: gettext("Apr")
-  def short_month(5), do: gettext("May")
-  def short_month(6), do: gettext("Jun")
-  def short_month(7), do: gettext("Jul")
-  def short_month(8), do: gettext("Aug")
-  def short_month(9), do: gettext("Sep")
-  def short_month(10), do: gettext("Oct")
-  def short_month(11), do: gettext("Nov")
-  def short_month(12), do: gettext("Dec")
+  defdelegate short_month(month), to: PhoenixKit.Utils.Date
 end
