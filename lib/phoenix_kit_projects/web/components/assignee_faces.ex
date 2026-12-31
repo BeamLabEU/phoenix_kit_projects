@@ -2,16 +2,17 @@ defmodule PhoenixKitProjects.Web.Components.AssigneeFaces do
   @moduledoc """
   Who has a task, as faces (the boss, 2026-10-29): a person's profile
   picture, or a small overlapping stack for a team or a department with
-  "+N" for the rest. Pictures come from core's `user_avatar` (uploaded,
-  OAuth, Gravatar, then coloured initials); a staff person without an
-  account shows their initials. Fed by `PhoenixKitProjects.Assignees.faces/2`.
+  "+N" for the rest: core's `user_avatar_group` (pictures uploaded, OAuth,
+  Gravatar, then coloured initials); a staff person without an account
+  shows their initials. Fed by `PhoenixKitProjects.Assignees.faces/2`.
   """
 
   use Phoenix.Component
   use Gettext, backend: PhoenixKitProjects.Gettext
 
-  import PhoenixKitWeb.Components.Core.UserInfo, only: [user_avatar: 1]
   import PhoenixKitWeb.Components.Core.Icon, only: [icon: 1]
+
+  alias PhoenixKitWeb.Components.Core.UserInfo
 
   attr(:faces, :map, default: nil, doc: "`%{faces: [...], extra: n}` or nil")
   attr(:size, :string, default: "xs", values: ~w(xs sm))
@@ -20,36 +21,19 @@ defmodule PhoenixKitProjects.Web.Components.AssigneeFaces do
   def assignee_faces(%{faces: nil} = assigns), do: ~H""
   def assignee_faces(%{faces: %{faces: []}} = assigns), do: ~H""
 
+  # Core's avatar group: pictures (uploaded, OAuth, Gravatar, then coloured
+  # initials), user-less initials, the overlap, "+N" and the names in the
+  # title. `max` is the faces given: `Assignees.faces/2` already capped them.
   def assignee_faces(assigns) do
     ~H"""
-    <span
-      class={["inline-flex items-center shrink-0", length(@faces.faces) > 1 && "-space-x-1.5", @class]}
-      title={Enum.map_join(@faces.faces, ", ", & &1.name) <> extra_title(@faces.extra)}
-    >
-      <span :for={f <- @faces.faces} class="inline-flex rounded-full ring-2 ring-base-100">
-        <%= if f.user do %>
-          <.user_avatar user={f.user} size={@size} />
-        <% else %>
-          <span class={[
-            "inline-flex items-center justify-center rounded-full bg-base-300 text-base-content/70 font-semibold",
-            @size == "xs" && "w-6 h-6 text-[0.6rem]",
-            @size == "sm" && "w-8 h-8 text-xs"
-          ]}>
-            {initials(f.name)}
-          </span>
-        <% end %>
-      </span>
-      <span
-        :if={@faces.extra > 0}
-        class={[
-          "inline-flex items-center justify-center rounded-full bg-base-200 text-base-content/70 ring-2 ring-base-100 font-medium",
-          @size == "xs" && "w-6 h-6 text-[0.6rem]",
-          @size == "sm" && "w-8 h-8 text-xs"
-        ]}
-      >
-        +{@faces.extra}
-      </span>
-    </span>
+    <UserInfo.user_avatar_group
+      people={@faces.faces}
+      extra={@faces.extra}
+      max={length(@faces.faces)}
+      size={@size}
+      gravatar
+      class={@class}
+    />
     """
   end
 
@@ -99,7 +83,7 @@ defmodule PhoenixKitProjects.Web.Components.AssigneeFaces do
   # Core's chip (3.10.0, inside the floor): one look for a person in text and lists.
   defp single_chip(assigns) do
     ~H"""
-    <PhoenixKitWeb.Components.Core.UserInfo.person_chip
+    <UserInfo.person_chip
       person={@face.user}
       name={@face.name}
       uuid={@face.user.uuid}
@@ -131,9 +115,6 @@ defmodule PhoenixKitProjects.Web.Components.AssigneeFaces do
 
   defp no_faces?(%{faces: [_ | _]}), do: false
   defp no_faces?(_), do: true
-
-  defp extra_title(0), do: ""
-  defp extra_title(n), do: " " <> gettext("and %{count} more", count: n)
 
   @doc false
   def initials(name) do

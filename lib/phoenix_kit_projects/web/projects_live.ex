@@ -1230,24 +1230,16 @@ defmodule PhoenixKitProjects.Web.ProjectsLive do
         active: assigns.sort_by == :ext and assigns.sort_ext == id
       )
 
+    # Core's header takes a string field: `phx-value-by` carries the
+    # "ext:<id>" key, and the column is active only while it is the sort.
     ~H"""
-    <.table_default_header_cell {ListUi.column_attrs(@id)}>
-      <button
-        type="button"
-        phx-click="toggle_sort"
-        phx-value-by={@id}
-        class="group inline-flex items-center gap-1 cursor-pointer select-none hover:opacity-80"
-      >
-        {@label}
-        <.icon :if={@active and @sort_dir == :asc} name="hero-chevron-up-mini" class="w-4 h-4" />
-        <.icon :if={@active and @sort_dir == :desc} name="hero-chevron-down-mini" class="w-4 h-4" />
-        <.icon
-          :if={not @active}
-          name="hero-chevron-up-down-mini"
-          class="w-4 h-4 opacity-30 group-hover:opacity-70"
-        />
-      </button>
-    </.table_default_header_cell>
+    <.sort_header_cell
+      field={@id}
+      sort={%{by: if(@active, do: @id), dir: @sort_dir}}
+      {ListUi.column_attrs(@id)}
+    >
+      {@label}
+    </.sort_header_cell>
     """
   end
 
