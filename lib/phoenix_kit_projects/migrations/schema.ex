@@ -41,10 +41,14 @@ defmodule PhoenixKitProjects.Migrations.Schema do
 
   use Ecto.Migration
 
-  alias PhoenixKit.Migrations.Postgres.Helpers
+  alias PhoenixKit.Migrations.ModuleChain
 
   @current_version 33
   @marker_prefix "pkp_schema:"
+  @version_table "phoenix_kit_projects"
+  # A namespaced marker; a table without one (pre-chain content core built, or
+  # a foreign comment) reads as 1.
+  @marker [marker_prefix: @marker_prefix, unmarked_version: 1]
 
   @doc "Target schema version of the projects module chain."
   def current_version, do: @current_version
@@ -55,46 +59,19 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   Returns `0` when `phoenix_kit_projects` does not exist, the integer from
   the `pkp_schema:<N>` table comment when present, and `1` when the table
   exists without our marker (a core-chain-built install that predates this
-  module chain). `opts` accepts `:prefix` (keyword list or map).
+  module chain). `opts` accepts `:prefix` (keyword list or map). Read through
+  core's `PhoenixKit.Migrations.ModuleChain`: a catalog that cannot be read
+  raises, never answers `0`.
   """
-  def migrated_version_runtime(opts \\ []) do
-    prefix = normalize_prefix(opts)
-
-    # classoid anchors the description join to pg_class — without it a
-    # comment-bearing object in another catalog sharing the OID number
-    # yields two rows and neither pattern matches (ZAI panel find R1-4).
-    query = """
-    SELECT d.description
-    FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    LEFT JOIN pg_description d
-      ON d.objoid = c.oid AND d.objsubid = 0 AND d.classoid = 'pg_class'::regclass
-    WHERE n.nspname = $1 AND c.relname = 'phoenix_kit_projects' AND c.relkind = 'r'
-    """
-
-    case PhoenixKit.RepoHelper.repo().query(query, [prefix]) do
-      {:ok, %{rows: []}} -> 0
-      {:ok, %{rows: [[@marker_prefix <> n]]}} -> parse_version(n)
-      {:ok, %{rows: [[_other_or_nil]]}} -> 1
-      _ -> 0
-    end
-  rescue
-    _ -> 0
-  end
-
-  defp parse_version(n) do
-    case Integer.parse(n) do
-      {v, ""} when v >= 0 -> v
-      _ -> 1
-    end
-  end
+  def migrated_version_runtime(opts \\ []),
+    do: ModuleChain.migrated_version_runtime(@version_table, opts, @marker)
 
   @doc """
   Applies the projects module chain (all versions, idempotent), then stamps
   the marker. Accepts `:prefix` as keyword list or map.
   """
   def up(opts \\ []) do
-    prefix = validated_prefix(opts)
+    prefix = ModuleChain.prefix!(opts)
     p = prefix_str(prefix)
 
     # This chain's foreign keys target staff's and entities' tables. Core no
@@ -220,7 +197,7 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   the first rollback while core's own marker still claimed them.
   """
   def down(opts \\ []) do
-    prefix = validated_prefix(opts)
+    prefix = ModuleChain.prefix!(opts)
     p = prefix_str(prefix)
     target = down_target(opts)
 
@@ -376,15 +353,6 @@ defmodule PhoenixKitProjects.Migrations.Schema do
 
   defp down_target(%{version: v}) when is_integer(v) and v >= 0, do: v
   defp down_target(_), do: 0
-
-  # Raw string interpolation into DDL demands a validated prefix (core's
-  # prefix rules; panel find R1-3). The update task validates upstream —
-  # this covers direct/console callers.
-  defp validated_prefix(opts) do
-    prefix = normalize_prefix(opts)
-    Helpers.validate_prefix!(prefix)
-    prefix
-  end
 
   # ---------------------------------------------------------------------------
   # V1 — baseline: the composed shape core's V101/V112/V125/V127/V128 produce.
@@ -2610,10 +2578,6 @@ defmodule PhoenixKitProjects.Migrations.Schema do
   end
 
   # ---------------------------------------------------------------------------
-
-  defp normalize_prefix(opts) when is_list(opts), do: Keyword.get(opts, :prefix) || "public"
-  defp normalize_prefix(%{prefix: prefix}) when is_binary(prefix), do: prefix
-  defp normalize_prefix(_), do: "public"
 
   defp prefix_str(prefix), do: "#{prefix}."
 end
