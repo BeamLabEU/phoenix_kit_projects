@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.40.0 - 2027-01-01
+
+No migration.
+
+### Changed
+
+- **Requires `phoenix_kit >= 3.15.0 and < 4.0.0`** (was `>= 3.14.1`). Update core together with this release (`mix deps.update phoenix_kit`); a host on an older core stays on the previous version.
+- **Clearer wording** (#78): an archived project says Unarchive, in the API's refusal too; the Add menu reads "Log time on the project"; a called-off event's button reads "Put back on"; a held Done says how long Undo stays; and a project without strict order says where "May not be needed" is offered.
+- The contract for a host's own system checks is in the `CheckCatalog` moduledoc, so it ships with the package.
+- Assignee faces, column headers, month names and amounts use core's components and helpers (#79).
+
+### Fixed
+
+- **`mix phoenix_kit.update` no longer takes an unreadable database for a missing installation.** The migration version is read through core's `ModuleChain`, which raises when it cannot read it. A failed read used to count as "not installed", which could produce a migration whose rollback drops the module's tables. (#80)
+
 ## 0.39.0 - 2026-12-28
 
 Requires PhoenixKit 3.14.1. The Projects migration chain moves from V30 to **V33**: run `mix phoenix_kit.update`.
